@@ -1,0 +1,162 @@
+name: Apply Phase 0+1 patch
+
+# Temporary workflow (remove after it has run once successfully):
+# applies the remaining Phase 1 edits to Game.ts, index.html and
+# main.css on main, generates package-lock.json with npm, runs the
+# checks, then commits everything to main and deletes itself.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Apply Phase 1 edits
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, sys
+
+          def sub(path, old, new, count=1):
+              p = pathlib.Path(path)
+              s = p.read_text()
+              if new in s and old not in s:
+                  return
+              if s.count(old) != count:
+                  print(f"FAIL {path}: expected {count} match(es), got {s.count(old)}", file=sys.stderr)
+                  sys.exit(1)
+              p.write_text(s.replace(old, new, count))
+              print(f"ok {path}")
+
+          # --- src/core/Game.ts ---
+          sub("src/core/Game.ts",
+              "  private hudTick = 0;\n",
+              "  private hudTick = 0;\n  private wasBoostActive = false;\n")
+          sub("src/core/Game.ts",
+              "            this.ui.toast('NEW BEST LAP', formatShortTime(racer.lastLap), '⏱');\n          }\n",
+              "            this.ui.toast('NEW BEST LAP', formatShortTime(racer.lastLap), '⏱');\n            this.hud.feed(`NEW BEST LAP  ${formatShortTime(racer.lastLap)}`, 'good');\n          } else if (racer.bestLap > 0 && racer.lastLap <= racer.bestLap * 1.005) {\n            this.hud.feed('CLEAN LAP', 'info');\n          }\n")
+          sub("src/core/Game.ts",
+              "    } else if (e.code === 'KeyM') {\n      this.audio.toggleMute();\n    }\n",
+              "    } else if (e.code === 'KeyM') {\n      const muted = this.audio.isMuted;\n      this.audio.setMuted(!muted);\n      this.hud.flash(muted ? 'SOUND ON' : 'SOUND OFF');\n    }\n")
+          sub("src/core/Game.ts",
+              "    if (this.state === 'racing' && playerInput.throttle > 0.1 && player.telemetry.gear !== gearBefore) {\n      this.audio.shift();\n    }\n",
+              "    if (this.state === 'racing' && playerInput.throttle > 0.1 && player.telemetry.gear !== gearBefore) {\n      this.audio.shift();\n    }\n    // Nitro whoosh on the rising edge only.\n    if (this.state === 'racing' && player.telemetry.boostActive && !this.wasBoostActive) {\n      this.audio.boostSound();\n      this.hud.feed('NITRO', 'info');\n    }\n    this.wasBoostActive = player.telemetry.boostActive;\n")
+
+          # --- index.html ---
+          sub("index.html",
+              '          <div class="drift-points"><span id="drift-score">0</span> PTS</div>\n        </div>\n',
+              '          <div class="drift-points"><span id="drift-score">0</span> PTS</div>\n          <div class="drift-tier" id="drift-tier"></div>\n          <div class="drift-chain" id="drift-chain"></div>\n        </div>\n\n        <div id="hud-feed" class="hud-feed"></div>\n        <div id="hud-boost-note" class="hud-boost-note">BOOST READY — SHIFT</div>\n')
+          sub("index.html",
+              '          <span><b>ESC</b> pause</span>\n',
+              '          <span><b>ESC</b> pause</span>\n          <span><b>M</b> mute</span>\n')
+          sub("index.html",
+              '          <button class="tbtn tbtn-gas" data-touch="throttle">GAS</button>\n',
+              '          <button class="tbtn tbtn-gas" data-touch="throttle">GAS</button>\n          <button class="tbtn tbtn-boost" data-touch="boost">BOOST</button>\n')
+
+          # --- src/styles/main.css ---
+          css = """.drift-tier {
+            font-family: var(--font-display);
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.18em;
+            color: var(--cyan);
+            margin-top: 2px;
+            min-height: 18px;
+          }
+
+          .drift-chain {
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            color: var(--amber);
+            min-height: 16px;
+          }
+
+          .hud-feed {
+            position: absolute;
+            top: 19%;
+            left: 50%;
+            transform: translate(-50%, -8px);
+            font-family: var(--font-display);
+            font-size: 22px;
+            font-weight: 900;
+            letter-spacing: 0.1em;
+            color: var(--cyan);
+            text-shadow: 0 0 22px rgba(0, 240, 255, 0.55);
+            opacity: 0;
+            transition: opacity 0.22s, transform 0.22s;
+            pointer-events: none;
+            white-space: nowrap;
+            text-align: center;
+          }
+
+          .hud-feed.show {
+            opacity: 1;
+            transform: translate(-50%, 0);
+          }
+
+          .hud-feed.tone-good {
+            color: var(--lime);
+            text-shadow: 0 0 24px rgba(198, 255, 46, 0.6);
+          }
+
+          .hud-feed.tone-warn {
+            color: var(--magenta);
+            text-shadow: 0 0 24px rgba(255, 46, 99, 0.6);
+          }
+
+          .hud-boost-note {
+            position: absolute;
+            right: 22px;
+            bottom: 262px;
+            font-family: var(--font-display);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            color: var(--lime);
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+          }
+
+          .hud-boost-note.show {
+            opacity: 1;
+          }
+
+          """
+          sub("src/styles/main.css", ".wrong-way {\n", css + ".wrong-way {\n")
+          PY
+      - name: Generate lock file and run checks
+        run: |
+          set -euo pipefail
+          npm install --package-lock-only --ignore-scripts
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Commit result to main
+        run: |
+          set -euo pipefail
+          git config user.name "neronelll"
+          git config user.email "neronelll@users.noreply.github.com"
+          rm -f .github/workflows/apply-phase01.yml
+          git add src/core/Game.ts index.html src/styles/main.css package-lock.json
+          git commit -m "Phase 1: lap/nitro/mute wiring, HUD elements, styles, lock file" -m "Nitro whoosh on rising edge with HUD feed, best/clean lap feed, M mute flash; drift tier/chain and HUD feed elements in index.html; matching CSS; package-lock.json for npm ci."
+          git push origin HEAD:main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Delete this workflow
+        if: always()
+        run: gh api -X DELETE "repos/${{ github.repository }}/actions/workflows/apply-phase01.yml" || true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
