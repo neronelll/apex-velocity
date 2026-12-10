@@ -60,6 +60,7 @@ export class Game {
   private fpsEl: HTMLElement | null = null;
   private qualityMode: QualityMode = 'auto';
   private hudTick = 0;
+  private wasBoostActive = false;
 
   private state: GameState = 'menu';
   private stateBeforePause: GameState = 'racing';
@@ -517,6 +518,9 @@ export class Game {
             if (ghost) this.save.setGhost(config.trackId, ghost);
             this.audio.record();
             this.ui.toast('NEW BEST LAP', formatShortTime(racer.lastLap), '⏱');
+            this.hud.feed(`NEW BEST LAP  ${formatShortTime(racer.lastLap)}`, 'good');
+          } else if (racer.bestLap > 0 && racer.lastLap <= racer.bestLap * 1.005) {
+            this.hud.feed('CLEAN LAP', 'info');
           }
         }
         this.ghostRec.start();
@@ -733,7 +737,9 @@ export class Game {
       this.playerCar.resetToTrack(this.track);
       this.audio.click(400, 0.18, 0.14);
     } else if (e.code === 'KeyM') {
-      this.audio.toggleMute();
+      const muted = this.audio.isMuted;
+      this.audio.setMuted(!muted);
+      this.hud.flash(muted ? 'SOUND ON' : 'SOUND OFF');
     }
   };
 
@@ -853,6 +859,12 @@ export class Game {
     if (this.state === 'racing' && playerInput.throttle > 0.1 && player.telemetry.gear !== gearBefore) {
       this.audio.shift();
     }
+    // Nitro whoosh on the rising edge only.
+    if (this.state === 'racing' && player.telemetry.boostActive && !this.wasBoostActive) {
+      this.audio.boostSound();
+      this.hud.feed('NITRO', 'info');
+    }
+    this.wasBoostActive = player.telemetry.boostActive;
 
     this.resolveCarCollisions();
 

@@ -412,6 +412,75 @@ body {
   letter-spacing: 0.1em;
 }
 
+.drift-tier {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: var(--cyan);
+  margin-top: 2px;
+  min-height: 18px;
+}
+
+.drift-chain {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--amber);
+  min-height: 16px;
+}
+
+.hud-feed {
+  position: absolute;
+  top: 19%;
+  left: 50%;
+  transform: translate(-50%, -8px);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: var(--cyan);
+  text-shadow: 0 0 22px rgba(0, 240, 255, 0.55);
+  opacity: 0;
+  transition: opacity 0.22s, transform 0.22s;
+  pointer-events: none;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.hud-feed.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.hud-feed.tone-good {
+  color: var(--lime);
+  text-shadow: 0 0 24px rgba(198, 255, 46, 0.6);
+}
+
+.hud-feed.tone-warn {
+  color: var(--magenta);
+  text-shadow: 0 0 24px rgba(255, 46, 99, 0.6);
+}
+
+.hud-boost-note {
+  position: absolute;
+  right: 22px;
+  bottom: 262px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--lime);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+
+.hud-boost-note.show {
+  opacity: 1;
+}
+
 .wrong-way {
   position: absolute;
   top: 22%;
