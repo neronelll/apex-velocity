@@ -32,6 +32,16 @@ export interface CarTelemetry {
   throttle: number;
   brake: number;
   steerAngleDeg: number;
+  /** Longitudinal acceleration this frame, m/s^2. Read by the body roll. */
+  accelG: number;
+  /** Lateral acceleration this frame, m/s^2. Read by the body roll. */
+  latG: number;
+  /** 0..1 slipstream strength this frame (0 = clean air). */
+  draft01: number;
+  /** Yaw rate rad/s from the bicycle model, + turns right in yaw space. */
+  yawRate: number;
+  /** Physical front wheel angle in radians (display/telemetry). */
+  wheelAngle: number;
 }
 
 const ZERO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
@@ -78,13 +88,29 @@ export class Car {
     throttle: 0,
     brake: 0,
     steerAngleDeg: 0,
+    accelG: 0,
+    latG: 0,
+    draft01: 0,
+    yawRate: 0,
+    wheelAngle: 0,
   };
 
   private pitch = 0;
   private roll = 0;
+  // Suspension/body state: heave, squat under power, dive under braking.
+  private bodyPitchDyn = 0;
+  private bodyRollDyn = 0;
+  private bodyHeave = 0;
+  private pitchVel = 0;
+  private rollVel = 0;
+  private prevVLong = 0;
   private driftState = freshDrift();
   private wheelSpin = 0;
   private brakeGlow = 0;
+  /** Physical front-wheel steering angle (rad), smoothed toward input. */
+  private steerAngleState = 0;
+  /** Current yaw rate (rad/s) from the bicycle model. */
+  private yawRateState = 0;
 
   constructor(spec: CarSpec, detail: 'high' | 'low' = 'high') {
     this.spec = spec;
@@ -100,7 +126,17 @@ export class Car {
     return target.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
   }
 
-  /** Right unit vector of the chassis. */
+  /**
+   * Right unit vector of the chassis.
+   * Yaw convention in this game: yaw = atan2(t.x, t.z), forward =
+   * (sin yaw, 0, cos yaw). Cross(UP, forward) is the road's right side,
+   * and track.right is built the same way, so this must match it:
+   * right = (cos yaw, 0, -sin yaw)? No — cross((0,1,0), f) =
+   * (1*f.z - 0, 0 - 0, 0 - f.x) = (f.z, 0, -f.x) = (cos yaw, 0, -sin yaw).
+   * Increasing yaw rotates forward toward +right. Pressing Right (+1)
+   * must increase yaw. That was the rule before; the bicycle formula
+   * broke it, and the plain undo kept a hidden sign flip via turnDir.
+   */
   right(target = new THREE.Vector3()): THREE.Vector3 {
     return target.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
   }
@@ -113,7 +149,7 @@ export class Car {
     this.velocity.set(0, 0, 0);
     this.sampleIndex = index;
     this.projection = track.project(this.position, index);
-    this.position.y = this.projection.surfaceY;
+    this.position.y = track.meshHeight(this.projection);
     this.syncTransform();
   }
 
@@ -169,17 +205,41 @@ export class Car {
     let vLong = this.velocity.dot(fwd);
     let vLat = this.velocity.dot(rgt);
 
-    // ---------- steering (rotate chassis first) ----------
+    // ---------- steering: bicycle model (real wheel steering) ----------
+    // The front wheels take a physical steering angle δ. The car yaws
+    // from the wheelbase geometry: yawRate = v / L · tan(δ). No speed =
+    // no turn; reversing flips the yaw sign naturally; counter-steer
+    // stops the rotation. The body merely follows this yaw.
+    // Convention: forward(yaw) = (sin yaw, 0, cos yaw), right(yaw) =
+    // (cos yaw, 0, -sin yaw); +yaw turns toward +right in yaw space.
+    // The player input layer already maps screen-right to negative
+    // yaw-space steer (see Input.ts), so screen behaviour is unchanged;
+    // the AI feeds yaw-space steer and also keeps working.
     const absSpeed = Math.abs(vLong);
-    const speedFactor = 1 / (1 + absSpeed * 0.019);
-    const turnDir = vLong >= 0 ? 1 : -1;
-    const driftBonus = input.handbrake ? 1.4 : 1;
+    const wheelbase = spec.shape.wheelbase ?? spec.shape.length * 1.34;
+    // Max wheel angle falls with speed (understeer): big lock when slow,
+    // small corrections at high speed.
+    const maxDelta = 0.6 / (1 + absSpeed * 0.045 + absSpeed * absSpeed * 0.00045);
+    // Per-car agility: steerRate 1.65 = neutral, higher = nimbler wheels.
+    const steerGain = clamp(spec.steerRate / 1.65, 0.85, 1.25);
+    const handbrakeDelta = input.handbrake ? 1.3 : 1;
+    const deltaTarget =
+      clamp(input.steer, -1, 1) * maxDelta * steerGain * handbrakeDelta;
+    // Wheels cannot snap sideways: smooth toward the target angle.
+    this.steerAngleState = damp(this.steerAngleState, deltaTarget, 11, dt);
+    const steerAngle = this.steerAngleState;
+    // Dirty air slightly dulls the steering; load transfer trims it too.
+    const draftSteerLoss = 1 - clamp(this.draft, 0, 1) * 0.1;
+    const loadFactor = clamp(1 - Math.abs(this.telemetry.accelG) * 0.008, 0.88, 1);
+    let yawRate = 0;
     if (absSpeed > 0.35) {
-      const yawRate = input.steer * spec.steerRate * speedFactor * turnDir * driftBonus;
+      yawRate = (vLong / Math.max(1.5, wheelbase)) * Math.tan(steerAngle);
+      yawRate *= draftSteerLoss * loadFactor;
+      yawRate = clamp(yawRate, -3.4, 3.4);
       this.yaw += yawRate * dt;
-      // Slow cars rotate less; reduce yaw at crawling speed for a natural feel.
-      if (absSpeed < 4) this.yaw -= yawRate * dt * (1 - absSpeed / 4) * 0.6;
     }
+    this.yawRateState = damp(this.yawRateState, yawRate, 10, dt);
+    this.telemetry.yawRate = this.yawRateState;
 
     // Re-read axes after the rotation so slip appears naturally.
     const fwd2 = this.forward();
@@ -209,23 +269,56 @@ export class Car {
       accel += spec.accel * 0.85 * boostPower;
     }
 
-    // Slipstream: sitting in another car's wake gives a small push.
-    if (this.draft > 0 && input.throttle > 0.2) {
-      accel += spec.accel * 0.16 * this.draft;
+    // Slipstream: less drag in dirty air, small top-speed gain.
+    // Runs at all speeds; the air wake matters most above ~60 km/h.
+    const draft01 = clamp(this.draft, 0, 1);
+    this.telemetry.draft01 = draft01;
+    if (draft01 > 0.02 && input.throttle > 0.05) {
+      const speedKmhNow = Math.abs(vLong) * 3.6;
+      const wake = draft01 * clamp((speedKmhNow - 25) / 120, 0, 1);
+      // Less drag -> engine pulls harder and top speed rises a touch.
+      accel += spec.accel * 0.22 * wake * (input.throttle);
     }
+
 
     // Rolling resistance and engine braking.
     accel -= vLong * (onGrass ? 1.5 : 0.16);
     if (input.throttle < 0.05 && input.brake < 0.05) accel -= sign(vLong) * 1.6;
 
-    vLong += accel * dt;
-    vLong = clamp(vLong, -14, topSpeed * 1.02);
+    // Aerodynamic drag: force grows with speed squared, so top speed is
+    // where engine thrust balances drag instead of a hard clamp.
+    // In a slipstream the air is already moving: drag drops by up to 40%.
+    const dragK = (onGrass ? 0.0028 : 0.00055) * (1 - draft01 * 0.4);
 
-    // ---------- lateral grip ----------
+    // Downforce from the spoiler/splitter: more speed = more tyre grip.
+    const aeroLoad = 1 + clamp(Math.abs(vLong) / Math.max(1, spec.topSpeed), 0, 1) * (spec.shape.hasSpoiler ? 0.5 : 0.22);
+
+    vLong += accel * dt;
+    const draftTopBonus = 1 + draft01 * 0.07;
+    vLong = clamp(vLong, -14, topSpeed * draftTopBonus * 1.02);
+    this.telemetry.accelG = accel;
+    // Measured longitudinal G for the body animation (smoothed here).
+    const measuredG = dt > 0 ? (vLong - this.prevVLong) / dt : 0;
+    this.prevVLong = vLong;
+    this.telemetry.accelG = damp(this.telemetry.accelG, measuredG, 8, dt);
+
+    // Front/rear load transfer for the body animation: squat on power,
+    // dive on the brakes.
+    const squatTarget = clamp(accel * 0.0016, -0.05, 0.05);
+    this.bodyPitchDyn = damp(this.bodyPitchDyn, squatTarget, 7, dt);
+    this.bodyRollDyn = damp(this.bodyRollDyn, clamp(-this.telemetry.latG * 0.004, -0.06, 0.06), 8, dt);
+    this.bodyHeave = damp(this.bodyHeave, clamp(Math.abs(vLong) * 0.00012, 0, 0.012), 6, dt);
+
+    // ---------- lateral grip (Pacejka-lite: grip peaks, then slides) ----------
+    const slipNow = Math.abs(vLat) / Math.max(4, Math.abs(vLong));
+    const loadGrip = clamp(aeroLoad * (1 - Math.abs(accel) * 0.006), 0.6, 1.6);
     const handbrakeFactor = input.handbrake ? 0.26 : 1;
-    const gripCoef = spec.grip * surfaceGrip * handbrakeFactor;
-    const gripStep = clamp(gripCoef * dt, 0, 0.94);
+    const gripCoef = spec.grip * surfaceGrip * handbrakeFactor * loadGrip;
+    // Once the slide angle is large the tyre lets go progressively.
+    const slideFade = slipNow > 0.35 ? Math.max(0.45, 1 - (slipNow - 0.35) * 1.1) : 1;
+    const gripStep = clamp(gripCoef * slideFade * dt, 0, 0.94);
     vLat -= vLat * gripStep;
+    this.telemetry.latG = damp(this.telemetry.latG, clamp(vLat * (spec.grip * 0.35), -30, 30), 10, dt);
 
     // Steering pushes some lateral speed into the slide when grip is low.
     if (Math.abs(input.steer) > 0.1 && absSpeed > 12 && input.handbrake) {
@@ -236,35 +329,67 @@ export class Car {
     this.velocity.copy(fwd2).multiplyScalar(vLong).addScaledVector(rgt2, vLat);
     this.position.addScaledVector(this.velocity, dt);
 
-    // ---------- barrier collision ----------
+    // ---------- barrier collision (body-aware, all corners) ----------
+    // The wall is at ±barrierOffset from the centre line. The old check
+    // looked only at the car centre, so when the car was angled to the
+    // wall (or sliding sideways) half the body passed through it.
+    // Now every corner of the body's footprint is clamped and the
+    // velocity into the wall is reflected with scrub.
     const proj2 = track.project(this.position, this.sampleIndex);
     this.projection = proj2;
     this.sampleIndex = proj2.index;
 
     let impact = 0;
-    const limit = track.barrierOffset;
-    if (Math.abs(proj2.lateral) > limit) {
-      const over = Math.abs(proj2.lateral) - limit;
-      const dir = sign(proj2.lateral);
+    const hw = spec.shape.width * 0.5 + 0.12; // half body width + margin
+    const hl = spec.shape.length * 0.5 + 0.12; // half body length + margin
+    const fwdC = this.forward();
+    const rgtC = this.right();
+    const wallLimit = track.barrierOffset;
+    // Lateral offset of the worst corner relative to the centre line.
+    const cornerLat = (sl: number, sw: number): number => {
+      const cx = this.position.x + fwdC.x * sl + rgtC.x * sw;
+      const cz = this.position.z + fwdC.z * sl + rgtC.z * sw;
+      const dx = cx - proj2.center.x;
+      const dz = cz - proj2.center.z;
+      return dx * proj2.right.x + dz * proj2.right.z;
+    };
+    let worst = 0;
+    for (const sl of [-hl, hl]) for (const sw of [-hw, hw]) {
+      const lat = cornerLat(sl, sw);
+      if (Math.abs(lat) > Math.abs(worst)) worst = lat;
+    }
+    if (Math.abs(worst) > wallLimit) {
+      const dir = sign(worst);
+      const over = Math.abs(worst) - wallLimit;
       this.position.addScaledVector(proj2.right, -dir * over);
       const latVel = this.velocity.dot(proj2.right);
       if (latVel * dir > 0) {
-        this.velocity.addScaledVector(proj2.right, -latVel * 1.4);
+        this.velocity.addScaledVector(proj2.right, -latVel * 1.25);
         impact = Math.min(1, Math.abs(latVel) / 14);
       }
       const scrub = 1 - Math.min(0.45, Math.abs(latVel) * 0.02);
       this.velocity.multiplyScalar(scrub);
+      // Re-project after the push-out so height uses the clamped spot.
+      const rp = track.project(this.position, this.sampleIndex);
+      this.projection = rp;
+      this.sampleIndex = rp.index;
     }
 
     // ---------- vertical placement and body attitude ----------
-    const surfaceY = proj2.surfaceY;
+    const surfaceY = track.meshHeight(this.projection);
     this.position.y = surfaceY;
 
-    const tangent = proj2.tangent;
-    const targetPitch = -Math.asin(clamp(tangent.y, -1, 1));
-    const targetRoll = -Math.atan(Math.tan(track.sampleAt(proj2.index).bank)) - clamp(vLat * 0.012, -0.09, 0.09);
-    this.pitch = damp(this.pitch, targetPitch, 10, dt);
-    this.roll = damp(this.roll, targetRoll, 8, dt);
+    const tangent = this.projection.tangent;
+    const targetPitch = -Math.asin(clamp(tangent.y, -1, 1)) + this.bodyPitchDyn;
+    const targetRoll = -track.bankAt(this.projection.along)
+      - clamp(vLat * 0.012, -0.09, 0.09) + this.bodyRollDyn;
+    // Springy suspension: velocity-smoothed pitch/roll with a little overshoot.
+    this.pitchVel += (targetPitch - this.pitch) * 90 * dt;
+    this.pitchVel *= Math.exp(-dt * 7);
+    this.pitch += this.pitchVel * dt;
+    this.rollVel += (targetRoll - this.roll) * 90 * dt;
+    this.rollVel *= Math.exp(-dt * 7);
+    this.roll += this.rollVel * dt;
 
     // ---------- telemetry ----------
     const slip = Math.abs(vLat) / Math.max(4, Math.abs(vLong));
@@ -281,7 +406,8 @@ export class Car {
     this.telemetry.curvatureAhead = track.sampleAt(proj2.index + 10).curvature;
     this.telemetry.throttle = input.throttle;
     this.telemetry.brake = input.brake;
-    this.telemetry.steerAngleDeg = input.steer * 22 * (1 - clamp(absSpeed / 90, 0, 0.55));
+    this.telemetry.steerAngleDeg = THREE.MathUtils.radToDeg(steerAngle);
+    this.telemetry.wheelAngle = steerAngle;
     this.tyreTemps = updateTyreTemps(this.tyreTemps, {
       slip,
       speedMs: vLong,
@@ -339,14 +465,17 @@ export class Car {
     this.telemetry.rpm01 = clamp(rpm01, 0, 1);
     this.telemetry.speedRatio = clamp(speedAbs / spec.topSpeed, 0, 1.2);
 
-    // ---------- wheels ----------
-    this.wheelSpin += absSpeed * dt * 2.4;
+    // ---------- wheels (spin from real speed / wheel radius) ----------
+    const wr = spec.shape.wheelRadius;
+    this.wheelSpin += (vLong / Math.max(0.2, wr)) * dt;
+    // Wheelspin under hard launch on low grip.
+    const spinBoost = input.throttle > 0.85 && absSpeed < 18 ? 1.7 : 1;
     for (const w of this.model.wheels) {
-      w.rotation.x = -this.wheelSpin;
+      w.rotation.x = -this.wheelSpin * spinBoost;
     }
-    const steerAngle = input.steer * 0.42 * (1 - clamp(absSpeed / 90, 0, 0.55));
-    for (const w of this.model.frontWheels) {
-      w.rotation.y = steerAngle;
+    // Front wheel pivots carry the same physical angle as the model.
+    for (const pivot of this.model.frontPivots) {
+      pivot.rotation.y = steerAngle;
     }
 
     // ---------- brake lights ----------
@@ -364,6 +493,7 @@ export class Car {
   syncTransform(): void {
     const g = this.model.group;
     g.position.copy(this.position);
+    g.position.y += this.bodyHeave;
     g.rotation.set(0, 0, 0);
     g.rotateY(this.yaw);
     g.rotateX(this.pitch);

@@ -138,7 +138,14 @@ export class Input {
     return {
       throttle,
       brake,
-      steer: this.steerValue,
+      // SIGN FIX (inverted steering): in this game's yaw convention,
+      // increasing yaw rotates the car toward track.right, which is
+      // screen-LEFT from the chase camera (camera looks along +forward,
+      // so screen-right = -(up x forward) = -track.right).
+      // Player input is screen-based (Right key/stick = +1), so negate
+      // here, at the input boundary. Car physics and AI keep working in
+      // yaw space and stay correct.
+      steer: -this.steerValue,
       handbrake: this.isDown('drift'),
       boost: boostNow,
     };

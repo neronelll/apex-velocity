@@ -46,7 +46,7 @@ export const emptyStats = (): PlayerStats => ({
 });
 
 export const defaultSettings = (): GameSettings => ({
-  quality: 'auto',
+  quality: 'medium',
   ghost: true,
   speedFx: true,
   showFps: false,

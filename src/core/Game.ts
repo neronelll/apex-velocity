@@ -90,7 +90,8 @@ export class Game {
   private lastConfig: RaceConfig | null = null;
   private fxEnabled = true;
   private tmpVec = new THREE.Vector3();
-  private quality = 2;
+  private photoMode = false;
+  private quality = 3;
   private fpsAvg = 60;
   private qualityCooldown = 0;
   private lastFpsSample = 0;
@@ -98,19 +99,59 @@ export class Game {
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: false,
+      antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(1);
+    // Cap at 1.5: full Retina (x2) cost a lot of frames for little gain
+    // once MSAA antialiasing is on. Auto-quality lowers it further if needed.
+    this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.rig = new CameraRig(window.innerWidth / window.innerHeight);
     this.scene.add(this.rig.camera);
+
+    // Image-based light for glossy paint, chrome and glass (no asset files).
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      const gradTop = new THREE.Mesh(
+        new THREE.BoxGeometry(10, 0.1, 10),
+        new THREE.MeshBasicMaterial({ color: 0xbfd9ff }),
+      );
+      gradTop.position.y = 5;
+      envScene.add(gradTop);
+      const warmCard = new THREE.Mesh(
+        new THREE.PlaneGeometry(8, 3),
+        new THREE.MeshBasicMaterial({ color: 0xffd9a0 }),
+      );
+      warmCard.position.set(-6, 1.5, -4);
+      warmCard.lookAt(0, 0, 0);
+      envScene.add(warmCard);
+      const coolCard = new THREE.Mesh(
+        new THREE.PlaneGeometry(8, 3),
+        new THREE.MeshBasicMaterial({ color: 0x9fd8ff }),
+      );
+      coolCard.position.set(6, 1.5, 4);
+      coolCard.lookAt(0, 0, 0);
+      envScene.add(coolCard);
+      const groundCard = new THREE.Mesh(
+        new THREE.PlaneGeometry(12, 12),
+        new THREE.MeshBasicMaterial({ color: 0x2a3140 }),
+      );
+      groundCard.rotation.x = -Math.PI / 2;
+      groundCard.position.y = -2;
+      envScene.add(groundCard);
+      const envTex = pmrem.fromScene(envScene, 0.04).texture;
+      this.scene.environment = envTex;
+      pmrem.dispose();
+    } catch {
+      // Environment reflections are optional; the game runs without them.
+    }
 
     this.ui = new UIManager(this.save, this.audio, {
       startRace: (config) => this.startRace(config),
@@ -194,26 +235,35 @@ export class Game {
   }
 
   /**
-   * Keep the frame rate usable on weak GPUs: first drop shadows and extra
-   * resolution, then thin out particles. Never upgrades, to avoid flapping.
+   * 4-step ladder for weak GPUs: shadows > pixel ratio > max pixel ratio
+   * > shadow map size. Downgrades only, with cooldowns to avoid flapping.
+   * Step 0 (ultra) exists so very weak machines still get playable FPS.
    */
   private adaptQuality(rawDt: number): void {
     if (rawDt <= 0 || this.qualityMode !== 'auto') return;
     const instantFps = 1 / rawDt;
     this.fpsAvg += (Math.min(instantFps, 240) - this.fpsAvg) * 0.06;
     this.qualityCooldown -= rawDt;
-    if (this.fpsAvg > 27 || this.qualityCooldown > 0) return;
+    if (this.fpsAvg > 34 || this.qualityCooldown > 0) return;
 
-    if (this.quality === 2) {
-      this.quality = 1;
-      this.renderer.shadowMap.enabled = false;
-      this.renderer.setPixelRatio(1);
+    const refreshShadows = (): void => {
       this.scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
         if (Array.isArray(mat)) mat.forEach((m) => (m.needsUpdate = true));
         else if (mat) mat.needsUpdate = true;
       });
+    };
+
+    if (this.quality === 3) {
+      this.quality = 2;
+      this.renderer.setPixelRatio(1.25);
+      this.qualityCooldown = 1.2;
+    } else if (this.quality === 2) {
+      this.quality = 1;
+      this.renderer.setPixelRatio(1);
+      this.renderer.shadowMap.enabled = false;
+      refreshShadows();
       this.qualityCooldown = 2.5;
     } else if (this.quality === 1) {
       this.quality = 0;
@@ -291,18 +341,18 @@ export class Game {
 
     switch (mode) {
       case 'high':
-        this.quality = 2;
-        this.renderer.setPixelRatio(Math.min(1.6, window.devicePixelRatio || 1));
+        this.quality = 3;
+        this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
         setShadows(true);
         break;
       case 'medium':
-        this.quality = 1;
-        this.renderer.setPixelRatio(1);
-        setShadows(false);
+        this.quality = 2;
+        this.renderer.setPixelRatio(1.25);
+        setShadows(true);
         break;
       case 'low':
-        this.quality = 0;
-        this.renderer.setPixelRatio(0.72);
+        this.quality = 1;
+        this.renderer.setPixelRatio(1);
         setShadows(false);
         break;
       default:
@@ -411,6 +461,7 @@ export class Game {
   }
 
   startRace(config: RaceConfig): void {
+    this.photoMode = false;
     this.lastConfig = config;
     this.raceConfig = config;
     this.audio.init();
@@ -432,9 +483,14 @@ export class Game {
           this.hud.show();
           this.hud.resetTransient();
           this.ui.hideLoading();
-          this.ui.showCountdown();
-          this.ui.setCountdown('3');
-          this.audio.countdownBeep(false);
+          if (this.photoMode) {
+            this.state = 'paused';
+            this.ui.hideAll();
+          } else {
+            this.ui.showCountdown();
+            this.ui.setCountdown('3');
+            this.audio.countdownBeep(false);
+          }
         } catch (err) {
           console.error('Failed to build race', err);
           this.ui.hideLoading();
@@ -472,7 +528,7 @@ export class Game {
 
     const playerSpec = this.ui.paintedSpec(this.progress.tuneCar(getCar(config.carId)));
     const player = new Car(playerSpec, 'high');
-    const playerSlot = 5;
+    const playerSlot = 3;
     const grid = track.gridSlot(playerSlot);
     player.position.copy(grid.position);
     player.yaw = grid.yaw;
@@ -608,6 +664,36 @@ export class Game {
     this.hud.setTrackForMinimap(this.race);
     this.rig.setMode('chase');
     this.ghostRec.start();
+    // Dev-only photo helper: ?photo=1 parks the pack side-by-side on the
+    // start straight and aims the camera for a legible screenshot.
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('photo') === '1') {
+        const t = this.track;
+        if (t && this.playerCar) {
+          const base = t.length * 0.045;
+          const lanes = [-t.halfWidth * 0.48, t.halfWidth * 0.05, t.halfWidth * 0.48];
+          const carsSorted = [...this.cars].sort((a, b) => Number(a === this.playerCar) - Number(b === this.playerCar));
+          carsSorted.forEach((car, i) => {
+            const lane = lanes[i % lanes.length];
+            const rowBack = Math.floor(i / lanes.length) * 7;
+            car.placeAt(t, base - rowBack, lane);
+            car.velocity.set(0, 0, 0);
+          });
+          this.photoMode = true;
+          this.state = 'paused';
+          const focus = this.playerCar.position.clone();
+          const fwd = this.playerCar.forward();
+          this.rig.camera.position.copy(focus).addScaledVector(fwd, -12).add(new THREE.Vector3(0, 3.4, 0));
+          this.rig.camera.lookAt(focus.clone().addScaledVector(fwd, 10).add(new THREE.Vector3(0, 1.2, 0)));
+          const cam = this.rig.camera;
+          cam.fov = 55;
+          cam.updateProjectionMatrix();
+        }
+      }
+    } catch {
+      // Photo mode is optional; ignore any helper failure.
+    }
   }
 
   /** Load the stored best-lap ghost for the current circuit. */
@@ -839,8 +925,11 @@ export class Game {
     }
 
     // ---------------- inputs ----------------
-    const playerInput = this.state === 'racing' ? this.input.sample(dt) : Car.idle;
-    const racing = this.state === 'racing';
+    // During countdown the car is held: no throttle, no steering creep.
+    // (Previously rivals drove off during countdown and the pack looked dead.)
+    const racingNow = this.state === 'racing';
+    const playerInput = racingNow ? this.input.sample(dt) : Car.idle;
+    const racing = racingNow;
 
     this.updateDrafts();
     const gearBefore = player.telemetry.gear;
@@ -850,8 +939,9 @@ export class Game {
       if (racer.isPlayer) {
         car.update(dt, playerInput, track, racing && !racer.finished);
       } else {
-        const input = racer.ai ? racer.ai.think(dt, this.cars) : Car.idle;
-        // Rivals get a speed boost off the line in the first seconds so the pack spreads out.
+        // Rivals also wait for GO — but rev: tiny throttle blips each second.
+        const rev = !racingNow && this.countdown > 2 ? 0.15 : 0;
+        const input = racingNow && racer.ai ? racer.ai.think(dt, this.cars) : { ...Car.idle, throttle: rev };
         car.update(dt, racer.finished ? Car.idle : input, track, true);
       }
     }
@@ -976,23 +1066,30 @@ export class Game {
     }
   }
 
-  /** Slipstream between cars running in line. */
+  /** Slipstream between cars running in line (smooth, speed-aware wake). */
   private updateDrafts(): void {
     const tmp = new THREE.Vector3();
     for (const car of this.cars) {
-      car.draft = 0;
       const fwd = car.forward(new THREE.Vector3());
       const right = car.right(new THREE.Vector3());
+      let best = 0;
       for (const other of this.cars) {
         if (other === car) continue;
         tmp.subVectors(other.position, car.position);
         const ahead = tmp.dot(fwd);
-        if (ahead < 2.5 || ahead > 26) continue;
+        if (ahead < 1.8 || ahead > 34) continue;
         const lateral = Math.abs(tmp.dot(right));
-        if (lateral > 2.6) continue;
-        const strength = (1 - ahead / 26) * (1 - lateral / 2.6);
-        if (strength > car.draft) car.draft = strength;
+        if (lateral > 3.4) continue;
+        // Wake is strongest close behind and fades with distance/off-line.
+        const distFade = 1 - Math.max(0, ahead - 2) / 32;
+        const latFade = 1 - lateral / 3.4;
+        // Closing speed matters: catching up in the wake feels stronger.
+        const closing = clamp(1 + (car.speedKmh - other.speedKmh) * 0.004, 0.7, 1.25);
+        const strength = Math.max(0, distFade) * Math.max(0, latFade) * closing;
+        if (strength > best) best = strength;
       }
+      // Smooth the value so the push does not flicker frame to frame.
+      car.draft = THREE.MathUtils.damp(car.draft, best, 6, 1 / 60);
     }
   }
 

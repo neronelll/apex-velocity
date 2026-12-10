@@ -1,8 +1,15 @@
 /** Builds all static circuit geometry: road, kerbs, verge, ground, walls, line. */
 
 import * as THREE from 'three';
-import type { Track, TrackSample } from './Track';
-import { asphaltTexture, checkerTexture, groundTexture } from './Textures';
+import { Track } from './Track';
+import type { TrackSample } from './Track';
+import {
+  asphaltTexture,
+  checkerTexture,
+  concreteTexture,
+  groundTexture,
+  markingsTexture,
+} from './Textures';
 
 interface RibbonOptions {
   inner: number;
@@ -14,6 +21,8 @@ interface RibbonOptions {
   uScale?: number;
   step?: number;
   color?: (i: number) => THREE.Color | null;
+  /** Custom height: (lateral, bank) -> y offset from centre height. */
+  customY?: (lateral: number, bank: number) => number;
 }
 
 interface RibbonResult {
@@ -22,7 +31,17 @@ interface RibbonResult {
 
 const tmpColor = new THREE.Color();
 
-/** Compute a world position at a lateral offset from a sample. */
+/** World point on the mesh at [distance along, lateral offset]. Uses the
+ * SAME frameAt/sectionHeight as the car physics, so on slopes, crests
+ * and at the kerb/verge seams the visible surface and the car agree. */
+function sectionPoint(track: Track, dist: number, lateral: number, yOff = 0): THREE.Vector3 {
+  const fr = track.frameAt(dist);
+  const p = fr.pos.clone().addScaledVector(fr.right, lateral);
+  p.y += track.sectionHeight(lateral, fr.bank) + yOff;
+  return p;
+}
+
+/** Compute a world position at a lateral offset from a sample (walls). */
 function edgePoint(sample: TrackSample, lateral: number, yOffset: number, followBank: boolean): THREE.Vector3 {
   const p = sample.pos.clone().addScaledVector(sample.right, lateral);
   p.y += (followBank ? Math.tan(sample.bank) * lateral : 0) + yOffset;
@@ -40,10 +59,12 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
     uScale = 1,
     step = 1,
     color,
+    customY,
   } = opts;
 
   const samples = track.samples;
   const n = samples.length;
+  const smooth = track.curve && step <= 2;
   const positions: number[] = [];
   const uvs: number[] = [];
   const colors: number[] = [];
@@ -53,22 +74,49 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
   let vAccum = 0;
   const rows: number[] = [];
 
-  for (let k = 0; k <= n; k += step) {
-    const i = k % n;
-    const s = samples[i];
-    if (k > 0) {
-      const prev = samples[(k - step) % n];
-      vAccum += prev.pos.distanceTo(s.pos);
+  // Frame path: cross-section swept along interpolated samples (half
+  // sample steps), heights from sectionHeight — identical to physics.
+  // followBank still gates the bank term for caps/flat ground ribbons.
+  if (smooth) {
+    const dists: number[] = [];
+    for (let k = 0; k < n * 2; k++) dists.push((k * track.length) / (n * 2));
+    dists.push(track.length);
+    let prevA: THREE.Vector3 | null = null;
+    for (let r = 0; r < dists.length; r++) {
+      const fr = track.frameAt(dists[r]);
+      const bank = followBank ? fr.bank : 0;
+      const a = fr.pos.clone().addScaledVector(fr.right, inner);
+      a.y += (customY ? customY(inner, bank) : track.sectionHeight(inner, bank)) + yInner;
+      const b = fr.pos.clone().addScaledVector(fr.right, outer);
+      b.y += (customY ? customY(outer, bank) : track.sectionHeight(outer, bank)) + yOuter;
+      if (prevA) vAccum += prevA.distanceTo(a);
+      prevA = a;
+      positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      uvs.push(0, vAccum / vScale, uScale, vAccum / vScale);
+      if (hasColor) {
+        tmpColor.copy(color!(Math.round(dists[r] / 1.6)) ?? new THREE.Color(1, 1, 1));
+        colors.push(tmpColor.r, tmpColor.g, tmpColor.b, tmpColor.r, tmpColor.g, tmpColor.b);
+      }
+      rows.push(r);
     }
-    const a = edgePoint(s, inner, yInner, followBank);
-    const b = edgePoint(s, outer, yOuter, followBank);
-    positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
-    uvs.push(0, vAccum / vScale, uScale, vAccum / vScale);
-    if (hasColor) {
-      tmpColor.copy(color!(i) ?? new THREE.Color(1, 1, 1));
-      colors.push(tmpColor.r, tmpColor.g, tmpColor.b, tmpColor.r, tmpColor.g, tmpColor.b);
+  } else {
+    for (let k = 0; k <= n; k += step) {
+      const i = k % n;
+      const s = samples[i];
+      if (k > 0) {
+        const prev = samples[(k - step) % n];
+        vAccum += prev.pos.distanceTo(s.pos);
+      }
+      const a = edgePoint(s, inner, yInner, followBank);
+      const b = edgePoint(s, outer, yOuter, followBank);
+      positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      uvs.push(0, vAccum / vScale, uScale, vAccum / vScale);
+      if (hasColor) {
+        tmpColor.copy(color!(i) ?? new THREE.Color(1, 1, 1));
+        colors.push(tmpColor.r, tmpColor.g, tmpColor.b, tmpColor.r, tmpColor.g, tmpColor.b);
+      }
+      rows.push(k);
     }
-    rows.push(k);
   }
 
   const rowCount = rows.length;
@@ -98,13 +146,16 @@ function buildWall(track: Track, lateral: number, height: number, color: number)
   const uvs: number[] = [];
   let vAccum = 0;
 
-  for (let k = 0; k <= n; k += 2) {
+  // Wall bottom sits ON the kerb/verge surface (sectionHeight), sunk
+  // 0.15 m so slopes and crests never open a gap under the wall.
+  for (let k = 0; k <= n; k += 1) {
     const i = k % n;
     const s = samples[i];
-    if (k > 0) vAccum += samples[(k - 2) % n].pos.distanceTo(s.pos);
-    const bottom = edgePoint(s, lateral, 0, true);
+    if (k > 0) vAccum += samples[(k - 1) % n].pos.distanceTo(s.pos);
+    const bottom = edgePoint(s, lateral, -0.15, true);
+    bottom.y = s.pos.y + track.sectionHeight(lateral, s.bank) - 0.15;
     const top = bottom.clone();
-    top.y += height;
+    top.y += height + 0.15;
     positions.push(bottom.x, bottom.y, bottom.z, top.x, top.y, top.z);
     uvs.push(0, vAccum / 4, 1, vAccum / 4);
     if (k >= n) break;
@@ -123,8 +174,10 @@ function buildWall(track: Track, lateral: number, height: number, color: number)
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
-  const mat = new THREE.MeshLambertMaterial({
-    color,
+  const mat = new THREE.MeshStandardMaterial({
+    map: concreteTexture(color, 17),
+    color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35),
+    roughness: 0.9,
     side: THREE.DoubleSide,
   });
   const wall = new THREE.Mesh(geo, mat);
@@ -135,13 +188,13 @@ function buildWall(track: Track, lateral: number, height: number, color: number)
   const cap = buildRibbon(track, {
     inner: lateral - 0.12,
     outer: lateral + 0.12,
-    yInner: height,
-    yOuter: height,
+    yInner: height - track.sectionHeight(lateral, 0),
+    yOuter: height - track.sectionHeight(lateral, 0),
     followBank: true,
     vScale: 4,
     step: 2,
   });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0xd8dde4, roughness: 0.5, metalness: 0.4 });
+  const capMat = new THREE.MeshStandardMaterial({ map: concreteTexture(0xd8dde4, 31), color: 0xffffff, roughness: 0.45, metalness: 0.5, envMapIntensity: 0.8 });
   const capMesh = new THREE.Mesh(cap.geometry, capMat);
   group.add(capMesh);
 
@@ -156,20 +209,52 @@ export function buildCircuit(track: Track): THREE.Group {
   const road = buildRibbon(track, {
     inner: -track.halfWidth,
     outer: track.halfWidth,
-    yInner: 0.02,
-    yOuter: 0.02,
+    yInner: 0,
+    yOuter: 0,
     vScale: 8,
     step: 1,
   });
   const roadTex = asphaltTexture(theme.road);
-  const roadMat = new THREE.MeshLambertMaterial({
+  const roadBump = asphaltTexture(theme.road); // shared canvas acts as a bump source
+  roadBump.repeat.set(1, 1);
+  const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
+    bumpMap: roadBump,
+    bumpScale: 0.35,
     color: 0xffffff,
+    roughness: 0.82,
+    metalness: 0,
+    envMapIntensity: 0.6,
+    side: THREE.DoubleSide,
   });
   const roadMesh = new THREE.Mesh(road.geometry, roadMat);
   roadMesh.receiveShadow = true;
   roadMesh.name = 'road';
   group.add(roadMesh);
+
+  // ---------- road markings overlay (centre dashes + edge lines) ----------
+  const markings = buildRibbon(track, {
+    inner: -track.halfWidth + 0.35,
+    outer: track.halfWidth - 0.35,
+    yInner: 0.045,
+    yOuter: 0.045,
+    vScale: 9,
+    step: 1,
+  });
+  const markingsTex = markingsTexture('#f2f4f6', theme.kerbA === 0xffffff ? '#e8b23a' : '#f2f4f6');
+  const markingsMat = new THREE.MeshStandardMaterial({
+    map: markingsTex,
+    transparent: true,
+    opacity: 0.92,
+    roughness: 0.55,
+    metalness: 0,
+    depthWrite: false,
+  });
+  markingsMat.polygonOffset = true;
+  markingsMat.polygonOffsetFactor = -2;
+  const markingsMesh = new THREE.Mesh(markings.geometry, markingsMat);
+  markingsMesh.renderOrder = 1;
+  group.add(markingsMesh);
 
   // ---------- kerbs ----------
   const kerbColor = (i: number): THREE.Color => {
@@ -179,15 +264,19 @@ export function buildCircuit(track: Track): THREE.Group {
   for (const side of [-1, 1]) {
     const kerb = buildRibbon(track, {
       inner: side * track.halfWidth,
-      outer: side * (track.halfWidth + 1.2),
-      yInner: 0.03,
-      yOuter: 0.12,
+      outer: side * (track.halfWidth + Track.KERB_W),
+      yInner: 0,
+      yOuter: 0,
+      followBank: true,
       vScale: 3,
       step: 1,
       color: kerbColor,
     });
-    const kerbMat = new THREE.MeshLambertMaterial({
+    const kerbMat = new THREE.MeshStandardMaterial({
+      map: concreteTexture(theme.kerbA, 23),
       vertexColors: true,
+      roughness: 0.85,
+      side: THREE.DoubleSide,
     });
     const kerbMesh = new THREE.Mesh(kerb.geometry, kerbMat);
     kerbMesh.receiveShadow = true;
@@ -199,46 +288,86 @@ export function buildCircuit(track: Track): THREE.Group {
   vergeTex.repeat.set(1, 1);
   for (const side of [-1, 1]) {
     const verge = buildRibbon(track, {
-      inner: side * (track.halfWidth + 1.2),
-      outer: side * (track.halfWidth + 8),
-      yInner: 0.06,
-      yOuter: -0.02,
+      inner: side * (track.halfWidth + Track.KERB_W),
+      outer: side * (track.halfWidth + Track.KERB_W + Track.VERGE_W),
+      yInner: 0,
+      yOuter: 0,
+      followBank: true,
       vScale: 10,
       uScale: 1,
-      step: 2,
+      step: 1,
     });
-    const vergeMat = new THREE.MeshLambertMaterial({
+    const vergeMat = new THREE.MeshStandardMaterial({
       map: vergeTex,
       color: new THREE.Color(theme.groundAlt),
+      roughness: 1,
+      side: THREE.DoubleSide,
     });
     const vergeMesh = new THREE.Mesh(verge.geometry, vergeMat);
     vergeMesh.receiveShadow = true;
     group.add(vergeMesh);
   }
 
-  // ---------- wide ground plane ribbon ----------
+  // ---------- wide ground apron (follows the section profile) ----------
+  // The apron now uses the SAME frameAt + sectionHeight as the road:
+  // inside the road width it stays 0.62 m below the asphalt (hidden),
+  // outside the road it rises to meet the kerb/verge. On slopes and
+  // crests it can no longer poke through and cover the track, and it
+  // no longer leaves a bare gap between road edge and ground.
   const groundTex = groundTexture(theme.ground, theme.groundAlt);
-  const ground = buildRibbon(track, {
+  const apronY = (lat: number, bank: number): number => {
+    const abs = Math.abs(lat);
+    if (abs <= track.halfWidth + Track.KERB_W + Track.VERGE_W) {
+      // Under the track prism: always below the road, never visible.
+      return track.sectionHeight(lat, bank) - 0.62;
+    }
+    // Outside the prism: blend to the flat ground level.
+    const edge = track.halfWidth + Track.KERB_W + Track.VERGE_W;
+    const t = Math.min(1, (abs - edge) / 40);
+    const under = track.sectionHeight(edge * Math.sign(lat), bank) - 0.62;
+    return under + (-0.62 - under) * t;
+  };
+  const apron = buildRibbon(track, {
     inner: -110,
     outer: 110,
-    yInner: -0.35,
-    yOuter: -0.35,
-    followBank: false,
+    yInner: 0,
+    yOuter: 0,
+    followBank: true,
     vScale: 26,
     uScale: 4,
-    step: 6,
+    step: 1,
+    customY: apronY,
   });
-  const groundMat = new THREE.MeshLambertMaterial({
+  const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
     color: new THREE.Color(theme.ground),
+    roughness: 1,
+    side: THREE.DoubleSide,
   });
-  const groundMesh = new THREE.Mesh(ground.geometry, groundMat);
-  groundMesh.receiveShadow = true;
-  group.add(groundMesh);
+  const apronMesh = new THREE.Mesh(apron.geometry, groundMat);
+  apronMesh.receiveShadow = true;
+  group.add(apronMesh);
 
   // ---------- barriers ----------
   for (const side of [-1, 1]) {
     group.add(buildWall(track, side * track.barrierOffset, 1.05, theme.rail));
+  }
+  // Edge guard rails: thin bright strips on the very road edge so the
+  // boundary is visible before contact (prevents "lost the edge" runs).
+  const guardMat = new THREE.MeshStandardMaterial({ color: 0xffd34d, roughness: 0.4, metalness: 0.6, side: THREE.DoubleSide });
+  for (const side of [-1, 1]) {
+    const guard = buildRibbon(track, {
+      inner: side * (track.halfWidth - 0.18),
+      outer: side * track.halfWidth,
+      yInner: 0.075,
+      yOuter: 0.075,
+      followBank: true,
+      vScale: 3,
+      step: 1,
+    });
+    const guardMesh = new THREE.Mesh(guard.geometry, guardMat);
+    guardMesh.receiveShadow = true;
+    group.add(guardMesh);
   }
 
   // ---------- start / finish line ----------
@@ -246,7 +375,7 @@ export function buildCircuit(track: Track): THREE.Group {
   const lineGeo = new THREE.PlaneGeometry(track.spec.width, 3.2);
   const lineTex = checkerTexture();
   lineTex.repeat.set(track.spec.width / 2.2, 1);
-  const lineMat = new THREE.MeshLambertMaterial({ map: lineTex });
+  const lineMat = new THREE.MeshStandardMaterial({ map: lineTex, roughness: 0.7 });
   const lineMesh = new THREE.Mesh(lineGeo, lineMat);
   lineMesh.rotation.x = -Math.PI / 2;
   lineMesh.position.copy(startSample.pos).add(new THREE.Vector3(0, 0.05, 0));

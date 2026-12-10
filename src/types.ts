@@ -81,6 +81,8 @@ export interface CarShape {
   spoilerHeight: number;
   /** 0 = wedge, 1 = boxy. */
   blockiness: number;
+  /** Wheelbase in metres, front axle to rear axle (bicycle model). */
+  wheelbase?: number;
 }
 
 export interface TrackTheme {

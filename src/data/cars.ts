@@ -13,6 +13,7 @@ const baseShape = {
   hasSpoiler: false,
   spoilerHeight: 0,
   blockiness: 0.3,
+  wheelbase: 2.9,
 };
 
 export const CARS: CarSpec[] = [

@@ -2,7 +2,13 @@
 
 import * as THREE from 'three';
 import type { Track } from './Track';
-import { billboardTexture, skyTexture, windowsTexture } from './Textures';
+import {
+  billboardTexture,
+  concreteTexture,
+  neonSignTexture,
+  skyTexture,
+  windowsTexture,
+} from './Textures';
 import { Rng } from '../utils/math';
 
 export class Environment {
@@ -67,9 +73,9 @@ export class Environment {
 
     this.sun = new THREE.DirectionalLight(theme.night ? 0xbcd0ff : 0xfff3e0, theme.night ? 1.35 : 2.1);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.mapSize.set(768, 768);
     this.sun.shadow.camera.near = 1;
-    this.sun.shadow.camera.far = 220;
+    this.sun.shadow.camera.far = 160;
     const size = 46;
     this.sun.shadow.camera.left = -size;
     this.sun.shadow.camera.right = size;
@@ -219,44 +225,149 @@ export class Environment {
       this.group.add(walls);
     }
 
-    // ---------- city blocks ----------
+    // ---------- city blocks (3 facade variants + roof details) ----------
     if (decor === 'city' || decor === 'harbor') {
       const bGeo = new THREE.BoxGeometry(1, 1, 1);
-      const face = windowsTexture(
-        decor === 'city' ? 0x121828 : 0x39434d,
-        decor === 'city' ? 0xffe6a8 : 0x8fb4c8,
-        11,
-      );
-      face.repeat.set(decor === 'city' ? 2 : 1, decor === 'city' ? 4 : 1);
-      const bMat = new THREE.MeshLambertMaterial({
-        color: 0xffffff,
-        map: face,
-        emissive: new THREE.Color(0xffffff),
-        emissiveMap: face,
-        emissiveIntensity: decor === 'city' ? 0.8 : 0.2,
+      const variants: { mat: THREE.MeshStandardMaterial; roof: THREE.MeshStandardMaterial }[] = [];
+      const facadeDefs: [number, number][] = decor === 'city'
+        ? [[0x141b2c, 0xffe6a8], [0x1c2438, 0xffd9a0], [0x101624, 0xcfe6ff]]
+        : [[0x39434d, 0x8fb4c8], [0x323b44, 0xa8c8dc], [0x414a52, 0xffe0b8]];
+      facadeDefs.forEach(([fc, lit], vi) => {
+        const face = windowsTexture(fc, lit, 11 + vi * 37);
+        face.repeat.set(decor === 'city' ? 2 : 1, decor === 'city' ? 4 : 1);
+        variants.push({
+          mat: new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            map: face,
+            roughness: 0.85,
+            metalness: 0.08,
+            emissive: new THREE.Color(0xffffff),
+            emissiveMap: face,
+            emissiveIntensity: decor === 'city' ? 0.9 : 0.12,
+          }),
+          roof: new THREE.MeshStandardMaterial({
+            map: concreteTexture(0x565b62, 5 + vi),
+            color: 0x9aa0a8,
+            roughness: 0.95,
+          }),
+        });
       });
-      const buildings = new THREE.InstancedMesh(bGeo, bMat, 150);
+      const spots: { pos: THREE.Vector3; w: number; h: number; d: number; yaw: number; v: number }[] = [];
+      for (let i = 0; i < 520 && spots.length < 230; i++) {
+        const along = rng.range(0, track.length);
+        const side = rng.chance(0.5) ? -1 : 1;
+        const lateral =
+          side * (track.halfWidth + (decor === 'city' ? rng.range(18, 68) : rng.range(42, 120)));
+        const pos = track.positionAt(along, lateral);
+        const h = decor === 'city' ? rng.range(16, 52) : rng.range(5, 12);
+        spots.push({
+          pos, h,
+          w: rng.range(9, 22),
+          d: rng.range(9, 22),
+          yaw: rng.range(0, Math.PI * 2),
+          v: Math.floor(rng.range(0, 3)),
+        });
+      }
       const matrix = new THREE.Matrix4();
       const quat = new THREE.Quaternion();
       const euler = new THREE.Euler();
-      let idx = 0;
-      for (let i = 0; i < 260 && idx < 150; i++) {
-        const along = rng.range(0, track.length);
-        const side = rng.chance(0.5) ? -1 : 1;
-        const lateral = side * (track.halfWidth + rng.range(42, 120));
-        const pos = track.positionAt(along, lateral);
-        const h = decor === 'city' ? rng.range(16, 50) : rng.range(5, 12);
-        const w = rng.range(9, 22);
-        const d = rng.range(9, 22);
-        euler.set(0, rng.range(0, Math.PI * 2), 0);
-        quat.setFromEuler(euler);
-        matrix.compose(pos.clone().add(new THREE.Vector3(0, h / 2 - 0.4, 0)), quat, new THREE.Vector3(w, h, d));
-        buildings.setMatrixAt(idx, matrix);
-        idx++;
+      const col = new THREE.Color();
+      const roofBoxes: THREE.InstancedMesh[] = [];
+      variants.forEach((variant, vi) => {
+        const list = spots.filter((s) => s.v === vi);
+        const inst = new THREE.InstancedMesh(bGeo, variant.mat, Math.max(1, list.length));
+        const roofs = new THREE.InstancedMesh(bGeo, variant.roof, Math.max(1, list.length));
+        list.forEach((s, i) => {
+          euler.set(0, s.yaw, 0);
+          quat.setFromEuler(euler);
+          matrix.compose(s.pos.clone().add(new THREE.Vector3(0, s.h / 2 - 0.4, 0)), quat, new THREE.Vector3(s.w, s.h, s.d));
+          inst.setMatrixAt(i, matrix);
+          col.setHSL(0.6, rng.range(0.02, 0.1), rng.range(0.82, 1.08));
+          inst.setColorAt(i, col);
+          // Thin concrete roof slab on top.
+          matrix.compose(
+            s.pos.clone().add(new THREE.Vector3(0, s.h - 0.2, 0)), quat,
+            new THREE.Vector3(s.w + 0.5, 0.45, s.d + 0.5),
+          );
+          roofs.setMatrixAt(i, matrix);
+        });
+        inst.count = list.length;
+        roofs.count = list.length;
+        inst.frustumCulled = false;
+        roofs.frustumCulled = false;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+        this.group.add(inst, roofs);
+        roofBoxes.push(roofs);
+        // Roof props: water tank / antenna / AC boxes on some buildings.
+        const propCount = Math.floor(list.length * 0.55);
+        if (propCount > 0 && decor === 'city') {
+          const tankGeo = new THREE.CylinderGeometry(1.6, 1.8, 3, 10);
+          const tankMat = new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: 0.9 });
+          const tanks = new THREE.InstancedMesh(tankGeo, tankMat, propCount);
+          const antGeo = new THREE.CylinderGeometry(0.06, 0.1, 7, 5);
+          const antMat = new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.6, metalness: 0.6 });
+          const antennas = new THREE.InstancedMesh(antGeo, antMat, propCount);
+          const acGeo = new THREE.BoxGeometry(2.4, 1.2, 1.6);
+          const acMat = new THREE.MeshStandardMaterial({ map: concreteTexture(0x7d838c, 9), color: 0xb9bfc7, roughness: 0.8 });
+          const acs = new THREE.InstancedMesh(acGeo, acMat, propCount);
+          const beaconGeo = new THREE.SphereGeometry(0.28, 8, 6);
+          const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff2e4d });
+          const beacons = new THREE.InstancedMesh(beaconGeo, beaconMat, propCount);
+          let pi = 0;
+          list.forEach((s) => {
+            if (s.h < 26 || rng.chance(0.42)) return;
+            if (pi >= propCount) return;
+            const top = s.pos.clone();
+            top.y += s.h - 0.2;
+            const at = (dx: number, dz: number) => {
+              const v = new THREE.Vector3(dx, 0, dz).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.yaw);
+              return top.clone().add(v);
+            };
+            const c = new THREE.Quaternion().setFromEuler(euler.set(0, s.yaw, 0));
+            const m = new THREE.Matrix4();
+            // Water tank.
+            const p1 = at(s.w * 0.18, s.d * 0.12);
+            p1.y += 2.4;
+            m.compose(p1, c, new THREE.Vector3(1, 1, 1));
+            tanks.setMatrixAt(pi, m);
+            // Antenna + beacon.
+            const p2 = at(-s.w * 0.28, -s.d * 0.22);
+            p2.y += 3.5;
+            m.compose(p2, c, new THREE.Vector3(1, 1, 1));
+            antennas.setMatrixAt(pi, m);
+            p2.y += 3.6;
+            m.compose(p2, c, new THREE.Vector3(1, 1, 1));
+            beacons.setMatrixAt(pi, m);
+            // Rooftop AC / plant box.
+            const p3 = at(-s.w * 0.05, s.d * 0.3);
+            p3.y += 0.8;
+            m.compose(p3, c, new THREE.Vector3(1, 1, 1));
+            acs.setMatrixAt(pi, m);
+            pi++;
+          });
+          tanks.count = antennas.count = acs.count = beacons.count = pi;
+          tanks.frustumCulled = antennas.frustumCulled = acs.frustumCulled = beacons.frustumCulled = false;
+          this.group.add(tanks, antennas, acs, beacons);
+        }
+      });
+
+      // Neon signs on some city buildings near the road.
+      if (decor === 'city') {
+        const neonColors = [0xff2e63, 0x00f0ff, 0xffb02e, 0xc6ff2e, 0x9d6bff];
+        const near = spots.filter((s) => s.h >= 20).slice(0, 10);
+        near.forEach((s, i) => {
+          const tex = neonSignTexture(neonColors[i % neonColors.length], i * 31 + 7);
+          const sign = new THREE.Mesh(
+            new THREE.PlaneGeometry(2.2, 6.5),
+            new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }),
+          );
+          const off = new THREE.Vector3(s.w / 2 + 0.6, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.yaw);
+          sign.position.copy(s.pos).add(off);
+          sign.position.y = Math.min(s.h - 4, 10);
+          sign.rotation.y = s.yaw + Math.PI / 2;
+          this.group.add(sign);
+        });
       }
-      buildings.count = idx;
-      buildings.frustumCulled = false;
-      this.group.add(buildings);
     }
 
     // ---------- barriers / cones near the road ----------
@@ -279,7 +390,7 @@ export class Environment {
     this.group.add(cones);
 
     // ---------- billboards ----------
-    const billGround = new THREE.PlaneGeometry(9, 4.5);
+    const billGround = new THREE.PlaneGeometry(11, 5.5);
     const postGeo = new THREE.BoxGeometry(0.28, 3.6, 0.28);
     const postMatShared = new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.8 });
     const spacing = track.length / track.sampleCount;
@@ -305,7 +416,7 @@ export class Environment {
         billGround,
         new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }),
       );
-      board.position.set(0, 5.8, 0);
+      board.position.set(0, 6.4, 0);
       billboard.add(board);
 
       for (const dx of [-3.6, 3.6]) {
@@ -386,6 +497,48 @@ export class Environment {
     if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
     crowd.frustumCulled = false;
     this.group.add(crowd);
+
+    // ---------- sidewalk strips along city roads ----------
+    if (decor === 'city') {
+      const walkTex = concreteTexture(0x6d727b, 41);
+      walkTex.repeat.set(1, 1);
+      const walkMat = new THREE.MeshStandardMaterial({
+        map: walkTex,
+        color: 0xb9bfc7,
+        roughness: 0.95,
+      });
+      for (const side of [-1, 1]) {
+        const inner = side * (track.halfWidth + 8.2);
+        const outer = side * (track.halfWidth + 14.5);
+        const geo = new THREE.BufferGeometry();
+        const posArr: number[] = [];
+        const uvArr: number[] = [];
+        const idxArr: number[] = [];
+        const n = track.samples.length;
+        let acc = 0;
+        for (let k = 0; k <= n; k += 5) {
+          const i = k % n;
+          const s = track.samples[i];
+          if (k > 0) acc += track.samples[(k - 5) % n].pos.distanceTo(s.pos);
+          const a = s.pos.clone().addScaledVector(s.right, inner); a.y = s.pos.y + 0.09;
+          const b = s.pos.clone().addScaledVector(s.right, outer); b.y = s.pos.y + 0.02;
+          posArr.push(a.x, a.y, a.z, b.x, b.y, b.z);
+          uvArr.push(0, acc / 3, 2, acc / 3);
+        }
+        const rows = posArr.length / 6;
+        for (let r = 0; r < rows - 1; r++) {
+          const base = r * 2;
+          idxArr.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+        }
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+        geo.setIndex(idxArr);
+        geo.computeVertexNormals();
+        const walk = new THREE.Mesh(geo, walkMat);
+        walk.receiveShadow = true;
+        this.group.add(walk);
+      }
+    }
   }
 
   dispose(scene: THREE.Scene): void {

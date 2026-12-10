@@ -1,6 +1,15 @@
 /**
  * Track model: a closed Catmull-Rom spline sampled into equally spaced points.
  * All racing logic (progress, surface, boundaries) works on those samples.
+ *
+ * Relief rule: the mesh is built by sweeping the road cross-section along
+ * these very samples, and every height/bank query interpolates between
+ * the two neighbouring samples (frameAt). Nothing uses the raw analytic
+ * curve alone, so display, walls and physics heights agree everywhere.
+ *
+ * Front face note: ribbons are indexed (a, a+2, b) — their geometric
+ * front face points DOWN. Materials are DoubleSide so both sides render
+ * and light correctly on slopes and at the edges.
  */
 
 import * as THREE from 'three';
@@ -36,7 +45,9 @@ export class Track {
   constructor(spec: TrackSpec) {
     this.spec = spec;
     this.halfWidth = spec.width / 2;
-    this.barrierOffset = this.halfWidth + 2.6;
+    // Wall sits at the outer kerb edge. Car centre stops here, so the
+    // body (half-width ~0.95 m) never crosses the wall line.
+    this.barrierOffset = this.halfWidth + 1.18;
 
     const pts = spec.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
     this.curve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.5);
@@ -63,6 +74,11 @@ export class Track {
       const a = this.samples[i];
       const b = this.samples[(i + 1) % n];
       a.tangent.subVectors(b.pos, a.pos).normalize();
+      // Right-hand side of travel: cross(UP, tangent).
+      // For tangent (0,0,1) this gives (1,0,0) = +X. On screen, with the
+      // chase camera behind the car looking along +tangent, +right appears
+      // on the viewer's right. Car.right() must use the same convention:
+      // right = (cos yaw, 0, -sin yaw) for forward = (sin yaw, 0, cos yaw).
       a.right.crossVectors(UP, a.tangent).normalize();
     }
 
@@ -111,18 +127,35 @@ export class Track {
     return this.samples[this.wrapIndex(index)];
   }
 
-  /** Position at a distance along the lap. */
-  positionAt(distance: number, lateral = 0): THREE.Vector3 {
+  /** Interpolated frame at a distance: position + right + bank + slope. */
+  frameAt(distance: number): {
+    pos: THREE.Vector3;
+    right: THREE.Vector3;
+    tangent: THREE.Vector3;
+    bank: number;
+    index: number;
+    t: number;
+  } {
     const d = ((distance % this.length) + this.length) % this.length;
-    const f = d / SPACING;
+    const exactSpacing = this.length / this.samples.length;
+    const f = d / exactSpacing;
     const i0 = Math.floor(f) % this.samples.length;
     const i1 = (i0 + 1) % this.samples.length;
-    const t = f - Math.floor(f);
+    const t = Math.max(0, Math.min(1, f - Math.floor(f)));
     const a = this.samples[i0];
     const b = this.samples[i1];
     const pos = new THREE.Vector3().lerpVectors(a.pos, b.pos, t);
     const right = new THREE.Vector3().lerpVectors(a.right, b.right, t).normalize();
-    pos.addScaledVector(right, lateral);
+    const tangent = new THREE.Vector3().lerpVectors(a.tangent, b.tangent, t).normalize();
+    const bank = a.bank + (b.bank - a.bank) * t;
+    return { pos, right, tangent, bank, index: i0, t };
+  }
+
+  /** Position at a distance along the lap, on the road surface. */
+  positionAt(distance: number, lateral = 0): THREE.Vector3 {
+    const fr = this.frameAt(distance);
+    const pos = fr.pos.clone().addScaledVector(fr.right, lateral);
+    pos.y += this.sectionHeight(lateral, fr.bank);
     return pos;
   }
 
@@ -179,7 +212,11 @@ export class Track {
     let along = s.dist + forwardDelta;
     along = ((along % this.length) + this.length) % this.length;
 
-    const surfaceY = this.surfaceHeight(s, lateral);
+    // Height from the SAME interpolated frame the mesh is built with.
+    // (surfaceHeight from the nearest sample floated/sank the car on
+    // slopes — the "levitation" bug.)
+    const frame = this.frameAt(along);
+    const surfaceY = frame.pos.y + this.sectionHeight(lateral, frame.bank);
 
     return {
       index: bestIndex,
@@ -192,9 +229,58 @@ export class Track {
     };
   }
 
-  /** Height of the road (with bank) at a lateral offset from a sample. */
+  // Ribbon offsets — must match TrackBuilder exactly.
+  static ROAD_Y = 0.04;
+  static KERB_Y_INNER = 0.05;
+  static KERB_Y_OUTER = 0.14;
+  static VERGE_Y_INNER = 0.08;
+  static VERGE_Y_OUTER = -0.02;
+  static KERB_W = 1.2;
+  static VERGE_W = 6.8;
+
+  /** Height of the drivable surface at a lateral offset. */
   surfaceHeight(sample: TrackSample, lateral: number): number {
-    return sample.pos.y + Math.tan(sample.bank) * lateral;
+    const lat = clamp(lateral, -this.halfWidth, this.halfWidth);
+    return sample.pos.y + Math.tan(sample.bank) * lat + Track.ROAD_Y;
+  }
+
+  /**
+   * Cross-section height profile at a lateral offset, relative to the
+   * centre-line height at the same distance. This is the single source
+   * of truth used by BOTH the mesh (TrackBuilder) and the car physics:
+   *   |lat| <= halfWidth            → road banks with the track
+   *   halfWidth < |lat| <= +KERB_W  → kerb rises to KERB_Y_OUTER
+   *   beyond                        → verge falls to VERGE_Y_OUTER
+   * Centre heights come from frameAt(), so on slopes the centre is the
+   * interpolated spline height — mesh and car can never disagree.
+   */
+  sectionHeight(lateral: number, bank: number): number {
+    const abs = Math.abs(lateral);
+    const bankAtEdge = Math.tan(bank) * Math.sign(lateral) * this.halfWidth;
+    if (abs <= this.halfWidth) {
+      return Math.tan(bank) * lateral + Track.ROAD_Y;
+    }
+    if (abs <= this.halfWidth + Track.KERB_W) {
+      const t = (abs - this.halfWidth) / Track.KERB_W;
+      return bankAtEdge + Track.KERB_Y_INNER + (Track.KERB_Y_OUTER - Track.KERB_Y_INNER) * t;
+    }
+    const t = Math.min(1, (abs - this.halfWidth - Track.KERB_W) / Track.VERGE_W);
+    return bankAtEdge + Track.VERGE_Y_INNER + (Track.VERGE_Y_OUTER - Track.VERGE_Y_INNER) * t;
+  }
+
+  /**
+   * True mesh height under the car: centre height interpolated along
+   * the lap (frameAt at the car's along-distance) + sectionHeight.
+   * The +0.02 lift keeps tyres on the visible surface.
+   */
+  meshHeight(proj: Projection): number {
+    const frame = this.frameAt(proj.along);
+    return frame.pos.y + this.sectionHeight(proj.lateral, frame.bank) + 0.02;
+  }
+
+  /** Interpolated bank at a distance (for body roll / wall tilt). */
+  bankAt(distance: number): number {
+    return this.frameAt(distance).bank;
   }
 
   /** Total turn of the spline between two sample indices (forward only). */
