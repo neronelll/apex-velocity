@@ -26,14 +26,28 @@ import type { QualityMode, RaceConfig } from '../types';
 import { clamp, formatShortTime, Rng } from '../utils/math';
 import { CHAMPIONSHIP, CAREER_RIVALS } from '../data/championship';
 import { BEST_LAP_BONUS, CAREER_STAGE_BONUS, moneyForPosition } from '../data/upgrades';
-import type { CarSpec } from '../types';
 
-type GameState = 'menu' | 'countdown' | 'racing' | 'paused' | 'finished';
+type GameState = 'menu' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished';
 
 interface CarFx {
   smokeAccum: number;
   sparkAccum: number;
   lastImpact: number;
+}
+
+function disposeMeshes(root: THREE.Object3D): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    if (object instanceof THREE.InstancedMesh) object.dispose();
+    geometries.add(object.geometry);
+    for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+      materials.add(material);
+    }
+  });
+  geometries.forEach((geometry) => geometry.dispose());
+  materials.forEach((material) => material.dispose());
 }
 
 export class Game {
@@ -82,8 +96,8 @@ export class Game {
   private finishTimer = 0;
   private resultsShown = false;
   private bestBeforeRace = 0;
-  private frameCount = 0;
-  private fpsAccum = 0;
+  private lapClean = true;
+  private touchControls = document.getElementById('touch-controls');
   private showcaseCar: Car | null = null;
   private showcaseTrackId = '';
   private showcaseTimer = 0;
@@ -94,7 +108,7 @@ export class Game {
   private quality = 3;
   private fpsAvg = 60;
   private qualityCooldown = 0;
-  private lastFpsSample = 0;
+
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -206,19 +220,15 @@ export class Game {
 
     this.hud = new HUD();
 
-    this.fxEnabled = this.save.data.fxEnabled;
     this.audio.setVolume(this.save.data.volume);
     this.input.attach(document.body);
 
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.state === 'racing') this.pause();
+      if (document.hidden) this.pause();
     });
-
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const touch = document.getElementById('touch-controls');
-    if (touch && coarse) touch.classList.remove('hidden');
+    document.getElementById('touch-pause')?.addEventListener('click', () => this.pause());
 
     this.buildShowcase(this.ui.selection.trackId);
     this.ui.show('title');
@@ -234,42 +244,28 @@ export class Game {
     return this.fxEnabled && this.quality > 0;
   }
 
-  /**
-   * 4-step ladder for weak GPUs: shadows > pixel ratio > max pixel ratio
-   * > shadow map size. Downgrades only, with cooldowns to avoid flapping.
-   * Step 0 (ultra) exists so very weak machines still get playable FPS.
-   */
   private adaptQuality(rawDt: number): void {
-    if (rawDt <= 0 || this.qualityMode !== 'auto') return;
-    const instantFps = 1 / rawDt;
-    this.fpsAvg += (Math.min(instantFps, 240) - this.fpsAvg) * 0.06;
+    if (rawDt <= 0) return;
+    this.fpsAvg += (Math.min(1 / rawDt, 240) - this.fpsAvg) * Math.min(rawDt * 2, 1);
+    if (this.qualityMode !== 'auto' || this.state === 'paused' || this.state === 'loading') return;
     this.qualityCooldown -= rawDt;
-    if (this.fpsAvg > 34 || this.qualityCooldown > 0) return;
+    if (this.fpsAvg >= 34 || this.qualityCooldown > 0 || this.quality === 0) return;
+    this.setQuality(this.quality - 1);
+    this.qualityCooldown = 3;
+  }
 
-    const refreshShadows = (): void => {
-      this.scene.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(mat)) mat.forEach((m) => (m.needsUpdate = true));
-        else if (mat) mat.needsUpdate = true;
-      });
-    };
-
-    if (this.quality === 3) {
-      this.quality = 2;
-      this.renderer.setPixelRatio(1.25);
-      this.qualityCooldown = 1.2;
-    } else if (this.quality === 2) {
-      this.quality = 1;
-      this.renderer.setPixelRatio(1);
-      this.renderer.shadowMap.enabled = false;
-      refreshShadows();
-      this.qualityCooldown = 2.5;
-    } else if (this.quality === 1) {
-      this.quality = 0;
-      this.renderer.setPixelRatio(0.72);
-      this.qualityCooldown = 4;
-    }
+  private setQuality(level: number): void {
+    this.quality = level;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [0.72, 1, 1.25, 1.5][level]));
+    const shadows = level >= 2;
+    if (this.renderer.shadowMap.enabled === shadows) return;
+    this.renderer.shadowMap.enabled = shadows;
+    this.scene.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        material.needsUpdate = true;
+      }
+    });
   }
 
   // ================================================================ lifecycle
@@ -284,17 +280,12 @@ export class Game {
     this.circuitGroup = circuit;
 
     const arch = buildStartArch(track);
-    this.scene.add(arch);
     circuit.add(arch);
 
     this.env = new Environment(track, this.scene);
     this.scene.add(this.env.group);
 
-    const carSpec = getCar(this.ui.selection.carId);
-    const car = new Car(carSpec, 'high');
-    car.placeAt(track, track.length * 0.06, -track.halfWidth * 0.2);
-    this.scene.add(car.group);
-    this.showcaseCar = car;
+    this.updateShowcaseCar(track);
     this.showcaseTrackId = trackId;
     this.showcaseTimer = 0;
 
@@ -310,6 +301,19 @@ export class Game {
     }
 
     this.rig.camera.position.set(0, 3, -8);
+  }
+
+  private updateShowcaseCar(track: Track): void {
+    const spec = this.ui.paintedSpec(getCar(this.ui.selection.carId));
+    if (this.showcaseCar?.spec.id === spec.id && this.showcaseCar.spec.bodyColor === spec.bodyColor) return;
+    if (this.showcaseCar) {
+      this.scene.remove(this.showcaseCar.group);
+      disposeMeshes(this.showcaseCar.group);
+    }
+    const car = new Car(spec, 'high');
+    car.placeAt(track, track.length * 0.06, -track.halfWidth * 0.2);
+    this.scene.add(car.group);
+    this.showcaseCar = car;
   }
 
   // ================================================================ settings
@@ -328,36 +332,8 @@ export class Game {
   /** Apply a quality preset. 'auto' hands control back to the FPS watchdog. */
   private applyQuality(mode: QualityMode, atRuntime: boolean): void {
     this.qualityMode = mode;
-    const setShadows = (on: boolean): void => {
-      if (this.renderer.shadowMap.enabled === on) return;
-      this.renderer.shadowMap.enabled = on;
-      this.scene.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(mat)) mat.forEach((m) => (m.needsUpdate = true));
-        else if (mat) mat.needsUpdate = true;
-      });
-    };
-
-    switch (mode) {
-      case 'high':
-        this.quality = 3;
-        this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
-        setShadows(true);
-        break;
-      case 'medium':
-        this.quality = 2;
-        this.renderer.setPixelRatio(1.25);
-        setShadows(true);
-        break;
-      case 'low':
-        this.quality = 1;
-        this.renderer.setPixelRatio(1);
-        setShadows(false);
-        break;
-      default:
-        break;
-    }
+    this.qualityCooldown = 3;
+    this.setQuality(mode === 'low' ? 1 : mode === 'medium' ? 2 : 3);
 
     if (atRuntime) {
       this.renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -366,6 +342,7 @@ export class Game {
 
   openProfile(): void {
     this.state = 'menu';
+    this.setRaceControls(false);
     this.hud.hide();
     this.audio.idle();
     this.ui.hideAll();
@@ -376,6 +353,7 @@ export class Game {
 
   openSettings(): void {
     this.state = 'menu';
+    this.setRaceControls(false);
     this.hud.hide();
     this.audio.idle();
     this.ui.hideAll();
@@ -387,6 +365,7 @@ export class Game {
   openCareer(): void {
     if (!this.progress.hasCareer) this.progress.startCareer();
     this.state = 'menu';
+    this.setRaceControls(false);
     this.hud.hide();
     this.audio.idle();
     this.ui.hideAll();
@@ -453,6 +432,7 @@ export class Game {
   continueCareer(): void {
     this.ui.hideResults();
     this.state = 'menu';
+    this.setRaceControls(false);
     this.hud.hide();
     this.audio.idle();
     this.careerUI.renderHub();
@@ -461,10 +441,16 @@ export class Game {
   }
 
   startRace(config: RaceConfig): void {
+    if (this.state === 'loading') return;
+    this.state = 'loading';
     this.photoMode = false;
+    this.input.reset();
+    this.setRaceControls(false);
+    this.audio.idle();
     this.lastConfig = config;
     this.raceConfig = config;
     this.audio.init();
+    this.audio.resume();
     this.ui.hideResults();
     this.hud.hide();
     this.ui.showLoading('BUILDING CIRCUIT…');
@@ -476,7 +462,8 @@ export class Game {
           this.buildRace(config);
           this.state = 'countdown';
           this.countdown = 3.35;
-          this.lastBeep = -1;
+          this.lastBeep = 3;
+          this.wasBoostActive = false;
           this.finishTimer = 0;
           this.resultsShown = false;
           this.bestBeforeRace = this.save.getBestLap(config.trackId);
@@ -494,7 +481,8 @@ export class Game {
         } catch (err) {
           console.error('Failed to build race', err);
           this.ui.hideLoading();
-          this.ui.show('title');
+          this.quitToMenu();
+          this.ui.toast('RACE UNAVAILABLE', 'The circuit could not be loaded');
         }
       });
     });
@@ -504,6 +492,7 @@ export class Game {
     this.clearWorld();
     this.scene.fog = null;
 
+    this.rig.camera.clearViewOffset();
     const trackSpec = getTrack(config.trackId);
     const track = new Track(trackSpec);
     this.track = track;
@@ -528,7 +517,7 @@ export class Game {
 
     const playerSpec = this.ui.paintedSpec(this.progress.tuneCar(getCar(config.carId)));
     const player = new Car(playerSpec, 'high');
-    const playerSlot = 3;
+    const playerSlot = config.timeTrial ? 0 : 3;
     const grid = track.gridSlot(playerSlot);
     player.position.copy(grid.position);
     player.yaw = grid.yaw;
@@ -541,8 +530,7 @@ export class Game {
     this.cars.push(player);
     this.fx.set(player, { smokeAccum: 0, sparkAccum: 0, lastImpact: 0 });
 
-    this.setupGhost(playerSpec);
-    this.ghostRec.start();
+    if (config.timeTrial) this.setupGhost();
 
     // Headlights make night circuits readable and look good on the road.
     if (trackSpec.theme.night) {
@@ -559,27 +547,31 @@ export class Game {
       difficulty: config.difficulty,
       onPlayerFinish: () => {
         this.state = 'finished';
+        this.setRaceControls(false);
         this.finishTimer = 0;
         this.hud.flash('FINISH');
         this.audio.fanfare();
       },
+      onLapStart: (racer) => {
+        if (!racer.isPlayer) return;
+        this.lapClean = true;
+        this.ghostRec.start();
+        this.ghostCar?.reset();
+      },
       onLapComplete: (racer) => {
         if (!racer.isPlayer) return;
         if (racer.lastLap > 0) {
-          const previousBest = this.save.getBestLap(config.trackId);
-          const isBest = previousBest === 0 || racer.lastLap < previousBest;
-          this.save.setBestLap(config.trackId, racer.lastLap);
+          const isBest = this.save.setBestLap(config.trackId, racer.lastLap);
           if (isBest) {
             const ghost = this.ghostRec.finish(racer.lastLap, config.carId);
             if (ghost) this.save.setGhost(config.trackId, ghost);
             this.audio.record();
             this.ui.toast('NEW BEST LAP', formatShortTime(racer.lastLap), '⏱');
             this.hud.feed(`NEW BEST LAP  ${formatShortTime(racer.lastLap)}`, 'good');
-          } else if (racer.bestLap > 0 && racer.lastLap <= racer.bestLap * 1.005) {
+          } else if (this.lapClean) {
             this.hud.feed('CLEAN LAP', 'info');
           }
         }
-        this.ghostRec.start();
         if (racer.lap <= config.laps) {
           const final = racer.lap === config.laps;
           this.hud.flash(final ? 'FINAL LAP' : `LAP ${racer.lap}/${config.laps}`);
@@ -609,7 +601,6 @@ export class Game {
       this.hud.setTrack(this.race);
       this.hud.setTrackForMinimap(this.race);
       this.rig.setMode('chase');
-      this.ghostRec.start();
       return;
     }
 
@@ -663,7 +654,6 @@ export class Game {
     this.hud.setTrack(this.race);
     this.hud.setTrackForMinimap(this.race);
     this.rig.setMode('chase');
-    this.ghostRec.start();
     // Dev-only photo helper: ?photo=1 parks the pack side-by-side on the
     // start straight and aims the camera for a legible screenshot.
     try {
@@ -697,7 +687,7 @@ export class Game {
   }
 
   /** Load the stored best-lap ghost for the current circuit. */
-  private setupGhost(spec: CarSpec): void {
+  private setupGhost(): void {
     if (this.ghostCar) {
       this.scene.remove(this.ghostCar.car.group);
       this.ghostCar.dispose();
@@ -707,9 +697,8 @@ export class Game {
     const trackId = this.raceConfig?.trackId ?? this.ui.selection.trackId;
     const data = this.save.getGhost(trackId);
     if (!data) return;
-    this.ghostCar = new GhostCar(spec, data);
+    this.ghostCar = new GhostCar(getCar(data.carId), data);
     this.scene.add(this.ghostCar.car.group);
-    this.ghostCar.reset();
   }
 
   private clearWorld(): void {
@@ -731,28 +720,17 @@ export class Game {
     }
     for (const car of this.cars) {
       this.scene.remove(car.group);
-      car.group.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        const mat = mesh.material as THREE.Material | THREE.Material[];
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else mat?.dispose();
-      });
+      disposeMeshes(car.group);
     }
     this.cars = [];
     if (this.showcaseCar) {
       this.scene.remove(this.showcaseCar.group);
+      disposeMeshes(this.showcaseCar.group);
       this.showcaseCar = null;
     }
     if (this.circuitGroup) {
       this.scene.remove(this.circuitGroup);
-      this.circuitGroup.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        const mat = mesh.material as THREE.Material | THREE.Material[];
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else mat?.dispose();
-      });
+      disposeMeshes(this.circuitGroup);
       this.circuitGroup = null;
     }
     if (this.env) {
@@ -760,9 +738,16 @@ export class Game {
       this.env = null;
     }
     this.race = null;
+    this.track = null;
     this.racers = [];
     this.playerCar = null;
     this.fx.clear();
+  }
+
+  private setRaceControls(active: boolean): void {
+    this.input.keyboardActive = active;
+    this.touchControls?.classList.toggle('hidden', !active);
+    this.canvas.parentElement?.classList.toggle('race-active', active);
   }
 
   // ================================================================ state
@@ -770,6 +755,8 @@ export class Game {
     if (this.state !== 'racing' && this.state !== 'countdown') return;
     this.stateBeforePause = this.state;
     this.state = 'paused';
+    this.input.reset();
+    this.setRaceControls(false);
     this.ui.show('pause');
     this.audio.idle();
   }
@@ -779,6 +766,7 @@ export class Game {
     this.state = this.stateBeforePause;
     this.ui.hideAll();
     if (this.state === 'countdown') this.ui.showCountdown();
+    else this.setRaceControls(true);
     this.audio.resume();
   }
 
@@ -790,10 +778,10 @@ export class Game {
 
   quitToMenu(): void {
     this.state = 'menu';
+    this.setRaceControls(false);
     this.hud.hide();
     this.audio.idle();
     this.ui.hideAll();
-    this.clearWorld();
     this.buildShowcase(this.ui.selection.trackId);
     this.rig.setMode('chase');
     this.ui.show('title');
@@ -801,6 +789,7 @@ export class Game {
 
   toGarage(): void {
     this.state = 'menu';
+    this.setRaceControls(false);
     this.hud.hide();
     this.audio.idle();
     this.ui.hideAll();
@@ -810,7 +799,8 @@ export class Game {
 
   // ================================================================ input
   private onKeyDown = (e: KeyboardEvent): void => {
-    if (e.code === 'Escape') {
+    if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.code === 'Escape' || e.code === 'KeyP') {
       if (this.state === 'racing' || this.state === 'countdown') this.pause();
       else if (this.state === 'paused') this.resume();
       return;
@@ -821,10 +811,12 @@ export class Game {
       this.hud.flash(mode.toUpperCase());
     } else if (e.code === 'KeyR' && this.playerCar && this.track) {
       this.playerCar.resetToTrack(this.track);
+      this.lapClean = false;
       this.audio.click(400, 0.18, 0.14);
     } else if (e.code === 'KeyM') {
       const muted = this.audio.isMuted;
       this.audio.setMuted(!muted);
+      this.ui.updateSoundIcon();
       this.hud.flash(muted ? 'SOUND ON' : 'SOUND OFF');
     }
   };
@@ -841,20 +833,13 @@ export class Game {
   private frame(): void {
     const rawDt = this.clock.getDelta();
     const dt = Math.min(rawDt, 0.05);
-    this.frameCount++;
-    this.fpsAccum += dt;
-    this.lastFpsSample += rawDt;
-
-    if (this.lastFpsSample > 0.5) {
-      this.lastFpsSample = 0;
-      this.adaptQuality(rawDt);
-    }
+    this.adaptQuality(rawDt);
 
     // The render callback must never throw, or the loop stops for good.
     try {
       if (this.state === 'menu') {
         this.updateMenu(dt);
-      } else if (this.state === 'paused') {
+      } else if (this.state === 'paused' || this.state === 'loading') {
         this.renderer.render(this.scene, this.rig.camera);
         return;
       } else {
@@ -875,24 +860,27 @@ export class Game {
       this.buildShowcase(this.ui.selection.trackId);
     }
 
+    if (this.track) this.updateShowcaseCar(this.track);
     const car = this.showcaseCar;
     if (car && this.track) {
       const t = this.clock.elapsedTime;
       // Slow dolly around the parked car.
       const forward = car.forward();
-      const target = car.position.clone().addScaledVector(forward, 2.2).add(new THREE.Vector3(0, 1.1, 0));
-      const angle = t * 0.18;
-      const radius = 9.5;
+      const target = car.position.clone().addScaledVector(forward, 0.9).add(new THREE.Vector3(0, 0.9, 0));
+      const angle = car.yaw + Math.PI * 0.75 + Math.sin(t * 0.26) * 0.35;
+      const radius = 7.8;
       const camPos = car.position
         .clone()
-        .add(new THREE.Vector3(Math.cos(angle) * radius, 3.4, Math.sin(angle) * radius));
+        .add(new THREE.Vector3(Math.sin(angle) * radius, 2.6, Math.cos(angle) * radius));
       this.rig.camera.position.lerp(camPos, clamp(dt * 1.2, 0, 1));
       this.rig.camera.lookAt(target);
-      if (this.rig.camera.fov !== 60) {
-        this.rig.camera.fov += (60 - this.rig.camera.fov) * clamp(dt * 2, 0, 1);
-        this.rig.camera.updateProjectionMatrix();
-      }
-      if (this.env) this.env.update(car.position, this.rig.camera, dt);
+      const camera = this.rig.camera;
+      camera.fov += (48 - camera.fov) * clamp(dt * 3, 0, 1);
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      if (width > 760 && height > 460) camera.setViewOffset(width, height, -width * 0.17, 0, width, height);
+      else camera.setViewOffset(width, height, 0, height * 0.18, width, height);
+      if (this.env) this.env.update(car.position, this.rig.camera, dt, this.effectsOn);
     }
   }
 
@@ -916,6 +904,7 @@ export class Game {
       }
       if (this.countdown <= 0) {
         this.state = 'racing';
+        this.setRaceControls(true);
         this.ui.hideAll();
         this.ui.setCountdown('GO', true);
         this.audio.countdownBeep(true);
@@ -934,15 +923,10 @@ export class Game {
     this.updateDrafts();
     const gearBefore = player.telemetry.gear;
 
-    for (const racer of this.racers) {
-      const car = racer.car;
-      if (racer.isPlayer) {
-        car.update(dt, playerInput, track, racing && !racer.finished);
-      } else {
-        // Rivals also wait for GO — but rev: tiny throttle blips each second.
-        const rev = !racingNow && this.countdown > 2 ? 0.15 : 0;
-        const input = racingNow && racer.ai ? racer.ai.think(dt, this.cars) : { ...Car.idle, throttle: rev };
-        car.update(dt, racer.finished ? Car.idle : input, track, true);
+    if (this.state !== 'countdown') {
+      for (const racer of this.racers) {
+        const input = racer.isPlayer ? playerInput : racer.ai?.think(dt, this.cars) ?? Car.idle;
+        racer.car.update(dt, racer.finished ? Car.idle : input, track, racing && !racer.finished);
       }
     }
 
@@ -956,19 +940,19 @@ export class Game {
     }
     this.wasBoostActive = player.telemetry.boostActive;
 
-    this.resolveCarCollisions();
-
-    if (this.state === 'racing') {
+    if (racing) {
+      this.resolveCarCollisions();
+      if (player.telemetry.impact > 0.08 || player.telemetry.surface === 'grass') this.lapClean = false;
+      if (race.player?.lapStarted) {
+        this.ghostCar?.update(dt);
+        this.ghostRec.update(dt, player.position.x, player.position.y, player.position.z, player.yaw);
+      }
       race.update(dt);
     }
 
     // ---------------- effects ----------------
     this.spawnEffects(dt);
     this.updateSkids();
-    if (this.ghostCar) this.ghostCar.update(dt);
-    if (this.state === 'racing') {
-      this.ghostRec.update(dt, player.position.x, player.position.y, player.position.z, player.yaw);
-    }
 
     // ---------------- audio ----------------
     const t = player.telemetry;
@@ -982,7 +966,7 @@ export class Game {
 
     // ---------------- camera ----------------
     this.rig.update(dt, player, track, this.effectsOn);
-    if (this.env) this.env.update(player.position, this.rig.camera, dt);
+    if (this.env) this.env.update(player.position, this.rig.camera, dt, this.effectsOn);
     if (this.particles) this.particles.update(dt);
 
     // ---------------- hud + speed effects ----------------
@@ -995,7 +979,7 @@ export class Game {
       if (this.speedLines) {
         const ratio = clamp(t.speedRatio, 0, 1.2);
         const opacity =
-          this.fxEnabled && this.qualityMode !== 'low' ? clamp((ratio - 0.55) * 0.7, 0, 0.3) : 0;
+          this.effectsOn && this.quality > 1 ? clamp((ratio - 0.55) * 0.7, 0, 0.3) : 0;
         this.speedLines.style.opacity = opacity.toFixed(2);
       }
       if (this.fpsEl && this.save.data.settings.showFps) {
@@ -1015,6 +999,12 @@ export class Game {
             (this.bestBeforeRace === 0 || playerRacerState.bestLap < this.bestBeforeRace);
           const trackId = this.raceConfig?.trackId ?? this.ui.selection.trackId;
           const careerRace = !!this.raceConfig?.career;
+          if (this.raceConfig?.timeTrial) {
+            if (newBest) this.achievements.check({ type: 'record' });
+            this.ui.showResults(race, playerRacerState, newBest);
+            this.hud.hide();
+            return;
+          }
 
           this.save.setBestPosition(trackId, playerRacerState.position);
           this.save.recordRace(playerRacerState.position === 1);
@@ -1035,6 +1025,7 @@ export class Game {
               topSpeed: playerRacerState.car.topSpeedReached,
               distanceKm: (cfg.laps * track.length) / 1000,
               driftPoints: playerRacerState.car.driftScore,
+              bestDrift: playerRacerState.car.bestDrift,
               earned,
               earnedTotal: earned,
               difficulty: cfg.difficulty,
@@ -1042,15 +1033,12 @@ export class Game {
               isRecord: newBest,
             });
           }
-          if (careerRace && this.progress.career?.won) {
-            this.achievements.check({ type: 'career-win' });
-          }
-
           let points = 0;
           if (careerRace) {
             const order = race.standings().map((r) => ({ name: r.name, isPlayer: r.isPlayer }));
             const outcome = this.progress.recordStage(trackId, order, playerRacerState.finishTime);
             points = outcome.points;
+            if (this.progress.career?.won) this.achievements.check({ type: 'career-win' });
           }
 
           this.ui.setMoney(this.progress.money);
@@ -1167,9 +1155,10 @@ export class Game {
           if (a === this.playerCar || b === this.playerCar) {
             const strength = Math.min(0.5, Math.abs(sep) / 22);
             if (strength > 0.05) {
+              this.lapClean = false;
               this.rig.addShake(strength * 0.5);
               this.audio.crash(strength);
-              if (this.particles) {
+              if (this.particles && this.effectsOn) {
                 const mid = a.position.clone().add(b.position).multiplyScalar(0.5);
                 for (let k = 0; k < 6; k++) {
                   this.particles.emit({
@@ -1286,9 +1275,5 @@ export class Game {
       }
     }
 
-    // FPS guard: keep particles cheap on slow machines.
-    if (this.fpsAccum > 1) {
-      this.fpsAccum = 0;
-    }
   }
 }

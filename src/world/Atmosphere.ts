@@ -1,0 +1,129 @@
+import * as THREE from 'three';
+import type { TrackTheme } from '../types';
+import { Rng } from '../utils/math';
+
+/** A camera-centered sky, with the same sun direction used by the scene lights. */
+export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
+  const material = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      zenith: { value: new THREE.Color(theme.sky) },
+      horizon: { value: new THREE.Color(theme.skyLow) },
+      haze: { value: new THREE.Color(theme.fog) },
+      accent: { value: new THREE.Color(theme.accentLight) },
+      lightDirection: { value: light.clone().normalize() },
+      night: { value: Number(theme.night) },
+      wet: { value: Number(!!theme.wet) },
+    },
+    vertexShader: `
+      varying vec3 direction;
+      void main() {
+        direction = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 zenith, horizon, haze, accent, lightDirection;
+      uniform float night, wet;
+      varying vec3 direction;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+
+      float noise(vec2 p) {
+        vec2 cell = floor(p);
+        vec2 t = fract(p);
+        t = t * t * (3.0 - 2.0 * t);
+        return mix(mix(hash(cell), hash(cell + vec2(1.0, 0.0)), t.x),
+                   mix(hash(cell + vec2(0.0, 1.0)), hash(cell + 1.0), t.x), t.y);
+      }
+
+      void main() {
+        vec3 ray = normalize(direction);
+        float elevation = max(0.0, ray.y);
+        float towardLight = max(0.0, dot(ray, lightDirection));
+        vec3 color = mix(horizon, zenith, smoothstep(0.0, 0.77, elevation));
+        vec3 lightColor = mix(vec3(1.0, 0.47, 0.18), vec3(0.44, 0.64, 1.0), night);
+        color += lightColor * pow(towardLight, mix(13.0, 26.0, night)) * mix(0.32, 0.12, night);
+        color += lightColor * smoothstep(0.9991, 0.9995, towardLight) * mix(5.5, 1.5, night) * (1.0 - wet);
+
+        vec2 plane = ray.xz / (0.25 + elevation);
+        float cloud = noise(plane * vec2(3.0, 5.0)) * 0.55
+                    + noise(plane * 10.0 + 7.0) * 0.29
+                    + noise(plane * 24.0 - 11.0) * 0.16;
+        float coverage = smoothstep(mix(0.48, 0.30, wet), 0.77, cloud);
+        coverage *= smoothstep(0.015, 0.27, elevation);
+        vec3 cloudColor = mix(mix(horizon * 0.80, vec3(0.75, 0.69, 0.64),
+                                  0.17 + towardLight * 0.50), haze + accent * 0.035, night);
+        color = mix(color, cloudColor, coverage * mix(0.78, 0.56, night));
+
+        // Several silhouette bands give the fog a visible horizon on open tracks.
+        float bearing = atan(ray.z, ray.x);
+        vec2 ring = vec2(cos(bearing), sin(bearing));
+        float ridges = noise(ring * 5.0) * 0.045 + noise(ring * 13.0 + 4.0) * 0.015;
+        float land = 1.0 - smoothstep(ridges - 0.006, ridges + 0.005, ray.y);
+        color = mix(color + accent * exp(-elevation * 19.0) * mix(0.04, 0.09, night),
+                    haze * (0.54 + smoothstep(-0.02, 0.06, ray.y) * 0.34), land);
+        gl_FragColor = vec4(color, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1750, 32, 20), material);
+  sky.renderOrder = -10;
+  return sky;
+}
+
+/** Fixed-size pool of world-space rain streaks around the camera. */
+export class Rain {
+  readonly lines: THREE.LineSegments;
+  private readonly rng = new Rng(219);
+  private readonly positions = new Float32Array(420 * 6);
+  private readonly vertices = new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage);
+  private readonly center = new THREE.Vector3();
+  private initialized = false;
+
+  constructor() {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', this.vertices);
+    this.lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
+      color: 0xb7d4ff,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    }));
+    this.lines.frustumCulled = false;
+  }
+
+  update(camera: THREE.Camera, dt: number, enabled: boolean): void {
+    this.lines.visible = enabled;
+    if (!enabled) return;
+    this.center.copy(camera.position);
+    const { x, y, z } = this.center;
+    const points = this.positions;
+    for (let i = 0; i < points.length; i += 6) {
+      points[i] -= dt * 3;
+      points[i + 1] -= dt * 24;
+      if (!this.initialized || points[i + 1] < y - 5 || Math.abs(points[i] - x) > 24 ||
+          Math.abs(points[i + 2] - z) > 24 || points[i + 1] > y + 19) {
+        points[i] = x + this.rng.range(-23, 23);
+        points[i + 1] = y + this.rng.range(this.initialized ? 6 : -5, 18);
+        points[i + 2] = z + this.rng.range(-23, 23);
+      }
+      points[i + 3] = points[i] + 0.12;
+      points[i + 4] = points[i + 1] + 0.92;
+      points[i + 5] = points[i + 2] + 0.04;
+    }
+    this.initialized = true;
+    this.vertices.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.lines.removeFromParent();
+    this.lines.geometry.dispose();
+    (this.lines.material as THREE.Material).dispose();
+  }
+}

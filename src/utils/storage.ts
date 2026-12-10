@@ -94,7 +94,7 @@ export class SaveStore {
         paints: parsed.paints ?? {},
         achievements: parsed.achievements ?? [],
         stats: { ...emptyStats(), ...(parsed.stats ?? {}) },
-        settings: { ...defaultSettings(), ...(parsed.settings ?? {}) },
+        settings: { ...defaultSettings(), speedFx: parsed.fxEnabled ?? DEFAULTS.fxEnabled, ...(parsed.settings ?? {}) },
       };
     } catch {
       return { ...DEFAULTS, bestLaps: {}, bestPositions: {}, upgrades: {}, paints: {}, achievements: [], stats: emptyStats(), settings: defaultSettings() };
@@ -144,7 +144,10 @@ export class SaveStore {
       const raw = localStorage.getItem(GHOST_KEY + trackId);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as GhostData;
-      if (!parsed || !Array.isArray(parsed.samples) || parsed.samples.length < 8) return null;
+      if (!parsed || !Number.isFinite(parsed.lapTime) || parsed.lapTime <= 0 ||
+          typeof parsed.carId !== 'string' || !Array.isArray(parsed.samples) ||
+          parsed.samples.length < 8 || parsed.samples.length % 4 !== 0 ||
+          !parsed.samples.every(Number.isFinite)) return null;
       return parsed;
     } catch {
       return null;

@@ -126,17 +126,7 @@ export class Car {
     return target.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
   }
 
-  /**
-   * Right unit vector of the chassis.
-   * Yaw convention in this game: yaw = atan2(t.x, t.z), forward =
-   * (sin yaw, 0, cos yaw). Cross(UP, forward) is the road's right side,
-   * and track.right is built the same way, so this must match it:
-   * right = (cos yaw, 0, -sin yaw)? No — cross((0,1,0), f) =
-   * (1*f.z - 0, 0 - 0, 0 - f.x) = (f.z, 0, -f.x) = (cos yaw, 0, -sin yaw).
-   * Increasing yaw rotates forward toward +right. Pressing Right (+1)
-   * must increase yaw. That was the rule before; the bicycle formula
-   * broke it, and the plain undo kept a hidden sign flip via turnDir.
-   */
+  /** Positive yaw turns toward this lateral axis, shared with Track. */
   right(target = new THREE.Vector3()): THREE.Vector3 {
     return target.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
   }
@@ -182,7 +172,7 @@ export class Car {
 
     const surface = track.surfaceAt(proj);
     const onGrass = surface === 'grass';
-    const surfaceGrip = onGrass ? 0.62 : surface === 'kerb' ? 0.9 : 1;
+    const surfaceGrip = (onGrass ? 0.62 : surface === 'kerb' ? 0.9 : 1) * (track.spec.theme.wet ? 0.87 : 1);
 
     // ---------- boost ----------
     const boostPower = spec.boostPower ?? 1;
@@ -340,8 +330,8 @@ export class Car {
     this.sampleIndex = proj2.index;
 
     let impact = 0;
-    const hw = spec.shape.width * 0.5 + 0.12; // half body width + margin
-    const hl = spec.shape.length * 0.5 + 0.12; // half body length + margin
+    const hw = spec.shape.width + 0.12; // half body width + margin
+    const hl = spec.shape.length * 1.06 + 0.12; // include the bumpers
     const fwdC = this.forward();
     const rgtC = this.right();
     const wallLimit = track.barrierOffset;
@@ -381,7 +371,7 @@ export class Car {
 
     const tangent = this.projection.tangent;
     const targetPitch = -Math.asin(clamp(tangent.y, -1, 1)) + this.bodyPitchDyn;
-    const targetRoll = -track.bankAt(this.projection.along)
+    const targetRoll = track.bankAt(this.projection.along)
       - clamp(vLat * 0.012, -0.09, 0.09) + this.bodyRollDyn;
     // Springy suspension: velocity-smoothed pitch/roll with a little overshoot.
     this.pitchVel += (targetPitch - this.pitch) * 90 * dt;

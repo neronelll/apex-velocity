@@ -15,5 +15,6 @@ export type AchievementEvent =
     }
   | { type: 'purchase'; level: number }
   | { type: 'money'; total: number }
+  | { type: 'record' }
   | { type: 'career-win' }
   | { type: 'tick' };

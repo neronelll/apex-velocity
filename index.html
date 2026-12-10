@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#05070d" />
     <title>APEX VELOCITY — Arcade Racing</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -11,7 +11,6 @@
       href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
     <div id="app">
@@ -56,9 +55,9 @@
             <svg viewBox="0 0 220 220" class="speedo-svg">
               <defs>
                 <linearGradient id="arcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-                  <stop offset="0%" stop-color="#00f0ff" />
-                  <stop offset="60%" stop-color="#c6ff2e" />
-                  <stop offset="100%" stop-color="#ff2e63" />
+                  <stop offset="0%" stop-color="#5caaff" />
+                  <stop offset="60%" stop-color="#7be8ff" />
+                  <stop offset="100%" stop-color="#ff854d" />
                 </linearGradient>
                 <filter id="glow">
                   <feGaussianBlur stdDeviation="4" result="b" />
@@ -77,8 +76,7 @@
               <g id="speedo-ticks"></g>
               <g id="speedo-numbers"></g>
               <g id="shift-lights"></g>
-              <line id="speedo-needle" x1="110" y1="110" x2="110" y2="34" class="speedo-needle" transform="rotate(-135 110 110)" />
-              <circle cx="110" cy="110" r="7" class="speedo-hub" />
+              <line id="speedo-needle" x1="110" y1="31" x2="110" y2="19" class="speedo-needle" transform="rotate(-135 110 110)" />
             </svg>
             <div class="speedo-readout">
               <div id="hud-speed">0</div>
@@ -145,14 +143,15 @@
 
       <!-- ================= TOUCH ================= -->
       <div id="touch-controls" class="hidden">
+        <button id="touch-pause" class="tbtn" aria-label="Pause">Ⅱ</button>
         <div class="touch-left">
-          <button class="tbtn" data-touch="left">◀</button>
-          <button class="tbtn" data-touch="right">▶</button>
+          <button class="tbtn" data-touch="left" aria-label="Steer left">◀</button>
+          <button class="tbtn" data-touch="right" aria-label="Steer right">▶</button>
         </div>
         <div class="touch-right">
           <button class="tbtn tbtn-drift" data-touch="drift">DRIFT</button>
-          <button class="tbtn tbtn-brake" data-touch="brake">BRAKE</button>
-          <button class="tbtn tbtn-gas" data-touch="throttle">GAS</button>
+          <button class="tbtn tbtn-brake" data-touch="down">BRAKE</button>
+          <button class="tbtn tbtn-gas" data-touch="up">GAS</button>
           <button class="tbtn tbtn-boost" data-touch="boost">BOOST</button>
         </div>
       </div>
@@ -161,12 +160,10 @@
       <div id="screen-title" class="screen active">
         <div class="grid-bg"></div>
         <div class="title-wrap">
-          <div class="logo">
-            <div class="logo-line1">APEX</div>
-            <div class="logo-line2">VELOCITY</div>
-            <div class="logo-stripe"></div>
-          </div>
-          <p class="tagline">Eight cars. Four circuits. One apex.</p>
+          <h1 class="logo">
+            <span class="logo-line1">APEX</span>
+            <span class="logo-line2">VELOCITY</span>
+          </h1>
           <div class="menu-actions">
             <button class="btn btn-primary" data-action="go-career">CAREER</button>
             <button class="btn" data-action="quick-race">QUICK RACE</button>

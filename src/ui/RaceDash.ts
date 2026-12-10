@@ -81,7 +81,7 @@ export class RaceDash {
     const radius = 70;
     for (let i = 0; i < SHIFT_TOTAL; i++) {
       const f = SHIFT_TOTAL <= 1 ? 0 : i / (SHIFT_TOTAL - 1);
-      const angle = (-135 + f * 270) * (Math.PI / 180);
+      const angle = (218 + f * 104) * (Math.PI / 180);
       const x = cx + Math.cos(angle) * radius;
       const y = cy + Math.sin(angle) * radius;
       const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
@@ -103,7 +103,7 @@ export class RaceDash {
     const radius = 84;
     for (let speed = 0; speed <= 320; speed += 40) {
       const f = speed / 320;
-      const angle = (-135 + f * 270) * (Math.PI / 180);
+      const angle = (135 + f * 270) * (Math.PI / 180);
       const x = cx + Math.cos(angle) * radius;
       const y = cy + Math.sin(angle) * radius;
       const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
@@ -232,15 +232,13 @@ export class RaceDash {
         this.deltaValue.className = delta === null ? '' : delta < 0 ? 'delta-good' : 'delta-bad';
       }
     }
-    const sectorText = `S${player.sector + 1}`;
+    const sectorText = player.lapStarted ? `S${player.sector + 1}` : '—';
     if (sectorText !== this.lastSectorText) {
       this.lastSectorText = sectorText;
       if (this.sectorValue) this.sectorValue.textContent = sectorText;
     }
-    const sectorElapsed = Math.max(0, race.time - player.sectorStart);
-    const sectorBest = player.bestSectors[player.sector] ?? 0;
-    const sectorTimeText =
-      sectorBest > 0 ? formatTime(Math.min(sectorElapsed, sectorBest)) : formatTime(sectorElapsed);
+    const sectorElapsed = player.finished ? player.sectorTimes[player.sector] : race.time - player.sectorStart;
+    const sectorTimeText = player.lapStarted ? formatTime(Math.max(0, sectorElapsed)) : '--:--.---';
     if (sectorTimeText !== this.lastSectorTimeText) {
       this.lastSectorTimeText = sectorTimeText;
       if (this.sectorTimeValue) this.sectorTimeValue.textContent = sectorTimeText;

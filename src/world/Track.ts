@@ -7,9 +7,6 @@
  * the two neighbouring samples (frameAt). Nothing uses the raw analytic
  * curve alone, so display, walls and physics heights agree everywhere.
  *
- * Front face note: ribbons are indexed (a, a+2, b) — their geometric
- * front face points DOWN. Materials are DoubleSide so both sides render
- * and light correctly on slopes and at the edges.
  */
 
 import * as THREE from 'three';
@@ -45,8 +42,7 @@ export class Track {
   constructor(spec: TrackSpec) {
     this.spec = spec;
     this.halfWidth = spec.width / 2;
-    // Wall sits at the outer kerb edge. Car centre stops here, so the
-    // body (half-width ~0.95 m) never crosses the wall line.
+    // The car tests its footprint against the wall at the outer kerb edge.
     this.barrierOffset = this.halfWidth + 1.18;
 
     const pts = spec.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
@@ -109,7 +105,7 @@ export class Track {
     // Banking: tilt the road into the corner a little for a nicer look.
     for (let i = 0; i < n; i++) {
       const c = this.samples[i].curvature;
-      this.samples[i].bank = clamp(c * 26, -0.12, 0.12);
+      this.samples[i].bank = clamp(-c * 26, -0.12, 0.12);
     }
   }
 
@@ -161,9 +157,7 @@ export class Track {
 
   /** Tangent at a distance along the lap. */
   tangentAt(distance: number): THREE.Vector3 {
-    const d = ((distance % this.length) + this.length) % this.length;
-    const i = Math.floor(d / SPACING) % this.samples.length;
-    return this.samples[i].tangent.clone();
+    return this.frameAt(distance).tangent;
   }
 
   /** Nearest point on the spline, searched around a hint index. */
@@ -320,12 +314,12 @@ export class Track {
     const backDistance = 12 + row * 8;
     const along = ((this.length - backDistance) % this.length + this.length) % this.length;
     const lateral = side * this.halfWidth * 0.42;
-    const index = Math.round(along / SPACING);
+    const frame = this.frameAt(along);
     const position = this.positionAt(along, lateral);
     return {
       position,
-      yaw: this.yawAt(index),
-      sampleIndex: index,
+      yaw: Math.atan2(frame.tangent.x, frame.tangent.z),
+      sampleIndex: frame.index,
     };
   }
 

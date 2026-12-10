@@ -101,6 +101,7 @@ export interface TrackTheme {
   sunElevation: number;
   sunAzimuth: number;
   night: boolean;
+  wet?: boolean;
   grandstand: number;
 }
 

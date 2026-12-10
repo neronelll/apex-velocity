@@ -65,6 +65,8 @@ export class GhostCar {
     this.car.group.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.isMesh) {
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        materials.forEach((material) => material.dispose());
         mesh.material = this.material;
         mesh.castShadow = false;
         mesh.receiveShadow = false;
@@ -88,12 +90,14 @@ export class GhostCar {
     this.apply();
   }
 
-  /** Advance the replay clock. Loops so the ghost is always on track. */
+  /** Advance the replay until the next lap starts. */
   update(dt: number): void {
     if (!this.visible) return;
     this.time += dt;
-    if (this.duration > 0 && this.time > this.duration + 1.5) {
-      this.time = 0;
+    if (this.time > this.duration) {
+      this.visible = false;
+      this.car.group.visible = false;
+      return;
     }
     this.apply();
   }
@@ -101,10 +105,10 @@ export class GhostCar {
   private apply(): void {
     const s = this.samples;
     if (s.length < 8) return;
-    const f = this.time / GHOST_STEP;
     const count = s.length / 4;
+    const f = Math.min(count - 1, Math.max(0, this.time / GHOST_STEP - 1));
     const i0 = Math.min(count - 1, Math.max(0, Math.floor(f)));
-    const i1 = (i0 + 1) % count;
+    const i1 = Math.min(i0 + 1, count - 1);
     const t = f - Math.floor(f);
 
     const a = i0 * 4;
@@ -126,6 +130,9 @@ export class GhostCar {
   }
 
   dispose(): void {
+    this.car.group.traverse((object) => {
+      if (object instanceof THREE.Mesh) object.geometry.dispose();
+    });
     this.material.dispose();
   }
 }

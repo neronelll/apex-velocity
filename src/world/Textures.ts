@@ -899,3 +899,40 @@ export function skyTexture(top: number, bottom: number): THREE.Texture {
   cache.set(key, tex);
   return tex;
 }
+
+export function gantryTexture(name: string, accent: number): THREE.Texture {
+  const key = `gantry-${name}-${accent}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const { canvas, ctx } = makeCanvas(1024, 150);
+  const gradient = ctx.createLinearGradient(0, 0, 0, 150);
+  gradient.addColorStop(0, '#1b293c');
+  gradient.addColorStop(1, '#080d17');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 1024, 150);
+  ctx.fillStyle = toCss(accent);
+  ctx.fillRect(0, 0, 1024, 6);
+  ctx.fillRect(0, 144, 1024, 6);
+  for (const side of [0, 1]) {
+    ctx.save();
+    ctx.translate(side * 1024, 0);
+    ctx.scale(side === 0 ? 1 : -1, 1);
+    ctx.fillStyle = toCss(accent);
+    for (let i = 0; i < 4; i++) {
+      const x = 28 + i * 29;
+      ctx.beginPath();
+      ctx.moveTo(x, 42);
+      ctx.lineTo(x + 13, 42);
+      ctx.lineTo(x + 35, 108);
+      ctx.lineTo(x + 22, 108);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 67px system-ui, sans-serif';
+  ctx.fillStyle = '#edf7ff';
+  ctx.fillText(name, 512, 78, 660);
+  return finish(canvas, key, false);
+}
