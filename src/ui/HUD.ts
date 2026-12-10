@@ -4,6 +4,7 @@ import type { Car } from '../entities/Car';
 import type { RaceManager, Racer } from '../systems/RaceManager';
 import { Minimap } from './Minimap';
 import { formatTime } from '../utils/math';
+import { displayDrift } from '../systems/DriftScore';
 
 const el = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -29,6 +30,10 @@ export class HUD {
   private minimapCanvas = el<HTMLCanvasElement>('minimap');
   private driftTag = el('drift-tag');
   private driftScore = el('drift-score');
+  private driftTierEl: HTMLElement | null = document.getElementById('drift-tier');
+  private driftChainEl: HTMLElement | null = document.getElementById('drift-chain');
+  private feedBox: HTMLElement | null = document.getElementById('hud-feed');
+  private boostNoteEl: HTMLElement | null = document.getElementById('hud-boost-note');
   private wrongWay = el('wrong-way');
   private flashBox = el('race-flash');
   private hintBar = el('hint-bar');
@@ -42,6 +47,23 @@ export class HUD {
   private lastBoost = -1;
   private hudTimer = 0;
   private flashTimeout = 0;
+  private feedTimeout = 0;
+  private feedTimer = 0;
+  private boostNoteTimer = 0;
+  private lastTier = '';
+  private wasBoostFull = false;
+
+  /** Short-lived centre message (best lap, clean lap, drift banked). */
+  feed(text: string, tone: 'good' | 'warn' | 'info' = 'info'): void {
+    if (!this.feedBox) return;
+    this.feedBox.textContent = text;
+    this.feedBox.className = `hud-feed show tone-${tone}`;
+    void this.feedBox.offsetWidth;
+    window.clearTimeout(this.feedTimeout);
+    this.feedTimeout = window.setTimeout(() => {
+      this.feedBox?.classList.remove('show');
+    }, 1800);
+  }
 
   constructor() {
     this.minimap = new Minimap(this.minimapCanvas);
@@ -92,6 +114,9 @@ export class HUD {
   resetTransient(): void {
     this.standingsSignature = '';
     this.driftTag.classList.remove('active');
+    this.lastTier = '';
+    this.feedBox?.classList.remove('show');
+    this.boostNoteEl?.classList.remove('show');
     this.wrongWay.classList.remove('visible');
     this.flashBox.classList.remove('show');
     this.hintBar.classList.remove('faded');
@@ -154,13 +179,35 @@ export class HUD {
       this.lastLap = lapShown;
     }
 
-    // Drift tag.
-    if (car.currentDrift > 40) {
+    // Drift tag live: points, chain multiplier and tier.
+    if (car.currentDrift > 8) {
       this.driftTag.classList.add('active');
-      this.driftScore.textContent = String(Math.floor(car.currentDrift * 10));
+      this.driftScore.textContent = String(displayDrift(car.currentDrift));
+      if (this.driftTierEl) this.driftTierEl.textContent = car.driftTierLabel || '';
+      if (this.driftChainEl) {
+        const ch = car.driftChain || 1;
+        this.driftChainEl.textContent = ch > 1.05 ? `CHAIN x${ch.toFixed(1)}` : '';
+      }
+      const tier = car.driftTierLabel || '';
+      if (tier && tier !== '—' && tier !== this.lastTier && tier !== 'ROOKIE SLIDE') {
+        this.feed(tier, 'good');
+      }
+      if (tier) this.lastTier = tier;
     } else {
       this.driftTag.classList.remove('active');
+      this.lastTier = '';
     }
+    // Banked / lost drift feedback.
+    if (t.driftBanked > 0) this.feed(`DRIFT +${t.driftBanked} PTS`, 'good');
+    if (t.driftLost) this.feed('DRIFT LOST', 'warn');
+    // Boost full note (once per fill, not spammed).
+    const boostFull = car.boost > 0.98;
+    if (boostFull && !this.wasBoostFull && this.boostNoteEl) {
+      this.boostNoteEl.classList.add('show');
+      window.clearTimeout(this.boostNoteTimer);
+      this.boostNoteTimer = window.setTimeout(() => this.boostNoteEl?.classList.remove('show'), 1400);
+    }
+    this.wasBoostFull = boostFull;
 
     this.wrongWay.classList.toggle('visible', player.wrongWayTimer > 0.8);
 
