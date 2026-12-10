@@ -273,6 +273,34 @@ export class AudioEngine {
 
   boostSound(): void {
     this.click(2200, 0.5, 0.14);
+    // Rising whoosh layer so nitro has a clear voice.
+    if (!this.enabled || !this.ctx || !this.master || !this.noiseBuffer) return;
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.2;
+    const now = ctx.currentTime;
+    f.frequency.setValueAtTime(900, now);
+    f.frequency.exponentialRampToValueAtTime(3400, now + 0.35);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.16, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(now);
+    src.stop(now + 0.55);
+  }
+
+  /** Mute key feedback: returns the new muted state. */
+  setMutedAndReport(muted: boolean): boolean {
+    this.setMuted(muted);
+    return this.muted;
+  }
+
+  get isMuted(): boolean {
+    return this.muted;
   }
 
   /** Silence the engine when the race ends. */
