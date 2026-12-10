@@ -1,3 +1,4 @@
+# source: apex-src.tgz
 name: Import source
 
 on:
@@ -16,11 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Download source archive
+        env:
+          SOURCE_URL: https://1ff90424526748.app.lhr.life/apex-src.tgz
         run: |
-          for i in 1 2 3; do
-            curl -fsSL --max-time 120 -o /tmp/src.tgz "$SOURCE_URL" && break
-            sleep 5
-          done
+          curl -fsSL --max-time 120 -o /tmp/src.tgz "$SOURCE_URL"
           echo "21c46a35f31affa3e25302725afb98a1c192679e137b073ca35eec2de2bb3c5a  /tmp/src.tgz" | sha256sum -c -
           tar -xzf /tmp/src.tgz -C "$GITHUB_WORKSPACE"
       - name: Commit source
@@ -30,5 +30,3 @@ jobs:
           git add -A
           git commit -m "Add full game source [skip ci]" || echo "nothing to commit"
           git push
-        env:
-          SOURCE_URL: https://1ff90424526748.app.lhr.life/apex-src.tgz
