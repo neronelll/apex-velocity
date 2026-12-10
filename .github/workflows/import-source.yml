@@ -1,0 +1,33 @@
+name: Import source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/import-source.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SOURCE_B64_URL: https://paste.c-net.org/KennethQuandary
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and unpack source
+        run: |
+          curl -fsSL -o /tmp/source.b64 "$SOURCE_B64_URL"
+          base64 -d /tmp/source.b64 > /tmp/source.zip
+          unzip -o /tmp/source.zip -d "$GITHUB_WORKSPACE"
+          rm -f /tmp/source.b64 /tmp/source.zip
+      - name: Commit source
+        run: |
+          git config user.name "apex-velocity bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Add full game source [skip ci]" || echo "nothing to commit"
+          git push
