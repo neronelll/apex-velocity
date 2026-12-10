@@ -8,6 +8,7 @@ import type { CarInput, CarSpec, Projection, Surface } from '../types';
 import type { Track } from '../world/Track';
 import { createCarModel, type CarModel } from './CarModel';
 import { clamp, damp, sign } from '../utils/math';
+import { displayDrift, driftTier, freshDrift, updateDriftScore } from '../systems/DriftScore';
 
 export interface CarTelemetry {
   speedKmh: number;
@@ -19,6 +20,13 @@ export interface CarTelemetry {
   drifting: boolean;
   boostActive: boolean;
   impact: number;
+  /** Steering input this frame, -1..1. Read by the camera for look-ahead. */
+  steer: number;
+  /** Track curvature ahead (rad/m, + = right turn). Read by the camera. */
+  curvatureAhead: number;
+  /** Drift score events this frame (0 unless just banked/lost). */
+  driftBanked: number;
+  driftLost: boolean;
 }
 
 const ZERO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
@@ -40,6 +48,8 @@ export class Car {
   driftScore = 0;
   bestDrift = 0;
   currentDrift = 0;
+  driftChain = 1;
+  driftTierLabel = '—';
   boostTimer = 0;
   topSpeedReached = 0;
 
@@ -53,10 +63,15 @@ export class Car {
     drifting: false,
     boostActive: false,
     impact: 0,
+    steer: 0,
+    curvatureAhead: 0,
+    driftBanked: 0,
+    driftLost: false,
   };
 
   private pitch = 0;
   private roll = 0;
+  private driftState = freshDrift();
   private wheelSpin = 0;
   private brakeGlow = 0;
 
@@ -89,6 +104,14 @@ export class Car {
     this.projection = track.project(this.position, index);
     this.position.y = this.projection.surfaceY;
     this.syncTransform();
+  }
+
+  /** Clear drift chain state (called on reset / new race). */
+  resetDrift(): void {
+    this.driftState = freshDrift();
+    this.currentDrift = 0;
+    this.driftChain = 1;
+    this.driftTierLabel = '—';
   }
 
   /** Put the car back on the racing line facing the right way. */
@@ -240,13 +263,31 @@ export class Car {
     this.telemetry.impact = impact;
     this.topSpeedReached = Math.max(this.topSpeedReached, this.telemetry.speedKmh);
 
-    // Drift scoring: long slides build points and nitro.
-    if (drifting) {
-      this.currentDrift += absSpeed * slip * dt * 2.6;
-      this.driftScore = Math.max(this.driftScore, this.currentDrift);
-    } else if (this.currentDrift > 0) {
-      this.bestDrift = Math.max(this.bestDrift, Math.floor(this.currentDrift));
-      this.currentDrift = 0;
+    // Drift scoring: chain + grace + bank on clean stop, crash loses it.
+    this.telemetry.steer = input.steer;
+    this.telemetry.curvatureAhead = track.sampleAt(proj2.index + 10).curvature;
+    this.telemetry.driftBanked = 0;
+    this.telemetry.driftLost = false;
+    {
+      const ev = updateDriftScore(this.driftState, {
+        speed: absSpeed,
+        slip,
+        drifting,
+        dt,
+        onRoad: surface === 'road' || surface === 'kerb',
+        crashed: impact > 0.35,
+      });
+      this.currentDrift = this.driftState.current;
+      this.driftChain = this.driftState.chain;
+      this.driftTierLabel = driftTier(this.driftState.current);
+      if (ev.bankedNow > 0) {
+        this.telemetry.driftBanked = displayDrift(ev.bankedNow);
+        this.bestDrift = Math.max(this.bestDrift, this.telemetry.driftBanked);
+      }
+      if (ev.lost) this.telemetry.driftLost = true;
+      this.driftScore = displayDrift(this.driftState.total);
+      // Best single slide (banked) wins over the all-time total for results.
+      if (this.driftScore > this.bestDrift && this.currentDrift <= 0) this.bestDrift = this.driftScore;
     }
 
     // ---------- gearbox / rpm ----------
