@@ -1,0 +1,6 @@
+attempts
+https://paste.c-net.org/KennethQuandary -> 000 
+https://paste.c-net.org/KennethQuandary/raw -> 000 
+https://tmpfiles.org/dl/wKAjFEw08eGM/apex-source.zip -> 200 2810
+https://temp.sh/JIdoX/apex-source.zip -> 200 3175
+ok=0
