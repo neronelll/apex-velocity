@@ -3,6 +3,8 @@ name: Import source
 on:
   push:
     branches: [main]
+    paths:
+      - '.github/workflows/import-source.yml'
   workflow_dispatch:
 
 permissions:
@@ -13,32 +15,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
-      - name: Download and unpack source
+      - name: Download source archive
         run: |
-          echo "start" > status.txt
-          for u in \
-            "https://paste.c-net.org/KennethQuandary" \
-            "https://tmpfiles.org/dl/wKAjFEw08eGM/apex-source.zip" \
-            "https://temp.sh/JIdoX/apex-source.zip"
-          do
-            code=$(curl -sSL -A "Mozilla/5.0" -o /tmp/out.bin -w "%{http_code}" "$u" || echo 000)
-            size=$(wc -c < /tmp/out.bin 2>/dev/null || echo 0)
-            echo "$u -> $code $size" >> status.txt
-            base64 -d /tmp/out.bin > /tmp/src.zip 2>/dev/null
-            if [ "$(head -c 2 /tmp/src.zip 2>/dev/null)" != "PK" ]; then
-              cp /tmp/out.bin /tmp/src.zip 2>/dev/null
-            fi
-            if [ "$(head -c 2 /tmp/src.zip 2>/dev/null)" = "PK" ]; then
-              unzip -o /tmp/src.zip -d . > /dev/null && echo "unpacked" >> status.txt && break
-            fi
+          for i in 1 2 3; do
+            curl -fsSL --max-time 120 -o /tmp/src.tgz "$SOURCE_URL" && break
+            sleep 5
           done
-          ls -la | head -20 >> status.txt
+          echo "21c46a35f31affa3e25302725afb98a1c192679e137b073ca35eec2de2bb3c5a  /tmp/src.tgz" | sha256sum -c -
+          tar -xzf /tmp/src.tgz -C "$GITHUB_WORKSPACE"
       - name: Commit source
         run: |
           git config user.name "apex-velocity bot"
           git config user.email "actions@users.noreply.github.com"
           git add -A
-          git commit -m "Import source [skip ci]" || true
-          git push origin HEAD:main || echo "push failed" >> status.txt
+          git commit -m "Add full game source [skip ci]" || echo "nothing to commit"
+          git push
+        env:
+          SOURCE_URL: https://1ff90424526748.app.lhr.life/apex-src.tgz
