@@ -38,11 +38,17 @@
             <div class="timing-row current"><span class="label">TIME</span><span id="hud-time">0:00.000</span></div>
             <div class="timing-row"><span class="label">BEST</span><span id="hud-best">--:--.---</span></div>
             <div class="timing-row"><span class="label">LAST</span><span id="hud-last">--:--.---</span></div>
+            <div class="timing-row"><span class="label">DELTA</span><span id="hud-delta">--</span></div>
+            <div class="timing-row sector-row"><span class="label">SECTOR</span><span id="hud-sector">S1</span><span id="hud-sector-time" class="sector-time">--:--.---</span></div>
           </div>
         </div>
 
         <div class="hud-top-right">
           <div id="standings" class="panel panel-standings"></div>
+          <div class="panel panel-gaps">
+            <div class="gap-row"><span class="label">AHEAD</span><span id="hud-gap-ahead" class="gap-val">LEADER</span></div>
+            <div class="gap-row"><span class="label">BEHIND</span><span id="hud-gap-behind" class="gap-val">—</span></div>
+          </div>
         </div>
 
         <div class="hud-bottom-right">
@@ -69,6 +75,8 @@
                 transform="rotate(135 110 110)"
               />
               <g id="speedo-ticks"></g>
+              <g id="speedo-numbers"></g>
+              <g id="shift-lights"></g>
               <line id="speedo-needle" x1="110" y1="110" x2="110" y2="34" class="speedo-needle" transform="rotate(-135 110 110)" />
               <circle cx="110" cy="110" r="7" class="speedo-hub" />
             </svg>
@@ -79,7 +87,12 @@
             <div class="gear-box">
               <span class="label">GEAR</span>
               <span id="hud-gear">1</span>
+              <span id="hud-rpm" class="rpm-readout">0.0k</span>
             </div>
+          </div>
+          <div class="pedal-trace">
+            <div class="pedal-row"><span class="label">THR</span><div class="pedal-bar"><div id="pedal-thr" class="pedal-fill thr"></div></div></div>
+            <div class="pedal-row"><span class="label">BRK</span><div class="pedal-bar"><div id="pedal-brk" class="pedal-fill brk"></div></div></div>
           </div>
           <div class="boost-meter">
             <div class="boost-label">BOOST</div>
@@ -90,6 +103,18 @@
         <div class="hud-bottom-left">
           <div class="minimap-wrap">
             <canvas id="minimap" width="260" height="260"></canvas>
+          </div>
+          <div class="car-status panel">
+            <div class="cs-head"><span class="label">CAR</span><span id="hud-surface" class="cs-surface">ROAD</span></div>
+            <div class="tyre-grid">
+              <div class="tyre" id="tyre-fl"><span class="tyre-pos">FL</span><b id="tyre-fl-t">78°</b></div>
+              <div class="tyre" id="tyre-fr"><span class="tyre-pos">FR</span><b id="tyre-fr-t">78°</b></div>
+              <div class="tyre" id="tyre-rl"><span class="tyre-pos">RL</span><b id="tyre-rl-t">80°</b></div>
+              <div class="tyre" id="tyre-rr"><span class="tyre-pos">RR</span><b id="tyre-rr-t">80°</b></div>
+            </div>
+            <div class="cs-row"><span class="label">SLIP</span><span id="hud-slip">0°</span></div>
+            <div class="cs-row"><span class="label">DRAFT</span><span id="hud-draft">—</span></div>
+            <div class="cs-row damage-row"><span class="label">DAMAGE</span><div class="damage-bar"><div id="hud-damage" class="damage-fill"></div></div><span id="hud-damage-pct" class="damage-pct">0%</span></div>
           </div>
         </div>
 

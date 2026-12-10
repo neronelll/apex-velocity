@@ -9,6 +9,7 @@ import type { Track } from '../world/Track';
 import { createCarModel, type CarModel } from './CarModel';
 import { clamp, damp, sign } from '../utils/math';
 import { displayDrift, driftTier, freshDrift, updateDriftScore } from '../systems/DriftScore';
+import { damageFromImpact, updateTyreTemps, type TyreTemps } from '../systems/RaceTelemetry';
 
 export interface CarTelemetry {
   speedKmh: number;
@@ -27,6 +28,10 @@ export interface CarTelemetry {
   /** Drift score events this frame (0 unless just banked/lost). */
   driftBanked: number;
   driftLost: boolean;
+  /** Pedal inputs this frame, 0..1. Read by the race dashboard. */
+  throttle: number;
+  brake: number;
+  steerAngleDeg: number;
 }
 
 const ZERO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
@@ -52,6 +57,9 @@ export class Car {
   driftTierLabel = '—';
   boostTimer = 0;
   topSpeedReached = 0;
+  /** Race dashboard state: tyre temperatures (FL, FR, RL, RR) and damage 0..1. */
+  tyreTemps: TyreTemps = [78, 78, 80, 80];
+  damage = 0;
 
   telemetry: CarTelemetry = {
     speedKmh: 0,
@@ -67,6 +75,9 @@ export class Car {
     curvatureAhead: 0,
     driftBanked: 0,
     driftLost: false,
+    throttle: 0,
+    brake: 0,
+    steerAngleDeg: 0,
   };
 
   private pitch = 0;
@@ -108,6 +119,8 @@ export class Car {
 
   /** Clear drift chain state (called on reset / new race). */
   resetDrift(): void {
+    this.tyreTemps = [78, 78, 80, 80];
+    this.damage = 0;
     this.driftState = freshDrift();
     this.currentDrift = 0;
     this.driftChain = 1;
@@ -266,6 +279,19 @@ export class Car {
     // Drift scoring: chain + grace + bank on clean stop, crash loses it.
     this.telemetry.steer = input.steer;
     this.telemetry.curvatureAhead = track.sampleAt(proj2.index + 10).curvature;
+    this.telemetry.throttle = input.throttle;
+    this.telemetry.brake = input.brake;
+    this.telemetry.steerAngleDeg = input.steer * 22 * (1 - clamp(absSpeed / 90, 0, 0.55));
+    this.tyreTemps = updateTyreTemps(this.tyreTemps, {
+      slip,
+      speedMs: vLong,
+      surface,
+      steer: input.steer,
+      latVel: vLat,
+      accel,
+      dt,
+    });
+    if (impact > 0) this.damage = damageFromImpact(this.damage, impact);
     this.telemetry.driftBanked = 0;
     this.telemetry.driftLost = false;
     {

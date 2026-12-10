@@ -3,6 +3,7 @@
 import type { Car } from '../entities/Car';
 import type { RaceManager, Racer } from '../systems/RaceManager';
 import { Minimap } from './Minimap';
+import { RaceDash } from './RaceDash';
 import { formatTime } from '../utils/math';
 import { displayDrift } from '../systems/DriftScore';
 
@@ -39,6 +40,7 @@ export class HUD {
   private hintBar = el('hint-bar');
 
   private minimap: Minimap;
+  private dash: RaceDash | null = null;
   private standingsSignature = '';
   private lastSpeed = -1;
   private lastGear = -1;
@@ -68,6 +70,8 @@ export class HUD {
   constructor() {
     this.minimap = new Minimap(this.minimapCanvas);
     this.buildTicks();
+    this.dash = new RaceDash();
+    this.dash.buildSpeedNumbers();
   }
 
   private buildTicks(): void {
@@ -125,6 +129,7 @@ export class HUD {
     this.lastPos = -1;
     this.lastLap = -1;
     this.lastBoost = -1;
+    this.dash?.reset();
   }
 
   flash(text: string): void {
@@ -163,6 +168,8 @@ export class HUD {
       this.boostFill.classList.toggle('full', car.boost > 0.98);
       this.lastBoost = boostPct;
     }
+
+    this.dash?.update(race, player);
 
     const timeText = formatTime(race.time);
     this.timeValue.textContent = timeText;

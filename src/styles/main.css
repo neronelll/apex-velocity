@@ -2614,3 +2614,58 @@ kbd {
     height: 150px;
   }
 }
+
+/* ============================================================
+   REALISTIC RACE DASHBOARD
+   ============================================================ */
+.shift-light { fill: rgba(255,255,255,0.10); stroke: rgba(255,255,255,0.12); stroke-width: 0.6; transition: fill 0.05s; }
+.shift-light.zone-low.lit { fill: #2ee06f; filter: drop-shadow(0 0 5px rgba(46,224,111,0.95)); }
+.shift-light.zone-mid.lit { fill: #ffb02e; filter: drop-shadow(0 0 5px rgba(255,176,46,0.95)); }
+.shift-light.zone-high.lit { fill: #ff2e63; filter: drop-shadow(0 0 6px rgba(255,46,99,1)); }
+.shift-light.flash { animation: shift-flash 0.16s steps(2) infinite; }
+@keyframes shift-flash { 50% { opacity: 0.25; } }
+.speedo-number { fill: rgba(233,240,245,0.75); font-family: var(--font-display); font-size: 10px; font-weight: 700; }
+.rpm-readout { display: block; font-family: var(--font-display); font-size: 10px; font-weight: 700; color: var(--muted); letter-spacing: 0.08em; margin-top: 1px; font-variant-numeric: tabular-nums; }
+.pedal-trace { width: 200px; display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.pedal-row { display: flex; align-items: center; gap: 8px; }
+.pedal-row .label { width: 26px; text-align: right; }
+.pedal-bar { flex: 1; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.08); overflow: hidden; }
+.pedal-fill { height: 100%; width: 0%; transition: width 0.05s linear; }
+.pedal-fill.thr { background: linear-gradient(90deg, #2ee06f, #c6ff2e); }
+.pedal-fill.brk { background: linear-gradient(90deg, #ff2e63, #ff7a3d); }
+.panel-gaps { margin-top: 10px; border-left-color: var(--amber); }
+.gap-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; }
+.gap-val { font-family: var(--font-display); font-size: 15px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+.delta-good { color: var(--lime) !important; }
+.delta-bad { color: var(--magenta) !important; }
+.timing-row.sector-row { gap: 8px; }
+.timing-row .sector-time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.hud-bottom-left { display: flex; flex-direction: column; gap: 10px; }
+.car-status { width: 172px; border-left-color: var(--cyan); }
+.cs-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.cs-surface { font-family: var(--font-display); font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: var(--cyan); }
+.cs-surface.surface-grass { color: #7ee787; }
+.cs-surface.surface-kerb { color: var(--amber); }
+.tyre-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+.tyre { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08); border-radius: 3px; padding: 5px 8px; display: flex; flex-direction: column; gap: 1px; }
+.tyre-pos { font-size: 9px; letter-spacing: 0.14em; color: var(--muted); font-weight: 700; }
+.tyre b { font-family: var(--font-display); font-size: 16px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+.tyre.tyre-cold b { color: #7cc4ff; }
+.tyre.tyre-ideal { border-color: rgba(198,255,46,0.55); }
+.tyre.tyre-ideal b { color: var(--lime); }
+.tyre.tyre-warm b { color: var(--amber); }
+.tyre.tyre-hot { border-color: rgba(255,46,99,0.7); animation: tyre-hot 0.9s infinite alternate; }
+.tyre.tyre-hot b { color: var(--magenta); }
+@keyframes tyre-hot { from { box-shadow: 0 0 4px rgba(255,46,99,0.3); } to { box-shadow: 0 0 14px rgba(255,46,99,0.75); } }
+.cs-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 0; font-size: 13px; font-weight: 600; color: #c9d6e2; font-variant-numeric: tabular-nums; }
+#hud-draft.draft-on { color: var(--lime); }
+.damage-bar { flex: 1; height: 7px; border-radius: 4px; background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.08); overflow: hidden; }
+.damage-fill { height: 100%; width: 0%; background: var(--lime); transition: width 0.2s ease; }
+.damage-fill.damage-worn { background: var(--amber); }
+.damage-fill.damage-bad { background: var(--magenta); animation: blink 0.7s infinite alternate; }
+.damage-pct { font-family: var(--font-display); font-size: 12px; font-weight: 700; color: #fff; min-width: 34px; text-align: right; }
+@media (max-width: 900px) {
+  .car-status { width: 150px; }
+  .panel-gaps { display: none; }
+  .pedal-trace { width: 136px; }
+}
