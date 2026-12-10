@@ -152,8 +152,7 @@ export class CameraRig {
     this.orbit += dt * 0.35;
     const pos = car.position
       .clone()
-      .add(new THREE.Vector3(Math.cos(this.orbit) * radius, height, Math.sin(this.orbit) * radius))
-      .add(new THREE.Vector3(0, height, 0));
+      .add(new THREE.Vector3(Math.cos(this.orbit) * radius, height, Math.sin(this.orbit) * radius));
     this.camera.position.lerp(pos, clamp(dt * 4, 0, 1));
     this.camera.lookAt(car.position.clone().add(new THREE.Vector3(0, 0.7, 0)));
     this.camera.fov = damp(this.camera.fov, 42, 3, dt);
