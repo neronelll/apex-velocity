@@ -1,0 +1,204 @@
+/** HUD: speedometer, timing, standings, minimap, drift and warnings. */
+
+import type { Car } from '../entities/Car';
+import type { RaceManager, Racer } from '../systems/RaceManager';
+import { Minimap } from './Minimap';
+import { formatTime } from '../utils/math';
+
+const el = <T extends HTMLElement>(id: string): T => {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing element #${id}`);
+  return node as T;
+};
+
+export class HUD {
+  private root = el('hud');
+  private posValue = el('hud-pos');
+  private posTotal = el('hud-pos-total');
+  private lapValue = el('hud-lap');
+  private lapsTotal = el('hud-laps-total');
+  private timeValue = el('hud-time');
+  private bestValue = el('hud-best');
+  private lastValue = el('hud-last');
+  private speedValue = el('hud-speed');
+  private gearValue = el('hud-gear');
+  private boostFill = el('hud-boost');
+  private arc = document.getElementById('speedo-arc') as unknown as SVGCircleElement;
+  private needle = document.getElementById('speedo-needle') as unknown as SVGLineElement;
+  private standingsBox = el('standings');
+  private minimapCanvas = el<HTMLCanvasElement>('minimap');
+  private driftTag = el('drift-tag');
+  private driftScore = el('drift-score');
+  private wrongWay = el('wrong-way');
+  private flashBox = el('race-flash');
+  private hintBar = el('hint-bar');
+
+  private minimap: Minimap;
+  private standingsSignature = '';
+  private lastSpeed = -1;
+  private lastGear = -1;
+  private lastPos = -1;
+  private lastLap = -1;
+  private lastBoost = -1;
+  private hudTimer = 0;
+  private flashTimeout = 0;
+
+  constructor() {
+    this.minimap = new Minimap(this.minimapCanvas);
+    this.buildTicks();
+  }
+
+  private buildTicks(): void {
+    const g = document.getElementById('speedo-ticks');
+    if (!g) return;
+    const cx = 110;
+    const cy = 110;
+    const outer = 96;
+    const inner = 82;
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      const angle = (-135 + t * 270) * (Math.PI / 180);
+      const x1 = cx + Math.cos(angle) * outer;
+      const y1 = cy + Math.sin(angle) * outer;
+      const x2 = cx + Math.cos(angle) * inner;
+      const y2 = cy + Math.sin(angle) * inner;
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', String(x1));
+      line.setAttribute('y1', String(y1));
+      line.setAttribute('x2', String(x2));
+      line.setAttribute('y2', String(y2));
+      line.setAttribute('stroke-width', i % 2 === 0 ? '2.5' : '1.2');
+      line.setAttribute('opacity', i % 2 === 0 ? '0.5' : '0.25');
+      g.appendChild(line);
+    }
+  }
+
+  setTrack(race: RaceManager): void {
+    this.minimap.setTrack(race.track);
+    this.lapsTotal.textContent = String(race.laps);
+    this.posTotal.textContent = String(race.racers.length);
+  }
+
+  show(): void {
+    this.root.classList.remove('hidden');
+    this.minimap.updateSize();
+    window.setTimeout(() => this.hintBar.classList.add('faded'), 9000);
+  }
+
+  hide(): void {
+    this.root.classList.add('hidden');
+  }
+
+  resetTransient(): void {
+    this.standingsSignature = '';
+    this.driftTag.classList.remove('active');
+    this.wrongWay.classList.remove('visible');
+    this.flashBox.classList.remove('show');
+    this.hintBar.classList.remove('faded');
+    this.lastSpeed = -1;
+    this.lastGear = -1;
+    this.lastPos = -1;
+    this.lastLap = -1;
+    this.lastBoost = -1;
+  }
+
+  flash(text: string): void {
+    this.flashBox.textContent = text;
+    this.flashBox.classList.remove('show');
+    // Force a reflow so the animation restarts.
+    void this.flashBox.offsetWidth;
+    this.flashBox.classList.add('show');
+    window.clearTimeout(this.flashTimeout);
+    this.flashTimeout = window.setTimeout(() => this.flashBox.classList.remove('show'), 1500);
+  }
+
+  update(dt: number, race: RaceManager, player: Racer): void {
+    const car: Car = player.car;
+    const t = car.telemetry;
+    this.hudTimer += dt;
+
+    const speed = Math.round(t.speedKmh);
+    if (speed !== this.lastSpeed) {
+      this.speedValue.textContent = String(speed);
+      this.lastSpeed = speed;
+    }
+    if (t.gear !== this.lastGear) {
+      this.gearValue.textContent = String(t.gear);
+      this.lastGear = t.gear;
+    }
+
+    // Speedometer arc + needle (0..320 km/h).
+    const frac = Math.min(1, t.speedKmh / 320);
+    this.arc.style.strokeDasharray = `${(frac * 452).toFixed(1)} 999`;
+    this.needle.setAttribute('transform', `rotate(${-135 + frac * 270} 110 110)`);
+
+    const boostPct = Math.round(car.boost * 100);
+    if (boostPct !== this.lastBoost) {
+      this.boostFill.style.width = `${boostPct}%`;
+      this.boostFill.classList.toggle('full', car.boost > 0.98);
+      this.lastBoost = boostPct;
+    }
+
+    const timeText = formatTime(race.time);
+    this.timeValue.textContent = timeText;
+    this.bestValue.textContent = player.bestLap ? formatTime(player.bestLap) : '--:--.---';
+    this.lastValue.textContent = player.lastLap ? formatTime(player.lastLap) : '--:--.---';
+
+    if (player.position !== this.lastPos) {
+      this.posValue.textContent = String(player.position);
+      this.lastPos = player.position;
+    }
+    const lapShown = Math.min(player.lap, race.laps);
+    if (lapShown !== this.lastLap) {
+      this.lapValue.textContent = String(lapShown);
+      this.lastLap = lapShown;
+    }
+
+    // Drift tag.
+    if (car.currentDrift > 40) {
+      this.driftTag.classList.add('active');
+      this.driftScore.textContent = String(Math.floor(car.currentDrift * 10));
+    } else {
+      this.driftTag.classList.remove('active');
+    }
+
+    this.wrongWay.classList.toggle('visible', player.wrongWayTimer > 0.8);
+
+    // Standings refresh at a low rate.
+    if (this.hudTimer > 0.14) {
+      this.hudTimer = 0;
+      this.updateStandings(race, player);
+      this.minimap.draw(race.racers, car.yaw);
+    }
+  }
+
+  private updateStandings(race: RaceManager, player: Racer): void {
+    const ordered = race.standings();
+    const signature = ordered.map((r) => `${r.id}:${r.position}`).join(',');
+    if (signature === this.standingsSignature) return;
+    this.standingsSignature = signature;
+
+    const rows = ordered
+      .map((r, i) => {
+        const color = `#${r.color.toString(16).padStart(6, '0')}`;
+        const gap = i === 0 ? 'LEADER' : `+${race.gapToLeader(r).toFixed(1)}s`;
+        return `<div class="standing-row${r.isPlayer ? ' is-player' : ''}">
+          <span class="s-pos">${r.position}</span>
+          <span class="s-dot" style="background:${color};color:${color}"></span>
+          <span class="s-name">${r.name}</span>
+          <span class="s-gap">${r.finished ? 'FIN' : gap}</span>
+        </div>`;
+      })
+      .join('');
+    this.standingsBox.innerHTML = `<div class="label" style="margin-bottom:4px">STANDINGS</div>${rows}`;
+    void player;
+  }
+
+  resize(): void {
+    this.minimap.updateSize();
+  }
+
+  setTrackForMinimap(race: RaceManager): void {
+    this.minimap.setTrack(race.track);
+  }
+}

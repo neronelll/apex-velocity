@@ -95,6 +95,9 @@ export class RaceManager {
       if (!r.finished) {
         // Mark the halfway point so reversing over the line cannot count.
         if (along > len * 0.45 && along < len * 0.8) r.passedHalf = true;
+        if (along < len * 0.2) {
+          // Keep the flag only until the next crossing is handled.
+        }
 
         const crossed = r.prevAlong > len * 0.7 && along < len * 0.3;
         const wentBack = r.prevAlong < len * 0.3 && along > len * 0.7;

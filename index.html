@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#05070d" />
+    <title>APEX VELOCITY — Arcade Racing</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene"></canvas>
+
+      <!-- ================= HUD ================= -->
+      <div id="hud" class="hidden">
+        <div class="speed-lines" id="speed-lines"></div>
+        <div class="vignette"></div>
+        <div class="hud-fps hidden" id="hud-fps">60 FPS</div>
+        <div class="hud-top-left">
+          <div class="panel panel-pos">
+            <div class="label">POSITION</div>
+            <div class="pos-value"><span id="hud-pos">1</span><span class="pos-total">/<span id="hud-pos-total">8</span></span></div>
+          </div>
+          <div class="panel panel-lap">
+            <div class="label">LAP</div>
+            <div class="lap-value"><span id="hud-lap">1</span><span class="pos-total">/<span id="hud-laps-total">3</span></span></div>
+          </div>
+        </div>
+
+        <div class="hud-top-center">
+          <div class="panel panel-timing">
+            <div class="timing-row current"><span class="label">TIME</span><span id="hud-time">0:00.000</span></div>
+            <div class="timing-row"><span class="label">BEST</span><span id="hud-best">--:--.---</span></div>
+            <div class="timing-row"><span class="label">LAST</span><span id="hud-last">--:--.---</span></div>
+          </div>
+        </div>
+
+        <div class="hud-top-right">
+          <div id="standings" class="panel panel-standings"></div>
+        </div>
+
+        <div class="hud-bottom-right">
+          <div class="speedo">
+            <svg viewBox="0 0 220 220" class="speedo-svg">
+              <defs>
+                <linearGradient id="arcGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#00f0ff" />
+                  <stop offset="60%" stop-color="#c6ff2e" />
+                  <stop offset="100%" stop-color="#ff2e63" />
+                </linearGradient>
+                <filter id="glow">
+                  <feGaussianBlur stdDeviation="4" result="b" />
+                  <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+                </filter>
+              </defs>
+              <circle cx="110" cy="110" r="96" class="speedo-track" />
+              <circle
+                id="speedo-arc"
+                cx="110"
+                cy="110"
+                r="96"
+                class="speedo-arc"
+                transform="rotate(135 110 110)"
+              />
+              <g id="speedo-ticks"></g>
+              <line id="speedo-needle" x1="110" y1="110" x2="110" y2="34" class="speedo-needle" transform="rotate(-135 110 110)" />
+              <circle cx="110" cy="110" r="7" class="speedo-hub" />
+            </svg>
+            <div class="speedo-readout">
+              <div id="hud-speed">0</div>
+              <div class="unit">KM/H</div>
+            </div>
+            <div class="gear-box">
+              <span class="label">GEAR</span>
+              <span id="hud-gear">1</span>
+            </div>
+          </div>
+          <div class="boost-meter">
+            <div class="boost-label">BOOST</div>
+            <div class="boost-bar"><div id="hud-boost" class="boost-fill"></div></div>
+          </div>
+        </div>
+
+        <div class="hud-bottom-left">
+          <div class="minimap-wrap">
+            <canvas id="minimap" width="260" height="260"></canvas>
+          </div>
+        </div>
+
+        <div id="drift-tag" class="drift-tag">
+          <div class="drift-word">DRIFT</div>
+          <div class="drift-points"><span id="drift-score">0</span> PTS</div>
+        </div>
+
+        <div id="wrong-way" class="wrong-way">WRONG WAY</div>
+        <div id="race-flash" class="race-flash"></div>
+
+        <div class="hint-bar" id="hint-bar">
+          <span><b>W/S</b> throttle &amp; brake</span>
+          <span><b>A/D</b> steer</span>
+          <span><b>SPACE</b> drift</span>
+          <span><b>SHIFT</b> nitro</span>
+          <span><b>C</b> camera</span>
+          <span><b>R</b> reset</span>
+          <span><b>ESC</b> pause</span>
+        </div>
+      </div>
+
+      <!-- ================= TOUCH ================= -->
+      <div id="touch-controls" class="hidden">
+        <div class="touch-left">
+          <button class="tbtn" data-touch="left">◀</button>
+          <button class="tbtn" data-touch="right">▶</button>
+        </div>
+        <div class="touch-right">
+          <button class="tbtn tbtn-drift" data-touch="drift">DRIFT</button>
+          <button class="tbtn tbtn-brake" data-touch="brake">BRAKE</button>
+          <button class="tbtn tbtn-gas" data-touch="throttle">GAS</button>
+        </div>
+      </div>
+
+      <!-- ================= TITLE ================= -->
+      <div id="screen-title" class="screen active">
+        <div class="grid-bg"></div>
+        <div class="title-wrap">
+          <div class="logo">
+            <div class="logo-line1">APEX</div>
+            <div class="logo-line2">VELOCITY</div>
+            <div class="logo-stripe"></div>
+          </div>
+          <p class="tagline">Eight cars. Four circuits. One apex.</p>
+          <div class="menu-actions">
+            <button class="btn btn-primary" data-action="go-career">CAREER</button>
+            <button class="btn" data-action="quick-race">QUICK RACE</button>
+            <button class="btn" data-action="start-timetrial">TIME TRIAL</button>
+            <button class="btn" data-action="go-garage">GARAGE</button>
+            <button class="btn" data-action="go-tracks">CIRCUITS</button>
+            <button class="btn" data-action="go-help">HOW TO PLAY</button>
+          </div>
+          <div class="title-footer">
+            <span id="save-status">BEST LAP — none yet</span>
+            <span class="money-pill">$<span id="title-money">500</span></span>
+            <button class="btn btn-ghost" data-action="go-profile">PROFILE</button>
+            <button class="btn btn-ghost" data-action="go-settings">SETTINGS</button>
+            <button class="btn btn-ghost" data-action="toggle-sound"><span id="sound-icon">SOUND ON</span></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= GARAGE ================= -->
+      <div id="screen-garage" class="screen">
+        <div class="screen-header">
+          <button class="btn btn-ghost" data-action="back-title">◀ BACK</button>
+          <h2>GARAGE</h2>
+          <div class="header-right"><span id="garage-track-name">—</span></div>
+        </div>
+        <div class="garage-body">
+          <div class="garage-list" id="car-list"></div>
+          <div class="garage-preview">
+            <div class="preview-stage">
+              <canvas id="preview-canvas"></canvas>
+              <div class="preview-name" id="preview-name">—</div>
+              <div class="preview-class" id="preview-class">—</div>
+            </div>
+            <div class="stat-bars" id="preview-stats"></div>
+            <div class="paint-row">
+              <span class="label">PAINT</span>
+              <div class="paint-swatches" id="paint-swatches"></div>
+            </div>
+            <button class="btn btn-primary btn-wide" data-action="start-race">RACE THIS CAR ▶</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= TRACKS ================= -->
+      <div id="screen-tracks" class="screen">
+        <div class="screen-header">
+          <button class="btn btn-ghost" data-action="back-title">◀ BACK</button>
+          <h2>CIRCUITS</h2>
+          <div class="header-right"><span id="tracks-car-name">—</span></div>
+        </div>
+        <div class="track-grid" id="track-grid"></div>
+        <div class="track-footer">
+          <div class="difficulty-select" id="difficulty-select">
+            <span class="label">AI SKILL</span>
+            <button class="chip" data-difficulty="rookie">ROOKIE</button>
+            <button class="chip active" data-difficulty="pro">PRO</button>
+            <button class="chip" data-difficulty="elite">ELITE</button>
+          </div>
+          <div class="lap-select" id="lap-select">
+            <span class="label">LAPS</span>
+            <button class="chip" data-laps="2">2</button>
+            <button class="chip active" data-laps="3">3</button>
+            <button class="chip" data-laps="5">5</button>
+          </div>
+          <button class="btn" data-action="start-race-timetrial">TIME TRIAL</button>
+          <button class="btn btn-primary" data-action="start-race">START RACE ▶</button>
+        </div>
+      </div>
+
+      <!-- ================= PROFILE ================= -->
+      <div id="screen-profile" class="screen">
+        <div class="screen-header">
+          <button class="btn btn-ghost" data-action="back-title">◀ MENU</button>
+          <h2>PROFILE</h2>
+          <div class="header-right"><span class="money-pill">$<span id="profile-money">0</span></span></div>
+        </div>
+        <div class="profile-body">
+          <div class="profile-left">
+            <div class="profile-stats" id="profile-stats"></div>
+            <div class="profile-tracks">
+              <div class="career-section-head"><span class="label">CIRCUIT RECORDS</span></div>
+              <div id="profile-records" class="record-list"></div>
+            </div>
+          </div>
+          <div class="profile-right">
+            <div class="career-section-head">
+              <span class="label">ACHIEVEMENTS</span>
+              <span class="label" id="profile-ach-count">0 / 15</span>
+            </div>
+            <div class="ach-list" id="profile-ach-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= SETTINGS ================= -->
+      <div id="screen-settings" class="screen">
+        <div class="screen-header">
+          <button class="btn btn-ghost" data-action="back-title">◀ MENU</button>
+          <h2>SETTINGS</h2>
+          <div class="header-right"></div>
+        </div>
+        <div class="settings-body">
+          <div class="settings-card">
+            <div class="settings-row">
+              <div class="s-text">
+                <div class="s-title">MASTER VOLUME</div>
+                <div class="s-sub">Engine, tyres and interface sounds.</div>
+              </div>
+              <input type="range" id="set-volume" min="0" max="100" value="70" />
+              <span class="s-value" id="set-volume-value">70%</span>
+            </div>
+            <div class="settings-row">
+              <div class="s-text">
+                <div class="s-title">GRAPHICS QUALITY</div>
+                <div class="s-sub">Auto adapts to your frame rate.</div>
+              </div>
+              <div class="chips" id="set-quality">
+                <button class="chip" data-quality="auto">AUTO</button>
+                <button class="chip" data-quality="low">LOW</button>
+                <button class="chip" data-quality="medium">MED</button>
+                <button class="chip" data-quality="high">HIGH</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div class="s-text">
+                <div class="s-title">SPEED EFFECTS</div>
+                <div class="s-sub">Camera shake and speed streaks.</div>
+              </div>
+              <label class="toggle"><input type="checkbox" id="set-fx" /><span></span></label>
+            </div>
+            <div class="settings-row">
+              <div class="s-text">
+                <div class="s-title">GHOST CAR</div>
+                <div class="s-sub">Replay your best lap in time trial.</div>
+              </div>
+              <label class="toggle"><input type="checkbox" id="set-ghost" /><span></span></label>
+            </div>
+            <div class="settings-row">
+              <div class="s-text">
+                <div class="s-title">SHOW FPS</div>
+                <div class="s-sub">Frame counter in the corner.</div>
+              </div>
+              <label class="toggle"><input type="checkbox" id="set-fps" /><span></span></label>
+            </div>
+            <div class="settings-note" id="set-info">—</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= HELP ================= -->
+      <div id="screen-help" class="screen">
+        <div class="screen-header">
+          <button class="btn btn-ghost" data-action="back-title">◀ BACK</button>
+          <h2>HOW TO PLAY</h2>
+          <div class="header-right"></div>
+        </div>
+        <div class="help-body">
+          <div class="help-col">
+            <h3>CONTROLS</h3>
+            <ul class="key-list">
+              <li><kbd>W</kbd><kbd>↑</kbd><span>Accelerate</span></li>
+              <li><kbd>S</kbd><kbd>↓</kbd><span>Brake / reverse</span></li>
+              <li><kbd>A</kbd><kbd>D</kbd><span>Steer left / right</span></li>
+              <li><kbd>SPACE</kbd><span>Handbrake — start a drift</span></li>
+              <li><kbd>SHIFT</kbd><span>Nitro boost</span></li>
+              <li><kbd>C</kbd><span>Change camera</span></li>
+              <li><kbd>R</kbd><span>Reset on track</span></li>
+              <li><kbd>ESC</kbd><span>Pause</span></li>
+            </ul>
+          </div>
+          <div class="help-col">
+            <h3>RACING</h3>
+            <p>
+              Hold the throttle, brake before tight corners and use the handbrake to slide. A long clean
+              drift fills the nitro bar faster. Nitro gives a short burst of speed — save it for the
+              straights.
+            </p>
+            <p>
+              On a pad: left stick steers, <b>RT</b> throttle, <b>LT</b> brake, <b>A</b> drift,
+              <b>X</b> nitro.
+            </p>
+            <h3>TIPS</h3>
+            <p>
+              Cutting the grass kills your speed. Watch the red-and-white kerbs — they show the edge of
+              the racing surface.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= CAREER HUB ================= -->
+      <div id="screen-career" class="screen">
+        <div class="screen-header">
+          <button class="btn btn-ghost" data-action="back-title">◀ MENU</button>
+          <h2 id="career-title">APEX CUP</h2>
+          <div class="header-right"><span class="money-pill">$<span id="career-money">0</span></span></div>
+        </div>
+        <div class="career-body">
+          <div class="career-left">
+            <div class="career-summary">
+              <div class="career-stat">
+                <span class="label">STAGE</span>
+                <b id="career-stage">1 / 5</b>
+              </div>
+              <div class="career-stat">
+                <span class="label">POSITION</span>
+                <b id="career-pos">—</b>
+              </div>
+              <div class="career-stat">
+                <span class="label">POINTS</span>
+                <b id="career-points">0</b>
+              </div>
+              <div class="career-stat">
+                <span class="label">CAR</span>
+                <b id="career-car">—</b>
+              </div>
+            </div>
+            <div class="stage-list" id="career-stages"></div>
+            <div class="career-actions">
+              <button class="btn btn-primary btn-wide" id="career-start" data-action="career-start">START STAGE ▶</button>
+              <div class="career-actions-row">
+                <button class="btn" data-action="career-shop">UPGRADE SHOP</button>
+                <button class="btn btn-ghost" id="career-new" data-action="career-new">NEW CAREER</button>
+              </div>
+            </div>
+            <div id="career-banner" class="career-banner hidden">
+              <div class="cb-title" id="career-banner-title">SEASON COMPLETE</div>
+              <div class="cb-text" id="career-banner-text">—</div>
+            </div>
+          </div>
+          <div class="career-right">
+            <div class="career-section-head">
+              <span class="label">CHAMPIONSHIP STANDINGS</span>
+              <span class="label" id="career-side-info"></span>
+            </div>
+            <div class="champ-table" id="career-standings"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= UPGRADE SHOP ================= -->
+      <div id="screen-shop" class="screen">
+        <div class="screen-header">
+          <button class="btn btn-ghost" data-action="shop-back">◀ BACK</button>
+          <h2>UPGRADE SHOP</h2>
+          <div class="header-right"><span class="money-pill">$<span id="shop-money">0</span></span></div>
+        </div>
+        <div class="shop-body">
+          <div class="shop-main">
+            <div class="shop-car-bar">
+              <span class="label">CAR</span>
+              <b id="shop-car-name">—</b>
+              <button class="btn btn-ghost" data-action="shop-change-car">CHANGE CAR</button>
+            </div>
+            <div class="shop-grid" id="shop-grid"></div>
+          </div>
+          <div class="shop-side">
+            <div class="shop-preview">
+              <div class="shop-preview-name" id="shop-preview-name">—</div>
+              <div class="shop-preview-class" id="shop-preview-class">—</div>
+              <div class="stat-bars" id="shop-stats"></div>
+            </div>
+            <p class="shop-note">
+              Upgrades belong to the car and stay forever. Buy parts to beat the championship.
+            </p>
+            <div class="shop-earn" id="shop-earn">Earn money in any race.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= COUNTDOWN ================= -->
+      <div id="screen-countdown" class="screen screen-clear">
+        <div id="countdown-number">3</div>
+      </div>
+
+      <!-- ================= PAUSE ================= -->
+      <div id="screen-pause" class="screen screen-dim">
+        <div class="modal">
+          <h2>PAUSED</h2>
+          <div class="menu-actions">
+            <button class="btn btn-primary" data-action="resume">RESUME</button>
+            <button class="btn" data-action="restart">RESTART RACE</button>
+            <button class="btn" data-action="to-garage">GARAGE</button>
+            <button class="btn btn-ghost" data-action="quit">QUIT TO MENU</button>
+          </div>
+          <div class="pause-settings">
+            <label class="setting-row">
+              <span>Master volume</span>
+              <input type="range" id="volume-slider" min="0" max="100" value="70" />
+            </label>
+            <label class="setting-row">
+              <span>Speed effects</span>
+              <input type="checkbox" id="fx-toggle" checked />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= RESULTS ================= -->
+      <div id="screen-results" class="screen screen-dim">
+        <div class="modal modal-wide">
+          <div class="results-head">
+            <div class="result-place" id="result-place">1st</div>
+            <div class="result-sub">
+              <div class="result-title" id="result-title">RACE COMPLETE</div>
+              <div class="result-track" id="result-track">—</div>
+            </div>
+          </div>
+          <div class="results-grid">
+            <div class="result-stat"><div class="label">RACE TIME</div><div id="result-total">—</div></div>
+            <div class="result-stat"><div class="label">BEST LAP</div><div id="result-best">—</div></div>
+            <div class="result-stat"><div class="label">TOP SPEED</div><div id="result-top">—</div></div>
+            <div class="result-stat"><div class="label">BEST DRIFT</div><div id="result-drift">—</div></div>
+          </div>
+          <div class="result-table" id="result-table"></div>
+          <div class="result-laps" id="result-laps"></div>
+          <div class="result-reward" id="result-reward"></div>
+          <div class="menu-actions row">
+            <button class="btn btn-primary hidden" id="results-continue" data-action="results-continue">CONTINUE ▶</button>
+            <button class="btn" id="results-again" data-action="restart">RACE AGAIN</button>
+            <button class="btn" data-action="to-garage">GARAGE</button>
+            <button class="btn btn-ghost" data-action="quit">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= LOADING ================= -->
+      <div id="toasts" class="toasts"></div>
+
+      <div id="screen-loading" class="screen screen-dim hidden">
+        <div class="loading-box">
+          <div class="spinner"></div>
+          <div class="loading-text" id="loading-text">BUILDING CIRCUIT…</div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
