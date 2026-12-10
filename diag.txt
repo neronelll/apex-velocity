@@ -1,5 +1,0 @@
-tunnel: 200
-example: 200
-dns: 3.208.46.244    1ff90424526748.app.lhr.life
-54.172.225.3    1ff90424526748.app.lhr.life
-3.234.18.192    1ff90424526748.app.lhr.life
