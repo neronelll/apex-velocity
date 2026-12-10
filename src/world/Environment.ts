@@ -6,40 +6,40 @@ import {
   billboardTexture,
   concreteTexture,
   neonSignTexture,
-  skyTexture,
   windowsTexture,
 } from './Textures';
 import { Rng } from '../utils/math';
+import { buildSky, Rain } from './Atmosphere';
 
 export class Environment {
   readonly group = new THREE.Group();
   readonly sun: THREE.DirectionalLight;
   readonly hemi: THREE.HemisphereLight;
   readonly ambient: THREE.AmbientLight;
-  private sky: THREE.Mesh;
+  private atmosphere = new THREE.Group();
+  private readonly sunOffset: THREE.Vector3;
+  private readonly rain: Rain | null;
   private sunTarget = new THREE.Object3D();
-  private clockTime = 0;
 
   constructor(track: Track, scene: THREE.Scene) {
     const theme = track.spec.theme;
     const rng = new Rng(track.spec.name.length * 4231 + 7);
+    const elevation = THREE.MathUtils.degToRad(theme.sunElevation);
+    const azimuth = THREE.MathUtils.degToRad(theme.sunAzimuth);
+    this.sunOffset = new THREE.Vector3(
+      Math.cos(elevation) * Math.sin(azimuth),
+      Math.sin(elevation),
+      Math.cos(elevation) * Math.cos(azimuth),
+    ).multiplyScalar(118);
 
-    scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity);
-
-    // ---------- sky dome ----------
-    const skyGeo = new THREE.SphereGeometry(1800, 24, 16);
-    const skyMat = new THREE.MeshBasicMaterial({
-      map: skyTexture(theme.sky, theme.skyLow),
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-    });
-    this.sky = new THREE.Mesh(skyGeo, skyMat);
-    this.sky.renderOrder = -10;
-    this.group.add(this.sky);
+    scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity * (theme.wet ? 1.25 : 1));
+    this.atmosphere.add(buildSky(theme, this.sunOffset));
+    this.group.add(this.atmosphere);
+    this.rain = theme.wet ? new Rain() : null;
+    if (this.rain) this.group.add(this.rain.lines);
 
     // ---------- stars ----------
-    if (theme.night) {
+    if (theme.night && !theme.wet) {
       const starCount = 900;
       const positions = new Float32Array(starCount * 3);
       for (let i = 0; i < starCount; i++) {
@@ -53,15 +53,15 @@ export class Environment {
       starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       const starMat = new THREE.PointsMaterial({
         color: 0xdfe9ff,
-        size: 3.2,
+        size: 1.6,
         sizeAttenuation: false,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.64,
         fog: false,
         depthWrite: false,
       });
       const stars = new THREE.Points(starGeo, starMat);
-      this.group.add(stars);
+      this.atmosphere.add(stars);
     }
 
     // ---------- lights ----------
@@ -88,13 +88,8 @@ export class Environment {
     this.group.add(this.sunTarget);
     this.sun.target = this.sunTarget;
 
-    const elev = (theme.sunElevation * Math.PI) / 180;
-    const azim = (theme.sunAzimuth * Math.PI) / 180;
-    this.sun.position.set(
-      Math.cos(elev) * Math.sin(azim) * 120,
-      Math.sin(elev) * 120 + 6,
-      Math.cos(elev) * Math.cos(azim) * 120,
-    );
+    this.sun.position.copy(this.sunOffset);
+    if (theme.wet) this.sun.intensity *= 0.64;
 
     if (!theme.night) {
       // Bright tracks get a soft fill from the opposite side.
@@ -107,16 +102,12 @@ export class Environment {
   }
 
   /** Keep the shadow camera and the sky centred on the action. */
-  update(focus: THREE.Vector3, camera: THREE.Camera, dt: number): void {
-    this.clockTime += dt;
-    this.sun.position.set(
-      focus.x + this.sun.position.x * 0.12 + 30,
-      focus.y + 90,
-      focus.z + 60,
-    );
-    this.sun.target.position.copy(focus);
-    this.sun.target.updateMatrixWorld();
-    this.sky.position.set(camera.position.x, 0, camera.position.z);
+  update(focus: THREE.Vector3, camera: THREE.Camera, dt: number, effects: boolean): void {
+    this.sun.position.copy(focus).add(this.sunOffset);
+    this.sunTarget.position.copy(focus);
+    this.sunTarget.updateMatrixWorld();
+    this.atmosphere.position.copy(camera.position);
+    this.rain?.update(camera, dt, effects);
   }
 
   private scatter(
@@ -543,8 +534,11 @@ export class Environment {
 
   dispose(scene: THREE.Scene): void {
     scene.fog = null;
+    this.rain?.dispose();
+    this.sun.shadow.dispose();
     this.group.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
+      if (obj instanceof THREE.InstancedMesh) obj.dispose();
       if (mesh.geometry) mesh.geometry.dispose();
       const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
       if (Array.isArray(mat)) mat.forEach((m) => m.dispose());

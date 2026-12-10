@@ -210,6 +210,7 @@ export const TRACKS: TrackSpec[] = [
       sunElevation: 40,
       sunAzimuth: -20,
       night: true,
+      wet: true,
       grandstand: 0x1b2233,
     },
   },

@@ -311,7 +311,7 @@ export class UIManager {
     }
   }
 
-  private updateSoundIcon(on = this.audio.enabled): void {
+  updateSoundIcon(on = this.audio.enabled): void {
     this.soundIcon.textContent = on ? 'SOUND ON' : 'SOUND OFF';
   }
 
@@ -532,7 +532,7 @@ export class UIManager {
         alpha: false,
         powerPreference: 'low-power',
       });
-      this.previewRenderer.setClearColor(0x070a11, 1);
+      this.previewRenderer.setClearColor(0x101b2c, 1);
       this.previewRenderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
       this.previewRenderer.outputColorSpace = THREE.SRGBColorSpace;
       this.previewRenderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -547,10 +547,10 @@ export class UIManager {
     const key = new THREE.DirectionalLight(0xffffff, 2.4);
     key.position.set(4, 8, 6);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x00f0ff, 2.0);
+    const rim = new THREE.DirectionalLight(0x7ab8ff, 3.0);
     rim.position.set(-6, 3, -6);
     scene.add(rim);
-    const fill = new THREE.DirectionalLight(0xff2e63, 1.1);
+    const fill = new THREE.DirectionalLight(0xffa761, 1.65);
     fill.position.set(3, 2, -8);
     scene.add(fill);
 
@@ -566,7 +566,7 @@ export class UIManager {
 
     const ring = new THREE.Mesh(
       new THREE.RingGeometry(2.6, 2.75, 64),
-      new THREE.MeshBasicMaterial({ color: 0xc6ff2e, transparent: true, opacity: 0.35, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({ color: 0x7bd8ff, transparent: true, opacity: 0.65, side: THREE.DoubleSide }),
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.01;
@@ -656,7 +656,7 @@ export class UIManager {
     const againBtn = document.getElementById('results-again') as HTMLElement;
 
     const solo = race.racers.length === 1;
-    place.textContent = ordinal(player.position);
+    place.textContent = solo ? 'TT' : ordinal(player.position);
     title.textContent = solo
       ? 'TIME ATTACK'
       : player.position === 1
@@ -664,7 +664,7 @@ export class UIManager {
         : player.position <= 3
           ? 'PODIUM FINISH'
           : 'RACE COMPLETE';
-    trackName.textContent = `${getTrack(this.selection.trackId).name} · ${race.laps} LAPS · ${race.difficulty.toUpperCase()}`;
+    trackName.textContent = `${race.track.spec.name} · ${race.laps} ${race.laps === 1 ? 'LAP' : 'LAPS'}${solo ? '' : ` · ${race.difficulty.toUpperCase()}`}`;
     total.textContent = formatShortTime(player.finishTime);
     best.textContent = player.bestLap ? formatShortTime(player.bestLap) + (newBest ? ' ★' : '') : '—';
     top.textContent = `${Math.round(player.car.topSpeedReached)} KM/H`;

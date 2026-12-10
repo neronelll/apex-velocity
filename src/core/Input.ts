@@ -25,7 +25,8 @@ export type ActionKey = 'up' | 'down' | 'left' | 'right' | 'drift' | 'boost';
 
 export class Input {
   private keys = new Set<string>();
-  private touch = new Set<string>();
+  private touch = new Map<number, string>();
+  private touchButtons: NodeListOf<HTMLElement> | null = null;
   private prevKeys = new Set<string>();
 
   /** Analog steering smoothing so keyboard input feels like a stick. */
@@ -34,7 +35,7 @@ export class Input {
   boostPressed = false;
   boostReleased = false;
 
-  private listeners: { [event: string]: Array<() => void> } = {};
+  keyboardActive = false;
 
   attach(target: HTMLElement): void {
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
@@ -45,7 +46,8 @@ export class Input {
 
   private onKeyDown = (e: KeyboardEvent): void => {
     const action = KEY_BINDINGS[e.code];
-    if (action) e.preventDefault();
+    if (!action || !this.keyboardActive || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
     this.keys.add(e.code);
   };
 
@@ -53,34 +55,37 @@ export class Input {
     this.keys.delete(e.code);
   };
 
-  private onBlur = (): void => {
-    this.keys.clear();
-    this.touch.clear();
-  };
+  private onBlur = (): void => this.reset();
 
   private bindTouch(root: HTMLElement): void {
-    const buttons = root.querySelectorAll<HTMLElement>('[data-touch]');
-    buttons.forEach((btn) => {
-      const action = btn.dataset.touch as string;
-      const down = (ev: Event) => {
-        ev.preventDefault();
-        this.touch.add(action);
-        btn.classList.add('pressed');
+    this.touchButtons = root.querySelectorAll<HTMLElement>('[data-touch]');
+    this.touchButtons.forEach((button) => {
+      const action = button.dataset.touch!;
+      button.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        button.setPointerCapture(event.pointerId);
+        this.touch.set(event.pointerId, action);
+        button.classList.add('pressed');
+      });
+      const release = (event: PointerEvent): void => {
+        this.touch.delete(event.pointerId);
+        button.classList.toggle('pressed', this.isTouchDown(action));
       };
-      const up = (ev: Event) => {
-        ev.preventDefault();
-        this.touch.delete(action);
-        btn.classList.remove('pressed');
-      };
-      btn.addEventListener('pointerdown', down);
-      btn.addEventListener('pointerup', up);
-      btn.addEventListener('pointercancel', up);
-      btn.addEventListener('pointerleave', up);
+      button.addEventListener('pointerup', release);
+      button.addEventListener('pointercancel', release);
+      button.addEventListener('lostpointercapture', release);
     });
   }
 
+  private isTouchDown(action: string): boolean {
+    for (const active of this.touch.values()) {
+      if (active === action) return true;
+    }
+    return false;
+  }
+
   isDown(action: ActionKey): boolean {
-    if (this.touch.has(action)) return true;
+    if (this.isTouchDown(action)) return true;
     for (const code in KEY_BINDINGS) {
       if (KEY_BINDINGS[code] === action && this.keys.has(code)) return true;
     }
@@ -97,7 +102,7 @@ export class Input {
     active: boolean;
   } {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-    const pad = pads && pads[0];
+    const pad = Array.from(pads).find((candidate) => candidate?.mapping === 'standard');
     if (!pad) return { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, active: false };
 
     const lx = pad.axes[0] ?? 0;
@@ -146,7 +151,7 @@ export class Input {
       // here, at the input boundary. Car physics and AI keep working in
       // yaw space and stay correct.
       steer: -this.steerValue,
-      handbrake: this.isDown('drift'),
+      handbrake: this.isDown('drift') || pad.drift,
       boost: boostNow,
     };
   }
@@ -157,5 +162,7 @@ export class Input {
     this.keys.clear();
     this.touch.clear();
     this.prevKeys.clear();
+    this.boostPressed = this.boostReleased = false;
+    this.touchButtons?.forEach((button) => button.classList.remove('pressed'));
   }
 }

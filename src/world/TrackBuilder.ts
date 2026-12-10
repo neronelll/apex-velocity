@@ -8,6 +8,7 @@ import {
   checkerTexture,
   concreteTexture,
   groundTexture,
+  gantryTexture,
   markingsTexture,
 } from './Textures';
 
@@ -122,8 +123,8 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
   const rowCount = rows.length;
   for (let r = 0; r < rowCount - 1; r++) {
     const base = r * 2;
-    indices.push(base, base + 2, base + 1);
-    indices.push(base + 1, base + 2, base + 3);
+    if (inner < outer) indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+    else indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -188,8 +189,7 @@ function buildWall(track: Track, lateral: number, height: number, color: number)
   const cap = buildRibbon(track, {
     inner: lateral - 0.12,
     outer: lateral + 0.12,
-    yInner: height - track.sectionHeight(lateral, 0),
-    yOuter: height - track.sectionHeight(lateral, 0),
+    customY: (_offset, bank) => track.sectionHeight(lateral, bank) + height,
     followBank: true,
     vScale: 4,
     step: 2,
@@ -215,16 +215,14 @@ export function buildCircuit(track: Track): THREE.Group {
     step: 1,
   });
   const roadTex = asphaltTexture(theme.road);
-  const roadBump = asphaltTexture(theme.road); // shared canvas acts as a bump source
-  roadBump.repeat.set(1, 1);
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
-    bumpMap: roadBump,
-    bumpScale: 0.35,
+    bumpMap: roadTex,
+    bumpScale: theme.wet ? 0.065 : 0.12,
     color: 0xffffff,
-    roughness: 0.82,
-    metalness: 0,
-    envMapIntensity: 0.6,
+    roughness: theme.wet ? 0.32 : 0.84,
+    metalness: theme.wet ? 0.28 : 0.03,
+    envMapIntensity: theme.wet ? 1.15 : 0.48,
     side: THREE.DoubleSide,
   });
   const roadMesh = new THREE.Mesh(road.geometry, roadMat);
@@ -352,78 +350,136 @@ export function buildCircuit(track: Track): THREE.Group {
   for (const side of [-1, 1]) {
     group.add(buildWall(track, side * track.barrierOffset, 1.05, theme.rail));
   }
-  // Edge guard rails: thin bright strips on the very road edge so the
-  // boundary is visible before contact (prevents "lost the edge" runs).
-  const guardMat = new THREE.MeshStandardMaterial({ color: 0xffd34d, roughness: 0.4, metalness: 0.6, side: THREE.DoubleSide });
+  // Edge lines and reflectors read clearly through the next bend.
+  const guardMat = new THREE.MeshStandardMaterial({
+    color: theme.night ? theme.accentLight : 0xe9e9da,
+    emissive: theme.accentLight,
+    emissiveIntensity: theme.night ? 0.55 : 0.04,
+    roughness: 0.48,
+  });
   for (const side of [-1, 1]) {
     const guard = buildRibbon(track, {
-      inner: side * (track.halfWidth - 0.18),
-      outer: side * track.halfWidth,
-      yInner: 0.075,
-      yOuter: 0.075,
-      followBank: true,
-      vScale: 3,
-      step: 1,
+      inner: side * (track.halfWidth - 0.15),
+      outer: side * (track.halfWidth - 0.03),
+      yInner: 0.016,
+      yOuter: 0.016,
     });
     const guardMesh = new THREE.Mesh(guard.geometry, guardMat);
     guardMesh.receiveShadow = true;
     group.add(guardMesh);
   }
+  group.add(buildReflectors(track));
 
-  // ---------- start / finish line ----------
-  const startSample = track.samples[0];
-  const lineGeo = new THREE.PlaneGeometry(track.spec.width, 3.2);
-  const lineTex = checkerTexture();
-  lineTex.repeat.set(track.spec.width / 2.2, 1);
-  const lineMat = new THREE.MeshStandardMaterial({ map: lineTex, roughness: 0.7 });
-  const lineMesh = new THREE.Mesh(lineGeo, lineMat);
-  lineMesh.rotation.x = -Math.PI / 2;
-  lineMesh.position.copy(startSample.pos).add(new THREE.Vector3(0, 0.05, 0));
-  lineMesh.rotation.z = Math.atan2(startSample.tangent.x, startSample.tangent.z);
-  group.add(lineMesh);
+  // Paint markers follow the slope and banking across each grid slot.
+  const lineMat = new THREE.MeshStandardMaterial({
+    map: checkerTexture(), roughness: 0.68, polygonOffset: true, polygonOffsetFactor: -1,
+  });
+  const start = surfaceMarker(track, 0, 0, track.spec.width, 2.4);
+  const uv = start.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * Math.round(track.spec.width / 2));
+  group.add(new THREE.Mesh(start, lineMat));
 
-  // ---------- grid boxes ----------
-  const gridMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 });
+  const gridMat = new THREE.MeshBasicMaterial({
+    color: 0xf2f9ff, transparent: true, opacity: 0.60, depthWrite: false,
+  });
   for (let slot = 0; slot < 8; slot++) {
-    const g = track.gridSlot(slot);
-    const box = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 4.4), gridMat);
-    box.rotation.x = -Math.PI / 2;
-    box.rotation.z = g.yaw;
-    box.position.copy(g.position).add(new THREE.Vector3(0, 0.04, 0));
-    group.add(box);
+    const distance = -12 - Math.floor(slot / 2) * 8;
+    const lateral = (slot % 2 === 0 ? -1 : 1) * track.halfWidth * 0.42;
+    for (const side of [-1, 1]) {
+      group.add(new THREE.Mesh(surfaceMarker(track, distance, lateral + side * 1.35, 0.12, 4.7), gridMat));
+    }
+    group.add(new THREE.Mesh(surfaceMarker(track, distance + 2.3, lateral, 2.8, 0.12), gridMat));
   }
 
   return group;
 }
 
-/** A simple arch over the start line, built once per track. */
-export function buildStartArch(track: Track): THREE.Group {
-  const g = new THREE.Group();
-  const s = track.samples[0];
-  const yaw = Math.atan2(s.tangent.x, s.tangent.z);
-  g.position.copy(s.pos);
-  g.rotation.y = yaw;
+function surfaceMarker(track: Track, distance: number, lateral: number, width: number, length: number): THREE.BufferGeometry {
+  const segments = Math.max(1, Math.ceil(length / 0.55));
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    const along = distance + (t - 0.5) * length;
+    for (const side of [-1, 1]) {
+      const point = sectionPoint(track, along, lateral + side * width / 2, 0.028);
+      positions.push(point.x, point.y, point.z);
+      uvs.push(side === -1 ? 0 : 1, t);
+    }
+    const row = i * 2;
+    if (i < segments) indices.push(row, row + 2, row + 1, row + 1, row + 2, row + 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
 
-  const width = track.spec.width + 4;
-  const postMat = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.6, metalness: 0.6 });
-  const beamMat = new THREE.MeshStandardMaterial({
-    color: 0x11151b,
-    roughness: 0.5,
-    metalness: 0.4,
-    emissive: new THREE.Color(track.spec.theme.accentLight),
-    emissiveIntensity: 0.35,
+function buildReflectors(track: Track): THREE.InstancedMesh {
+  const theme = track.spec.theme;
+  const count = Math.ceil(track.length / 11);
+  const markers = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.13, 0.21, 0.85),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: theme.accentLight,
+      emissiveIntensity: theme.night ? 1.85 : 0.11,
+      roughness: 0.36,
+    }),
+    count * 2,
+  );
+  const transform = new THREE.Object3D();
+  for (let i = 0; i < count; i++) {
+    const distance = (i + 0.5) * track.length / count;
+    const frame = track.frameAt(distance);
+    for (const side of [-1, 1]) {
+      transform.position.copy(sectionPoint(track, distance, side * (track.barrierOffset - 0.09), 0.57));
+      transform.rotation.set(-Math.asin(frame.tangent.y), Math.atan2(frame.tangent.x, frame.tangent.z), 0, 'YXZ');
+      transform.updateMatrix();
+      markers.setMatrixAt(i * 2 + Number(side === 1), transform.matrix);
+    }
+  }
+  return markers;
+}
+
+/** Start/finish gantry and backlit track sign. */
+export function buildStartArch(track: Track): THREE.Group {
+  const group = new THREE.Group();
+  const start = track.samples[0];
+  const theme = track.spec.theme;
+  group.position.copy(start.pos);
+  group.rotation.y = Math.atan2(start.tangent.x, start.tangent.z);
+
+  const width = track.spec.width + 5.2;
+  const metal = new THREE.MeshStandardMaterial({ color: 0x263344, roughness: 0.52, metalness: 0.72 });
+  const trim = new THREE.MeshStandardMaterial({
+    color: theme.accentLight, emissive: theme.accentLight, emissiveIntensity: theme.night ? 1.65 : 0.32,
   });
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, material: THREE.Material): void => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = material === metal;
+    group.add(mesh);
+  };
 
   for (const side of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6, 0.5), postMat);
-    post.position.set((side * width) / 2, 3, 0);
-    post.castShadow = true;
-    g.add(post);
+    const x = side * width / 2;
+    box(0.96, 7.3, 1.04, x, 3.25, 0, metal);
+    box(1.7, 0.85, 1.75, x, 0.35, 0, metal);
+    box(0.11, 5.35, 0.09, x - side * 0.28, 3.16, -0.55, trim);
   }
-  const beam = new THREE.Mesh(new THREE.BoxGeometry(width, 1.1, 0.6), beamMat);
-  beam.position.set(0, 6.2, 0);
-  beam.castShadow = true;
-  g.add(beam);
+  box(width + 1, 2.12, 1.2, 0, 6.8, 0, metal);
+  box(width + 0.8, 0.075, 1.27, 0, 5.8, 0, trim);
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(Math.min(12, width - 2), 1.75),
+    new THREE.MeshBasicMaterial({ map: gantryTexture(track.spec.name, theme.accentLight), toneMapped: false }),
+  );
+  sign.position.set(0, 6.83, -0.61);
+  sign.rotation.y = Math.PI;
+  group.add(sign);
 
-  return g;
+  return group;
 }

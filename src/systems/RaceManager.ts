@@ -21,7 +21,7 @@ export interface Racer {
   finishTime: number;
   position: number;
   progress: number;
-  passedHalf: boolean;
+  lapStarted: boolean;
   prevAlong: number;
   wrongWayTimer: number;
   /** Sector times (ms) for the current lap of this racer. */
@@ -40,6 +40,7 @@ export interface RaceOptions {
   difficulty: Difficulty;
   onPlayerFinish?: () => void;
   onLapComplete?: (racer: Racer) => void;
+  onLapStart?: (racer: Racer) => void;
 }
 
 export class RaceManager {
@@ -51,6 +52,7 @@ export class RaceManager {
   state: 'countdown' | 'racing' | 'finished' = 'countdown';
   private onPlayerFinish?: () => void;
   private onLapComplete?: (racer: Racer) => void;
+  private onLapStart?: (racer: Racer) => void;
   private raceOverTimer = 0;
 
   constructor(opts: RaceOptions) {
@@ -59,15 +61,16 @@ export class RaceManager {
     this.difficulty = opts.difficulty;
     this.onPlayerFinish = opts.onPlayerFinish;
     this.onLapComplete = opts.onLapComplete;
+    this.onLapStart = opts.onLapStart;
   }
 
-  addRacer(racer: Omit<Racer, 'position' | 'progress' | 'passedHalf' | 'prevAlong' | 'wrongWayTimer' | 'sectorTimes' | 'bestSectors' | 'sectorStart' | 'sector'>): Racer {
+  addRacer(racer: Omit<Racer, 'position' | 'progress' | 'lapStarted' | 'prevAlong' | 'wrongWayTimer' | 'sectorTimes' | 'bestSectors' | 'sectorStart' | 'sector'>): Racer {
     const full: Racer = {
       ...racer,
       position: this.racers.length + 1,
-      progress: 0,
-      passedHalf: false,
-      prevAlong: 0,
+      progress: this.gridProgress(racer.car.projection?.along ?? 0),
+      lapStarted: false,
+      prevAlong: racer.car.projection?.along ?? 0,
       wrongWayTimer: 0,
       sectorTimes: [],
       bestSectors: [],
@@ -75,6 +78,7 @@ export class RaceManager {
       sector: 0,
     };
     this.racers.push(full);
+    this.updatePositions();
     return full;
   }
 
@@ -86,13 +90,17 @@ export class RaceManager {
     this.state = 'racing';
     for (const r of this.racers) {
       r.prevAlong = r.car.projection?.along ?? 0;
-      r.progress = (r.lap - 1) * this.track.length + r.prevAlong;
+      // Grid slots sit just behind the timing line.
+      r.progress = this.gridProgress(r.prevAlong);
+      r.lapStarted = r.progress >= 0;
       r.lapStart = 0;
       r.sectorTimes = [];
       r.bestSectors = [];
       r.sectorStart = 0;
       r.sector = 0;
+      if (r.lapStarted) this.onLapStart?.(r);
     }
+    this.updatePositions();
   }
 
   update(dt: number): void {
@@ -108,57 +116,56 @@ export class RaceManager {
       const along = proj.along;
       const len = this.track.length;
 
-      if (!r.finished) {
-        // Mark the halfway point so reversing over the line cannot count.
-        if (along > len * 0.45 && along < len * 0.8) r.passedHalf = true;
-        if (along < len * 0.2) {
-          // Keep the flag only until the next crossing is handled.
+      if (r.finished) continue;
+
+      // Unwrap both directions so reversing across the line cannot add a lap
+      // or jump a car from the back of the grid to the front.
+      const delta = along - r.prevAlong;
+      const travel = delta - Math.round(delta / len) * len;
+      const previousProgress = r.progress;
+      r.progress += travel;
+      r.prevAlong = along;
+
+      const lapBase = (r.lap - 1) * len;
+      const crossed = (distance: number): boolean =>
+        previousProgress < distance && r.progress >= distance;
+      const crossingTime = (distance: number): number =>
+        this.time - dt * 1000 * (r.progress - distance) / travel;
+
+      if (!r.lapStarted && crossed(lapBase)) {
+        r.lapStarted = true;
+        r.lapStart = r.sectorStart = crossingTime(lapBase);
+        this.onLapStart?.(r);
+      }
+
+      if (r.lapStarted) {
+        while (r.sector < 2) {
+          const boundary = lapBase + len * (r.sector + 1) / 3;
+          if (!crossed(boundary)) break;
+          this.recordSector(r, crossingTime(boundary));
+          r.sector++;
         }
+        if (r.sector === 2 && crossed(lapBase + len)) {
+          const finish = crossingTime(lapBase + len);
+          this.recordSector(r, finish);
+          r.lastLap = finish - r.lapStart;
+          r.lapTimes.push(r.lastLap);
+          if (!r.bestLap || r.lastLap < r.bestLap) r.bestLap = r.lastLap;
 
-        // Sector boundaries at 1/3 and 2/3 of the lap.
-        const frac = len > 0 ? along / len : 0;
-        const sec = frac < 1 / 3 ? 0 : frac < 2 / 3 ? 1 : 2;
-        if (sec > r.sector && !r.finished) {
-          const sectorTime = this.time - r.sectorStart;
-          r.sectorTimes[r.sector] = sectorTime;
-          const prevBest = r.bestSectors[r.sector];
-          if (!prevBest || sectorTime < prevBest) r.bestSectors[r.sector] = sectorTime;
-          r.sectorStart = this.time;
-          r.sector = sec;
-        } else if (sec < r.sector) {
-          r.sector = sec;
-        }
-
-        const crossed = r.prevAlong > len * 0.7 && along < len * 0.3;
-        const wentBack = r.prevAlong < len * 0.3 && along > len * 0.7;
-
-        if (crossed && r.passedHalf) {
-          const lapTime = this.time - r.lapStart;
-          r.lapTimes.push(lapTime);
-          r.lastLap = lapTime;
-          if (r.bestLap === 0 || lapTime < r.bestLap) r.bestLap = lapTime;
-          r.lapStart = this.time;
-          r.lap += 1;
-          r.passedHalf = false;
-          if (this.onLapComplete) this.onLapComplete(r);
-
-          {
-            const finalSector = this.time - r.sectorStart;
-            r.sectorTimes[2] = finalSector;
-            const prevBest = r.bestSectors[2];
-            if (!prevBest || finalSector < prevBest) r.bestSectors[2] = finalSector;
-            r.sectorTimes = [];
-            r.sector = 0;
-            r.sectorStart = this.time;
-          }
+          r.lap++;
+          this.onLapComplete?.(r);
           if (r.lap > this.laps) {
             r.finished = true;
-            r.finishTime = this.time;
+            r.finishTime = finish;
             r.lap = this.laps;
-            if (r.isPlayer && this.onPlayerFinish) this.onPlayerFinish();
+            r.progress = lapBase + len;
+            if (r.isPlayer) this.onPlayerFinish?.();
+          } else {
+            r.lapStart = r.sectorStart = finish;
+            r.sector = 0;
+            r.sectorTimes = [];
+            this.onLapStart?.(r);
           }
-        } else if (wentBack && !r.passedHalf) {
-          r.passedHalf = false;
         }
       }
 
@@ -168,9 +175,6 @@ export class RaceManager {
         if (facing < -3) r.wrongWayTimer += dt;
         else r.wrongWayTimer = Math.max(0, r.wrongWayTimer - dt * 2);
       }
-
-      r.progress = (r.lap - 1) * len + along;
-      r.prevAlong = along;
     }
 
     this.updatePositions();
@@ -179,6 +183,18 @@ export class RaceManager {
       this.raceOverTimer += dt;
       if (this.raceOverTimer > 1.2) this.state = 'finished';
     }
+  }
+
+  private gridProgress(along: number): number {
+    return along > this.track.length / 2 ? along - this.track.length : along;
+  }
+
+  private recordSector(racer: Racer, time: number): void {
+    const elapsed = time - racer.sectorStart;
+    racer.sectorTimes[racer.sector] = elapsed;
+    const best = racer.bestSectors[racer.sector];
+    if (!best || elapsed < best) racer.bestSectors[racer.sector] = elapsed;
+    racer.sectorStart = time;
   }
 
   private updatePositions(): void {

@@ -23,11 +23,17 @@ function showFatal(message: string): void {
   if (!app) return;
   const box = document.createElement('div');
   box.className = 'modal';
+  box.setAttribute('role', 'alert');
   box.style.position = 'absolute';
+  box.style.zIndex = '60';
   box.style.left = '50%';
   box.style.top = '50%';
   box.style.transform = 'translate(-50%, -50%)';
-  box.innerHTML = `<h2>UNABLE TO START</h2><p style="color:#8290a3;text-align:center">${message}</p>`;
+  const title = document.createElement('h2');
+  title.textContent = 'UNABLE TO START';
+  const detail = document.createElement('p');
+  detail.textContent = message;
+  box.append(title, detail);
   app.appendChild(box);
 }
 

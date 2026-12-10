@@ -11,7 +11,8 @@ cars, circuits, textures and sounds are generated in code.
 - Career: 5 stages, points table, standings, prize money, champion screen, saved progress.
 - Garage with 4 upgrade parts (engine, tires, brakes, nitro) and 4 levels each.
 - 15 achievements, profile screen with records, settings for quality, sound and effects.
-- Skid marks, slipstream, rain and night conditions, live minimap, smart rivals.
+- Skid marks, slipstream, rain and wet grip at Tokyo Spiral, night racing, a live minimap, and AI rivals.
+- Circuit-specific skies, lighting, illuminated track edges, and banked start-grid markings.
 - Drift chains with tiers (Rookie Slide → Legendary), banked points, and a 0.9s grace.
 - Camera look-ahead into corners; FOV kick only on nitro. Nitro whoosh sound.
 - Quiet HUD messages: new best lap, clean lap, drift banked/lost, boost ready.
@@ -28,8 +29,8 @@ npm run typecheck
 
 ## Controls
 
-Arrow keys or WASD to steer, throttle and brake. Space for nitro, Shift for handbrake,
-P or Esc to pause.
+Arrow keys or WASD to steer, throttle and brake. Space for the handbrake, Shift for nitro,
+P or Esc to pause. Touch controls and standard gamepads are supported.
 
 ## Project layout
 

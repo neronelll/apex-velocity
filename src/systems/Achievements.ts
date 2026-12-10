@@ -99,6 +99,10 @@ export class Achievements {
         if (ev.total >= 10000) this.unlock('rich-10k');
         break;
       }
+      case 'record': {
+        this.unlock('record');
+        break;
+      }
       case 'career-win': {
         this.unlock('champion');
         break;
@@ -108,7 +112,6 @@ export class Achievements {
         if (stats.races >= 25) this.unlock('veteran-25');
         if (stats.distanceKm >= 50) this.unlock('marathon');
         if (stats.topSpeed >= 250) this.unlock('speed-250');
-        if (stats.driftPoints >= 5000) this.unlock('drift-5k');
         break;
       }
     }
@@ -121,6 +124,7 @@ export class Achievements {
     topSpeed: number;
     distanceKm: number;
     driftPoints: number;
+    bestDrift: number;
     earned: number;
     earnedTotal: number;
     difficulty: Difficulty;
@@ -146,7 +150,7 @@ export class Achievements {
       trackId: opts.trackId,
       difficulty: opts.difficulty,
       topSpeed: opts.topSpeed,
-      bestDrift: opts.driftPoints,
+      bestDrift: opts.bestDrift,
       stock: opts.stock,
       isRecord: opts.isRecord,
     });

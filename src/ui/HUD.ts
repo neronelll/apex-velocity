@@ -49,6 +49,7 @@ export class HUD {
   private lastBoost = -1;
   private hudTimer = 0;
   private flashTimeout = 0;
+  private hintTimeout = 0;
   private feedTimeout = 0;
   private feedTimer = 0;
   private boostNoteTimer = 0;
@@ -80,10 +81,10 @@ export class HUD {
     const cx = 110;
     const cy = 110;
     const outer = 96;
-    const inner = 82;
+    const inner = 90;
     for (let i = 0; i <= 8; i++) {
       const t = i / 8;
-      const angle = (-135 + t * 270) * (Math.PI / 180);
+      const angle = (135 + t * 270) * (Math.PI / 180);
       const x1 = cx + Math.cos(angle) * outer;
       const y1 = cy + Math.sin(angle) * outer;
       const x2 = cx + Math.cos(angle) * inner;
@@ -108,14 +109,19 @@ export class HUD {
   show(): void {
     this.root.classList.remove('hidden');
     this.minimap.updateSize();
-    window.setTimeout(() => this.hintBar.classList.add('faded'), 9000);
+    window.clearTimeout(this.hintTimeout);
+    this.hintTimeout = window.setTimeout(() => this.hintBar.classList.add('faded'), 9000);
   }
 
   hide(): void {
     this.root.classList.add('hidden');
+    window.clearTimeout(this.hintTimeout);
   }
 
   resetTransient(): void {
+    window.clearTimeout(this.feedTimeout);
+    window.clearTimeout(this.flashTimeout);
+    this.wasBoostFull = false;
     this.standingsSignature = '';
     this.driftTag.classList.remove('active');
     this.lastTier = '';
