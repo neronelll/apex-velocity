@@ -12,13 +12,18 @@ cars, circuits, textures and sounds are generated in code.
 - Garage with 4 upgrade parts (engine, tires, brakes, nitro) and 4 levels each.
 - 15 achievements, profile screen with records, settings for quality, sound and effects.
 - Skid marks, slipstream, rain and night conditions, live minimap, smart rivals.
+- Drift chains with tiers (Rookie Slide → Legendary), banked points, and a 0.9s grace.
+- Camera look-ahead into corners; FOV kick only on nitro. Nitro whoosh sound.
+- Quiet HUD messages: new best lap, clean lap, drift banked/lost, boost ready.
 
 ## Run it
 
 ```bash
-npm install
+npm ci
 npm run dev      # http://localhost:3000
 npm run build    # production build into dist/
+npm test         # unit tests (Vitest)
+npm run typecheck
 ```
 
 ## Controls
