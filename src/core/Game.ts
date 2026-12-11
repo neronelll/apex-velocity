@@ -289,6 +289,25 @@ export class Game {
       if (document.hidden) this.pause();
     });
     document.getElementById('touch-pause')?.addEventListener('click', () => this.pause());
+    document.getElementById('touch-camera')?.addEventListener('click', () => {
+      if (this.state !== 'racing' && this.state !== 'countdown' && this.state !== 'finished') return;
+      const mode = this.rig.cycle();
+      this.hud.flash(mode.toUpperCase());
+    });
+    document.getElementById('touch-reset')?.addEventListener('click', () => {
+      if (!this.playerCar || !this.track) return;
+      if (this.state !== 'racing' && this.state !== 'finished') return;
+      this.playerCar.resetToTrack(this.track);
+      this.lapClean = false;
+      this.audio.click(400, 0.18, 0.14);
+    });
+    document.getElementById('touch-flip')?.addEventListener('click', () => {
+      const layout = this.input.toggleTouchLayout();
+      this.hud.flash(layout === 'mirrored' ? 'CONTROLS MIRRORED' : 'CONTROLS STANDARD');
+    });
+    this.input.onTouchLayoutChange((layout) => {
+      this.touchControls?.classList.toggle('mirrored', layout === 'mirrored');
+    });
 
     this.buildShowcase(this.ui.selection.trackId);
     this.ui.show('title');

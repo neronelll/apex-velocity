@@ -2844,6 +2844,21 @@ button { touch-action: manipulation; -webkit-touch-callout: none; user-select: n
 }
 .lite .speed-lines, .touch-device .speed-lines { display:none }
 .coast-event small {display:block;margin-top:5px;font:700 11px var(--font-ui);letter-spacing:1.6px}
+.touch-extra {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-end;
+  pointer-events: auto;
+}
+#touch-controls.mirrored { flex-direction: row-reverse; }
+#touch-controls.mirrored .touch-extra { align-items: flex-start; }
+.touch-device #touch-controls .tbtn-camera,
+.touch-device #touch-controls .tbtn-reset,
+.touch-device #touch-controls .tbtn-flip { background:#0b1528cc; color:#ecf5ff; border-color:#ecf5ff80; }
+@media (any-pointer: coarse) {
+  .touch-extra .tbtn { width: clamp(36px, 11vw, 54px); height: clamp(36px, 11vw, 54px); }
+}
 #touch-controls.automatic .tbtn-gas {display:none}
 .touch-device #touch-controls [data-touch] {font-weight:900; border:2px solid #ecf5ff80; background:#0b1528cc;box-shadow:0 3px 8px #0005}
 .touch-device #touch-controls .tbtn-boost {background:#0b3758e8; border-color:#4fe3ff; color:#98f5ff}

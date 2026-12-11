@@ -23,12 +23,17 @@ const KEY_BINDINGS: KeyMap = {
 
 export type ActionKey = 'up' | 'down' | 'left' | 'right' | 'drift' | 'boost';
 
+export type TouchLayout = 'standard' | 'mirrored';
+
 export class Input {
   private keys = new Set<string>();
   private touch = new Map<number, string>();
   private touchButtons: NodeListOf<HTMLElement> | null = null;
   private nitroPulse = 0;
   private prevKeys = new Set<string>();
+  /** Mobile layout: standard (steer left) or mirrored (steer right). */
+  touchLayout: TouchLayout = 'standard';
+  private onLayoutChange: ((layout: TouchLayout) => void) | null = null;
 
   /** Analog steering smoothing so keyboard input feels like a stick. */
   steerValue = 0;
@@ -42,7 +47,29 @@ export class Input {
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    window.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('orientationchange', this.onOrientation);
     this.bindTouch(target);
+  }
+
+  /** Notify the UI when the layout flips so it can mirror the clusters. */
+  onTouchLayoutChange(callback: ((layout: TouchLayout) => void) | null): void {
+    this.onLayoutChange = callback;
+  }
+
+  setTouchLayout(layout: TouchLayout): void {
+    if (this.touchLayout === layout) return;
+    this.touchLayout = layout;
+    // Held touches belong to the old arrangement; dropping them avoids a
+    // stuck steer or throttle after the clusters swap places.
+    this.touch.clear();
+    this.touchButtons?.forEach((button) => button.classList.remove('pressed'));
+    this.onLayoutChange?.(layout);
+  }
+
+  toggleTouchLayout(): TouchLayout {
+    this.setTouchLayout(this.touchLayout === 'standard' ? 'mirrored' : 'standard');
+    return this.touchLayout;
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -57,6 +84,16 @@ export class Input {
   };
 
   private onBlur = (): void => this.reset();
+
+  private onVisibility = (): void => {
+    if (document.hidden) this.reset();
+  };
+
+  private onOrientation = (): void => {
+    // Rotation re-lays the touch clusters; held input from the old
+    // orientation must not stay pressed in the new one.
+    this.reset();
+  };
 
   private bindTouch(root: HTMLElement): void {
     this.touchButtons = root.querySelectorAll<HTMLElement>('[data-touch]');
@@ -77,6 +114,8 @@ export class Input {
       };
       window.addEventListener('pointerup', release, true);
       window.addEventListener('pointercancel', release, true);
+      button.addEventListener('pointerup', release);
+      button.addEventListener('pointercancel', release);
       button.addEventListener('lostpointercapture', release);
     });
   }
