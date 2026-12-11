@@ -29,6 +29,35 @@ export type ScreenName =
   | 'loading'
   | 'countdown';
 
+/**
+ * 11.01 navigation: a location stack. Every screen opens with
+ * `navigateTo`, which remembers where the player came from;
+ * `goBack` returns there without resetting the selection.
+ * Transient race screens (pause/results/loading/countdown) are
+ * never pushed onto the stack.
+ */
+export const NAV_SCREENS: ScreenName[] = [
+  'title', 'garage', 'tracks', 'help', 'career', 'shop', 'profile', 'settings',
+];
+
+export type NavParent = Record<ScreenName, ScreenName | null>;
+
+/** Default parent when the stack is empty (e.g. a fresh load). */
+export const NAV_PARENT: NavParent = {
+  title: null,
+  garage: 'title',
+  tracks: 'title',
+  help: 'title',
+  career: 'title',
+  shop: 'career',
+  profile: 'title',
+  settings: 'title',
+  pause: null,
+  results: null,
+  loading: null,
+  countdown: null,
+};
+
 export interface RaceReward {
   money: number;
   points: number;
@@ -73,6 +102,8 @@ export class UIManager {
   readonly selection: Selection;
 
   private screens: Record<ScreenName, HTMLElement> = {} as Record<ScreenName, HTMLElement>;
+  /** 11.01: navigation stack of menu screens (oldest first, current last). */
+  private navStack: ScreenName[] = [];
   private carList = document.getElementById('car-list') as HTMLElement;
   private trackGrid = document.getElementById('track-grid') as HTMLElement;
   private previewName = document.getElementById('preview-name') as HTMLElement;
@@ -149,6 +180,70 @@ export class UIManager {
     }
   }
 
+  /** Current menu screen, or null while a race screen is shown. */
+  get currentScreen(): ScreenName | null {
+    for (const key of Object.keys(this.screens)) {
+      if (this.screens[key as ScreenName].classList.contains('active')) return key as ScreenName;
+    }
+    return null;
+  }
+
+  /** Location stack copy (menu screens only). */
+  get navigationStack(): ScreenName[] {
+    return [...this.navStack];
+  }
+
+  /** Screen Back returns to, or null at the root. */
+  get backTarget(): ScreenName | null {
+    if (this.navStack.length < 2) return null;
+    return this.navStack[this.navStack.length - 2];
+  }
+
+  /**
+   * Navigate to a menu screen, remembering the origin. Opening a
+   * screen already on the stack pops back to it (no dupes), so
+   * Back always lands on the expected previous screen.
+   */
+  navigateTo(name: ScreenName): void {
+    if (!NAV_SCREENS.includes(name)) {
+      this.show(name);
+      return;
+    }
+    const at = this.navStack.indexOf(name);
+    if (at >= 0) this.navStack.length = at + 1;
+    else this.navStack.push(name);
+    this.show(name);
+    this.onScreenShown(name);
+  }
+
+  /** Go one step back; at the root stay on the title screen. */
+  goBack(): void {
+    if (this.navStack.length > 1) {
+      this.navStack.pop();
+      const target = this.navStack[this.navStack.length - 1];
+      this.show(target);
+      this.onScreenShown(target);
+      return;
+    }
+    this.show('title');
+    this.navStack = ['title'];
+    this.onScreenShown('title');
+  }
+
+  /** Hook fired after a stack navigation (meta refreshes, save status). */
+  private onScreenShown(name: ScreenName): void {
+    if (name === 'garage' || name === 'tracks') this.updateGarageMeta();
+    if (name === 'title') this.refreshSaveStatus();
+  }
+
+  /**
+   * Entry points that bypass the buttons (career/shop/profile/
+   * settings opened from Game) join the same stack.
+   */
+  syncNavigation(name: ScreenName): void {
+    this.navigateTo(name);
+  }
+
   hideAll(): void {
     for (const key of Object.keys(this.screens)) {
       this.screens[key as ScreenName].classList.remove('active');
@@ -218,15 +313,13 @@ export class UIManager {
             this.actions.startRace(this.config);
             break;
           case 'go-garage':
-            this.show('garage');
-            this.updateGarageMeta();
+            this.navigateTo('garage');
             break;
           case 'go-tracks':
-            this.show('tracks');
-            this.updateGarageMeta();
+            this.navigateTo('tracks');
             break;
           case 'go-help':
-            this.show('help');
+            this.navigateTo('help');
             break;
           case 'go-career':
             this.actions.openCareer();
@@ -260,8 +353,7 @@ export class UIManager {
             this.actions.openSettings();
             break;
           case 'back-title':
-            this.show('title');
-            this.refreshSaveStatus();
+            this.goBack();
             break;
           case 'resume':
             this.actions.resume();

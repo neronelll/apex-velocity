@@ -326,7 +326,7 @@ export class Game {
     });
 
     this.buildShowcase(this.ui.selection.trackId);
-    this.ui.show('title');
+    this.ui.navigateTo('title');
 
     // Debug handles for development builds.
     (window as unknown as { __game?: Game }).__game = this;
@@ -461,7 +461,7 @@ export class Game {
     this.ui.hideAll();
     this.profileUI.renderProfile();
     this.ui.setMoney(this.progress.money);
-    this.ui.show('profile');
+    this.ui.navigateTo('profile');
   }
 
   openSettings(): void {
@@ -471,7 +471,7 @@ export class Game {
     this.audio.idle();
     this.ui.hideAll();
     this.profileUI.renderSettings();
-    this.ui.show('settings');
+    this.ui.navigateTo('settings');
   }
 
   // ================================================================ career
@@ -485,13 +485,13 @@ export class Game {
     if (!this.showcaseCar) this.buildShowcase(this.ui.selection.trackId);
     this.careerUI.renderHub();
     this.ui.setMoney(this.progress.money);
-    this.ui.show('career');
+    this.ui.navigateTo('career');
   }
 
   openShop(): void {
     this.audio.uiClick();
     this.ui.hideAll();
-    this.ui.show('shop');
+    this.ui.navigateTo('shop');
     this.careerUI.renderShop();
     this.ui.setMoney(this.progress.money);
   }
@@ -499,22 +499,22 @@ export class Game {
   closeShop(): void {
     if (this.progress.hasCareer) {
       this.careerUI.renderHub();
-      this.ui.show('career');
+      this.ui.goBack();
     } else {
-      this.ui.show('title');
+      this.ui.navigateTo('title');
     }
   }
 
   changeCarFromShop(): void {
     this.returnToShop = true;
-    this.ui.show('garage');
+    this.ui.navigateTo('garage');
     this.ui.setMoney(this.progress.money);
   }
 
   private onCarPicked(): void {
     if (!this.returnToShop) return;
     this.returnToShop = false;
-    this.ui.show('shop');
+    this.ui.navigateTo('shop');
     this.careerUI.renderShop();
   }
 
@@ -539,7 +539,7 @@ export class Game {
     this.progress.startCareer();
     this.careerUI.renderHub();
     this.ui.setMoney(this.progress.money);
-    this.ui.show('career');
+    this.ui.navigateTo('career');
   }
 
   continueCareer(): void {
@@ -550,7 +550,7 @@ export class Game {
     this.audio.idle();
     this.careerUI.renderHub();
     this.ui.setMoney(this.progress.money);
-    this.ui.show('career');
+    this.ui.navigateTo('career');
   }
 
   startRace(config: RaceConfig): void {
@@ -940,7 +940,7 @@ export class Game {
     this.audio.idle();
     this.ui.hideAll();
     this.buildShowcase(this.ui.selection.trackId);
-    this.ui.show('title');
+    this.ui.navigateTo('title');
   }
 
   toGarage(): void {
@@ -950,7 +950,7 @@ export class Game {
     this.audio.idle();
     this.ui.hideAll();
     if (!this.showcaseCar) this.buildShowcase(this.ui.selection.trackId);
-    this.ui.show('garage');
+    this.ui.navigateTo('garage');
   }
 
   // ================================================================ input
