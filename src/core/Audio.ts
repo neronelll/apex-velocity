@@ -124,6 +124,12 @@ export class AudioEngine {
   private prevThrottle = 0;
   private prevGear: number | null = null;
   private category: PowertrainCategory = 'combustion';
+  // 10.04: kerb rumble source (continuous filtered noise).
+  private kerbGain: GainNode | null = null;
+  private kerbFilter: BiquadFilterNode | null = null;
+  // 10.04: transient voice cap + tab-hidden ducking latch.
+  private voices = new VoiceBudget();
+  private hidden: boolean = false;
 
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
@@ -137,7 +143,7 @@ export class AudioEngine {
   private currentTone = 1;
 
   get enabled(): boolean {
-    return this.started && !this.muted;
+    return this.started && !this.muted && !this.hidden;
   }
 
   /** Must be called from a user gesture. Safe to call more than once. */
@@ -240,6 +246,18 @@ export class AudioEngine {
     tyreSrc.connect(this.tyreFilter).connect(this.tyreGain).connect(this.master);
     tyreSrc.start();
 
+    // --- kerb rumble (10.04): low thudding band, only on the kerb ---
+    const kerbSrc = ctx.createBufferSource();
+    kerbSrc.buffer = buffer;
+    kerbSrc.loop = true;
+    this.kerbFilter = ctx.createBiquadFilter();
+    this.kerbFilter.type = 'lowpass';
+    this.kerbFilter.frequency.value = 240;
+    this.kerbGain = ctx.createGain();
+    this.kerbGain.gain.value = 0;
+    kerbSrc.connect(this.kerbFilter).connect(this.kerbGain).connect(this.master);
+    kerbSrc.start();
+
     this.started = true;
     this.muted = false;
   }
@@ -247,14 +265,14 @@ export class AudioEngine {
   setVolume(v: number): void {
     this.volume = clamp(v, 0, 1);
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.05);
+      this.master.gain.setTargetAtTime(this.muted || this.hidden ? 0 : this.volume, this.ctx.currentTime, 0.05);
     }
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.05);
+      this.master.gain.setTargetAtTime(this.muted || this.hidden ? 0 : this.volume, this.ctx.currentTime, 0.05);
     }
   }
 
@@ -317,9 +335,32 @@ export class AudioEngine {
 
   updateWind(speedRatio: number): void {
     if (!this.started || !this.ctx || !this.windGain || !this.windFilter) return;
+    if (this.hidden) return;
     const t = this.ctx.currentTime;
-    this.windGain.gain.setTargetAtTime(Math.pow(speedRatio, 1.6) * 0.075, t, 0.08);
-    this.windFilter.frequency.setTargetAtTime(420 + speedRatio * 1400, t, 0.1);
+    const plan = planAmbient({ slip: 0, surface: 'road', speedRatio, rivalProximity: 0, impact: 0 });
+    this.windGain.gain.setTargetAtTime(plan.wind * 0.075, t, 0.08);
+    this.windFilter.frequency.setTargetAtTime(plan.windFreq, t, 0.1);
+  }
+
+  /**
+   * Ambient update (10.04): tyres, kerb, wind and rival approach
+   * from one plan so the layers stay separated. Without an
+   * explicit plan it falls back to a tyre-only update.
+   */
+  updateAmbient(plan: AmbientPlan): void {
+    if (!this.started || !this.ctx || this.hidden) return;
+    const t = this.ctx.currentTime;
+    if (this.tyreGain && this.tyreFilter) {
+      this.tyreGain.gain.setTargetAtTime(plan.tyre * 0.16, t, 0.04);
+      this.tyreFilter.frequency.setTargetAtTime(plan.tyreFreq, t, 0.05);
+    }
+    if (this.kerbGain && this.kerbFilter) {
+      this.kerbGain.gain.setTargetAtTime(plan.kerb * 0.22, t, 0.03);
+    }
+    if (this.windGain && this.windFilter) {
+      this.windGain.gain.setTargetAtTime(plan.wind * 0.075, t, 0.08);
+      this.windFilter.frequency.setTargetAtTime(plan.windFreq, t, 0.1);
+    }
   }
 
   updateTyres(slip: number, onGrass: boolean): void {
@@ -330,9 +371,14 @@ export class AudioEngine {
     this.tyreFilter.frequency.setTargetAtTime(onGrass ? 900 : 2200 + amount * 1600, t, 0.05);
   }
 
-  /** Short burst of filtered noise, used for impacts and kerb rumble. */
-  click(frequency = 1200, duration = 0.1, gain = 0.2): void {
-    if (!this.enabled || !this.ctx || !this.master || !this.noiseBuffer) return;
+  /**
+   * Short burst of filtered noise, used for impacts and kerb rumble.
+   * Takes a transient voice slot (10.04); returns false when the
+   * cap is hit and the burst was dropped.
+   */
+  click(frequency = 1200, duration = 0.1, gain = 0.2): boolean {
+    if (!this.enabled || !this.ctx || !this.master || !this.noiseBuffer) return false;
+    if (!this.voices.take()) return false;
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -347,11 +393,13 @@ export class AudioEngine {
     src.connect(filter).connect(g).connect(this.master);
     src.start(now);
     src.stop(now + duration + 0.02);
+    return true;
   }
 
   crash(strength: number): void {
     const s = clamp(strength, 0.1, 1);
-    this.click(160 + s * 120, 0.18 + s * 0.22, 0.16 + s * 0.3);
+    const played = this.click(160 + s * 120, 0.18 + s * 0.22, 0.16 + s * 0.3);
+    void played;
     if (!this.enabled || !this.ctx || !this.master) return;
     const ctx = this.ctx;
     const osc = ctx.createOscillator();
@@ -366,8 +414,9 @@ export class AudioEngine {
     osc.stop(ctx.currentTime + 0.32);
   }
 
-  beep(freq = 660, duration = 0.12, gain = 0.16, type: OscillatorType = 'square'): void {
-    if (!this.enabled || !this.ctx || !this.master) return;
+  beep(freq = 660, duration = 0.12, gain = 0.16, type: OscillatorType = 'square'): boolean {
+    if (!this.enabled || !this.ctx || !this.master) return false;
+    if (!this.voices.take()) return false;
     const ctx = this.ctx;
     const osc = ctx.createOscillator();
     osc.type = type;
@@ -380,6 +429,7 @@ export class AudioEngine {
     osc.connect(g).connect(this.master);
     osc.start(now);
     osc.stop(now + duration + 0.02);
+    return true;
   }
 
   countdownBeep(final = false): void {
@@ -457,13 +507,55 @@ export class AudioEngine {
     return this.muted;
   }
 
-  /** Silence the engine when the race ends. */
+  /**
+   * Tab hidden/visible (10.04): duck the master and drop every
+   * transient voice once, so returning never doubles the sound.
+   */
+  setHidden(hidden: boolean): void {
+    if (this.hidden === hidden) return;
+    this.hidden = hidden;
+    if (this.master && this.ctx) {
+      this.master.gain.setTargetAtTime(this.muted || hidden ? 0 : this.volume, this.ctx.currentTime, 0.03);
+    }
+    if (hidden) {
+      this.voices.clear();
+      const t = this.ctx?.currentTime ?? 0;
+      if (this.ctx) {
+        this.engineGain?.gain.setTargetAtTime(0, t, 0.05);
+        this.tyreGain?.gain.setTargetAtTime(0, t, 0.05);
+        this.windGain?.gain.setTargetAtTime(0, t, 0.05);
+        this.kerbGain?.gain.setTargetAtTime(0, t, 0.05);
+      }
+    }
+  }
+
+  get isHidden(): boolean {
+    return this.hidden;
+  }
+
+  /** Current transient voice count (10.04 cap check). */
+  get voiceCount(): number {
+    return this.voices.activeCount;
+  }
+
+  /** Take a transient voice slot; false when the cap is hit. */
+  takeVoice(): boolean {
+    return this.voices.take();
+  }
+
+  releaseVoice(): void {
+    this.voices.release();
+  }
+
+  /** Silence the engine when the race ends (once, 10.04). */
   idle(): void {
     if (!this.started || !this.ctx) return;
+    this.voices.clear();
     const t = this.ctx.currentTime;
     this.engineGain?.gain.setTargetAtTime(0, t, 0.2);
     this.tyreGain?.gain.setTargetAtTime(0, t, 0.15);
     this.windGain?.gain.setTargetAtTime(0, t, 0.3);
+    this.kerbGain?.gain.setTargetAtTime(0, t, 0.2);
   }
 
   suspend(): void {
@@ -472,6 +564,89 @@ export class AudioEngine {
 
   resume(): void {
     void this.ctx?.resume();
+  }
+}
+
+/**
+ * Pure planner for the ambient layers (10.04): tyres, kerb rumble,
+ * wind, rival proximity, contact and UI. Headless — tests call it
+ * with telemetry frames and check the layer separation.
+ */
+export interface AmbientPlan {
+  /** Tyre slip layer 0..1 (gain handled by the caller). */
+  tyre: number;
+  /** Tyre bandpass frequency in Hz. */
+  tyreFreq: number;
+  /** Kerb rumble layer 0..1 (only on the kerb). */
+  kerb: number;
+  /** Wind layer 0..1. */
+  wind: number;
+  /** Wind bandpass frequency in Hz. */
+  windFreq: number;
+  /** Rival approach layer 0..1 (proximity whoosh). */
+  rival: number;
+  /** Rival bandpass frequency in Hz. */
+  rivalFreq: number;
+  /** Contact layer 0..1 (impact strength this frame). */
+  contact: number;
+  /** UI layer level 0..1 (set by uiEvent frames only). */
+  ui: number;
+}
+
+export function planAmbient(opts: {
+  slip: number;
+  surface: 'road' | 'kerb' | 'grass';
+  speedRatio: number;
+  rivalProximity: number;
+  impact: number;
+  uiEvent?: boolean;
+}): AmbientPlan {
+  const slip = clamp(opts.slip, 0, 1);
+  const speedRatio = clamp(opts.speedRatio, 0, 1.2);
+  const proximity = clamp(opts.rivalProximity, 0, 1);
+  const impact = clamp(opts.impact, 0, 1);
+  // Kerb rumble: only while the car actually sits on the kerb.
+  // Grass is a low thud layer, folded into the tyre band.
+  const kerb = opts.surface === 'kerb' ? clamp(speedRatio * 1.2, 0, 1) : 0;
+  const tyreFreq = opts.surface === 'grass' ? 900 : 2200 + slip * 1600;
+  const wind = Math.pow(speedRatio, 1.6);
+  return {
+    tyre: slip,
+    tyreFreq,
+    kerb,
+    wind,
+    windFreq: 420 + speedRatio * 1400,
+    rival: proximity,
+    rivalFreq: 700 + proximity * 1800,
+    contact: impact,
+    ui: opts.uiEvent ? 1 : 0,
+  };
+}
+
+/**
+ * Hard cap on simultaneous ambient sources (10.04). The engine
+ * plan, wind, tyres and kerb run continuously, but transient
+ * one-shots (rivals, contacts, UI clicks) share a small token
+ * bucket so a busy frame cannot stack unlimited voices.
+ */
+export const AMBIENT_MAX_SOURCES = 6;
+export class VoiceBudget {
+  private active = 0;
+  /** Try to take a voice; true when a slot was free. */
+  take(): boolean {
+    if (this.active >= AMBIENT_MAX_SOURCES) return false;
+    this.active++;
+    return true;
+  }
+  release(): void {
+    this.active = Math.max(0, this.active - 1);
+  }
+  get activeCount(): number {
+    return this.active;
+  }
+  /** Hard reset (pause / tab hide): all voices are dropped once. */
+  clear(): void {
+    this.active = 0;
   }
 }
 

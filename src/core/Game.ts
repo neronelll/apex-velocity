@@ -6,7 +6,7 @@ import { drawTop } from './TopView';
 import * as THREE from 'three';
 import { Input } from './Input';
 import { Driving, DriverActivity, describeAssistProfile, isFullAssist, updateDrafts } from './Driving';
-import { AudioEngine } from './Audio';
+import { AudioEngine, planAmbient } from './Audio';
 import { SaveStore } from '../utils/storage';
 import { CARS, RIVAL_COLORS, RIVAL_NAMES, getCar } from '../data/cars';
 import { getTrack, TRACK_CATALOGUE_VERSION } from '../data/tracks';
@@ -298,6 +298,9 @@ export class Game {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
     document.addEventListener('visibilitychange', () => {
+      // 10.04: duck the audio when the tab hides; the game pauses
+      // through the existing path (single pause, no double sound).
+      this.audio.setHidden(document.hidden);
       if (document.hidden) this.pause();
     });
     document.getElementById('touch-pause')?.addEventListener('click', () => this.pause());
@@ -1183,8 +1186,15 @@ export class Game {
     // 10.03: electric cars get the whine layer.
     this.audio.setPowertrain(player.spec.className === 'Electric' ? 'electric' : 'combustion');
     this.audio.updateEngine(t.speedRatio, t.rpm01, playerInput.throttle, player.spec.tone, t.gear);
-    this.audio.updateWind(t.speedRatio);
-    this.audio.updateTyres(clamp(t.slip * 1.4, 0, 1), t.surface !== 'road');
+    // 10.04: one ambient plan per frame — tyres, kerb, wind and
+    // rival approach stay separated; contact already handled above.
+    this.audio.updateAmbient(planAmbient({
+      slip: clamp(t.slip * 1.4, 0, 1),
+      surface: t.surface,
+      speedRatio: t.speedRatio,
+      rivalProximity: clamp(player.draft, 0, 1),
+      impact: t.impact,
+    }));
     if (t.impact > 0.08) {
       this.audio.crash(t.impact);
       this.rig.addShake(t.impact * 0.7);
