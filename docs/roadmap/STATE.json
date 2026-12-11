@@ -90,6 +90,11 @@
       "status": "done",
       "note": "docs/qa/03.01/report.md; 7 тестов в tests/race-start-finish.test.ts; ничья — время пересечения, затем порядок решётки; typecheck 0, 136 тестов, build 0",
       "at": "2026-12-11T15:22:00.133Z"
+    },
+    "03.02": {
+      "status": "done",
+      "note": "docs/qa/03.02/report.md; 6 тестов в tests/race-route.test.ts; защита от прыжка прогресса и isOnRoute; typecheck 0, 142 теста, build 0",
+      "at": "2026-12-11T15:27:20.068Z"
     }
   }
 }

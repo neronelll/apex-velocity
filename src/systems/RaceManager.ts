@@ -128,6 +128,13 @@ export class RaceManager {
       // or jump a car from the back of the grid to the front.
       const delta = along - r.prevAlong;
       const travel = delta - Math.round(delta / len) * len;
+      // A jump wider than half a lap in one step is not driving: the car was
+      // teleported or reset onto a distant part of the track. Accept the new
+      // place without moving progress, so a shortcut cannot be credited.
+      if (Math.abs(travel) > len / 2) {
+        r.prevAlong = along;
+        continue;
+      }
       const previousProgress = r.progress;
       r.progress += travel;
       r.prevAlong = along;
@@ -204,6 +211,12 @@ export class RaceManager {
     if (!best || elapsed < best) racer.bestSectors[racer.sector] = elapsed;
     this.events?.publish({ type: 'sector', racerId: racer.id, lap: racer.lap, sector: racer.sector + 1, ms: Math.round(elapsed) });
     racer.sectorStart = time;
+  }
+
+  /** True when the racer is on the road or kerb, not on the grass verge. */
+  isOnRoute(racer: Racer): boolean {
+    const proj = racer.car.projection;
+    return !!proj && Math.abs(proj.lateral) <= this.track.halfWidth + 1.15;
   }
 
   private updatePositions(): void {
