@@ -354,3 +354,12 @@
 - Риск: визуальная проверка не выполнялась.
 - Откат: git revert коммита сессии.
 - Следующий ID — по реестру (next).
+
+## 2026-12-11 · 07.03 принята
+
+- Стандартный экспорт машины src/data/car-export.ts (version=1): метры, оси +Z вперёд/+X вправо/+Y вверх, начало на земле, полные размеры (shape — полуразмеры), колёса wheel-fl/fr/rl/rr с ходом подвески, камеры chase/hood/cockpit/orbit, материалы по ролям, LOD high/low, коллайдер по следу, proceduralFallback.
+- createCarModel именует узлы по экспорту (nodes: wheel-*, light-head/brake, body, cabin, glow) и возвращает exportSpec; гараж и трасса строятся по одному контракту.
+- Проверки: tests/car-export.test.ts — 4 теста; typecheck 0, 242 теста в 41 файле, build 0. Отчёт docs/qa/07.03/report.md.
+- Риск: визуальная проверка не выполнялась.
+- Откат: git revert коммита сессии.
+- Следующий ID — по реестру (next).

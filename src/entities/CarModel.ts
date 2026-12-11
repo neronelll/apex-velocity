@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import type { CarSpec } from '../types';
+import { buildCarExport, type CarExport } from '../data/car-export';
 import { carbonTexture, liveryTexture, plateTexture, radiatorTexture, tyreTexture } from '../world/Textures';
 
 /** Box with an optionally pinched top face, used for the cabin. */
@@ -114,12 +115,25 @@ export interface CarModel {
   brakeLights: THREE.Mesh[];
   headLights: THREE.Mesh[];
   glow: THREE.Mesh;
+  /** Standard export this build implements (07.03): named nodes mirror it. */
+  exportSpec: CarExport;
+  /** Named nodes by export name (wheel-fl, light-brake, ...). */
+  nodes: Map<string, THREE.Object3D>;
 }
 
 export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } = {}): CarModel {
   const detail = opts.detail ?? 'high';
   const shape = spec.shape;
   const group = new THREE.Group();
+  // Standard export contract (07.03): every builder names its nodes after
+  // it, so garage and track builds resolve wheels/lights/livery identically.
+  const exportSpec = buildCarExport(spec);
+  const nodes = new Map<string, THREE.Object3D>();
+  const nameNode = (name: string, obj: THREE.Object3D): THREE.Object3D => {
+    obj.name = name;
+    nodes.set(name, obj);
+    return obj;
+  };
 
   const carbonTex = carbonTexture();
   carbonTex.repeat.set(3, 1);
@@ -183,6 +197,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
     bodyMat,
   );
   body.position.y = baseY + chassisH / 2;
+  nameNode('body', body);
   body.castShadow = detail === 'high';
   group.add(body);
 
@@ -218,6 +233,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
     glassMat,
   );
   cabin.position.set(0, baseY + chassisH * 0.94 + cabinHeight / 2, shape.cabinOffset * L);
+  nameNode('cabin', cabin);
   cabin.castShadow = detail === 'high';
   group.add(cabin);
 
@@ -518,6 +534,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
     hl.position.set(side * W * 0.52, baseY + chassisH * 0.6, L * 1.0);
     group.add(hl);
     headLights.push(hl);
+    nameNode(side < 0 ? 'light-head-l' : 'light-head-r', hl);
     // Projector lenses inside the housing.
     const lensMat = new THREE.MeshPhysicalMaterial({
       color: 0xbfe3ff, roughness: 0.05, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.04,
@@ -555,6 +572,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
     bl.position.set(side * W * 0.48, baseY + chassisH * 0.62, -L * 1.01);
     group.add(bl);
     brakeLights.push(bl);
+    nameNode(side < 0 ? 'light-brake-l' : 'light-brake-r', bl);
     // Reverse light segment (inner) + indicator (outer).
     const revMat = new THREE.MeshBasicMaterial({ color: 0xe8f2ff });
     const rev = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.04), revMat);
@@ -571,6 +589,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   thirdBrake.position.set(0, baseY + chassisH * 0.56, -L * 1.01);
   group.add(thirdBrake);
   brakeLights.push(thirdBrake);
+  nameNode('light-brake-center', thirdBrake);
 
   // ---- wheels ----
   const wheels: THREE.Object3D[] = [];
@@ -600,8 +619,11 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   const lugGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.38, 6);
   lugGeo.rotateZ(Math.PI / 2);
 
+  const wheelNames = ['wheel-fl', 'wheel-fr', 'wheel-rl', 'wheel-rr'] as const;
+  let wheelOrdinal = 0;
   for (const [x, y, z, isFront] of wheelPositions) {
     const pivot = new THREE.Object3D();
+    pivot.name = wheelNames[wheelOrdinal++] ?? `wheel-${wheelOrdinal}`;
     pivot.position.set(x, y, z);
     const spin = new THREE.Object3D();
     const tire = new THREE.Mesh(wheelGeo, tireMat);
@@ -657,6 +679,8 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
       }
     }
     pivot.add(spin);
+    spin.name = `${pivot.name}-spin`;
+    nodes.set(pivot.name, pivot);
     group.add(pivot);
     wheels.push(spin);
     if (isFront) { frontWheels.push(pivot); frontPivots.push(pivot); }
@@ -674,11 +698,12 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   const glow = new THREE.Mesh(glowGeo, glowMat);
   glow.rotation.x = -Math.PI / 2;
   glow.position.y = 0.03;
+  nameNode('glow', glow);
   group.add(glow);
 
   group.traverse((obj) => {
     obj.frustumCulled = true;
   });
 
-  return { group, wheels, frontWheels, frontPivots, brakeLights, headLights, glow };
+  return { group, wheels, frontWheels, frontPivots, brakeLights, headLights, glow, exportSpec, nodes };
 }

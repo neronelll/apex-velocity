@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type { CarInput, CarSpec } from '../types';
 import type { Track } from '../world/Track';
 import { createCarModel, type CarModel } from './CarModel';
+import { buildCarExport } from '../data/car-export';
 import { wrapAngle } from '../utils/math';
 import { CarSim } from '../sim/CarSim';
 import { ZERO_INPUT, type CarTelemetry, type Vehicle } from '../sim/Vehicle';
@@ -32,7 +33,8 @@ export class Car implements Vehicle {
     this.sim = new CarSim(spec);
     this.model = detail === 'flat' ? {
       group: new THREE.Group(), wheels: [], frontWheels: [], frontPivots: [],
-      brakeLights: [], headLights: [], glow: new THREE.Mesh()
+      brakeLights: [], headLights: [], glow: new THREE.Mesh(),
+      exportSpec: buildCarExport(spec), nodes: new Map(),
     } : createCarModel(spec, { detail });
   }
 
