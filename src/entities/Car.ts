@@ -141,6 +141,15 @@ export class Car implements Vehicle {
     this.sim.applyContactYawKick(kick);
   }
 
+  /** Recovery contact protection (06.05): delegate to the sim. */
+  get contactProtected(): boolean {
+    return this.sim.contactProtected;
+  }
+
+  set contactProtected(value: boolean) {
+    this.sim.contactProtected = value;
+  }
+
   get telemetry(): CarTelemetry {
     return this.sim.telemetry;
   }

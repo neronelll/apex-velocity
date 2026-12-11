@@ -174,6 +174,10 @@ export function resolveCarContacts(
   for (const c of contacts) {
     const a = cars[c.a];
     const b = cars[c.b];
+    // Recovery protection (06.05): a just-repositioned car ignores the
+    // impulse/overlap stages, so a pile-up cannot instantly re-wedge it.
+    // Detection and events still ran; only physics is skipped.
+    if (a.contactProtected || b.contactProtected) continue;
     const impulse = applyImpulse(a, b, c);
     correctOverlap(a, b, c);
     if (impulse > 0) {

@@ -5,6 +5,7 @@ import type { CarInput, Difficulty } from '../types';
 import type { Track } from '../world/Track';
 import type { Vehicle } from '../sim/Vehicle';
 import { buildRacingLine, brakingDecel, profileSpeedNow, type RacingLine } from '../sim/RacingLine';
+import { RecoveryTracker, type RecoverySituation } from '../sim/Recovery';
 import { clamp, Rng, wrapAngle } from '../utils/math';
 
 /**
@@ -105,8 +106,8 @@ export class AIDriver {
   private wobbleSeed: number;
   private rng: Rng;
   private targetLateral = 0;
-  private stuckTimer = 0;
-  private recoveryTimer = 0;
+  private recovery = new RecoveryTracker();
+  private recoveryReverseTimer = 0;
   private throttleSmoothing = 0;
   /** Simulation clock for deterministic wobble (no wall-clock time). */
   private elapsed = 0;
@@ -158,6 +159,15 @@ export class AIDriver {
   /** The driver style (06.02): caution / risk / precision / reaction. */
   get style(): DriverStyle {
     return this.profile;
+  }
+
+  /** Recovery diagnostics (06.05). */
+  get recoveryState(): { situation: RecoverySituation; recoveries: number; protectedNow: boolean } {
+    return {
+      situation: this.recovery.situation,
+      recoveries: this.recovery.recoveryCount,
+      protectedNow: this.recovery.protectedNow,
+    };
   }
 
   /** Overtake planner diagnostics (06.03). */
@@ -441,19 +451,30 @@ export class AIDriver {
     // Handbrake when the AI is badly out of shape.
     const handbrake = Math.abs(slipAngle) > 1.15 && speed > 20 && !car.telemetry.surface.includes('road');
 
-    // Recovery: if the car is nearly stopped or stuck against a wall, reverse out.
-    if (speed < 1.5) {
-      this.stuckTimer += dt;
-    } else {
-      this.stuckTimer = 0;
+    // Recovery (06.05): classify blocked / reversing / lost every frame.
+    // First try to drive out backwards for a short window; if the
+    // situation persists, reposition to a free spot (progress-safe) and
+    // drive on under contact protection.
+    const situation = this.recovery.update(dt, car, track, targetSpeed > speed + 0.5);
+    if (situation === 'blocked' || situation === 'lost') {
+      // The reverse window counts *cumulative* bad frames: a wedged car
+      // pulses in and out of the classification, so the timer must not
+      // reset on a single good frame (probe v6: it never reached 0.9 s).
+      this.recoveryReverseTimer += dt;
+      if (this.recoveryReverseTimer < 0.9) {
+        return { throttle: 0, brake: 1, steer: -steer, handbrake: false, boost: false };
+      }
+      this.recoveryReverseTimer = 0;
+      this.recovery.recover(car, track, racers);
+      return { throttle: 0.7, brake: 0, steer: 0, handbrake: false, boost: false };
     }
-    if (this.stuckTimer > 1.2 && this.recoveryTimer <= 0) {
-      this.recoveryTimer = 1.6;
+    if (situation === 'reversing') {
+      this.recoveryReverseTimer = 0;
+      this.recovery.recover(car, track, racers);
+      return { throttle: 0.7, brake: 0, steer: 0, handbrake: false, boost: false };
     }
-    if (this.recoveryTimer > 0) {
-      this.recoveryTimer -= dt;
-      return { throttle: 0, brake: 1, steer: -steer, handbrake: false, boost: false };
-    }
+    // Only clear the window once the car is genuinely driving again.
+    if (speed > 8) this.recoveryReverseTimer = 0;
 
     // Small lane wobble so the pack does not look robotic.
     this.elapsed += dt;

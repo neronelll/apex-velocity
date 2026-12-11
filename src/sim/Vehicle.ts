@@ -67,6 +67,8 @@ export interface Vehicle {
   /** Contact response hooks (06.04): impulse applies damage and a yaw kick. */
   applyContactDamage(impact: number): void;
   applyContactYawKick(kick: number): void;
+  /** Recovery contact protection (06.05): true shortly after a reposition. */
+  contactProtected: boolean;
   readonly topSpeedReached: number;
   forward(target?: THREE.Vector3): THREE.Vector3;
   right(target?: THREE.Vector3): THREE.Vector3;

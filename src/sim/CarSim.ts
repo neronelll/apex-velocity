@@ -41,6 +41,7 @@ export class CarSim implements Vehicle {
   /** Race dashboard state: tyre temperatures (FL, FR, RL, RR) and damage 0..1. */
   tyreTemps: TyreTemps = [78, 78, 80, 80];
   damage = 0;
+  contactProtected = false;
 
   telemetry: CarTelemetry = {
     speedKmh: 0,
@@ -133,6 +134,7 @@ export class CarSim implements Vehicle {
   resetDrift(): void {
     this.tyreTemps = [78, 78, 80, 80];
     this.damage = 0;
+    this.contactProtected = false;
     this.driftState = freshDrift();
     this.currentDrift = 0;
     this.driftChain = 1;
