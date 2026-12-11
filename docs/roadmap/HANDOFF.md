@@ -336,3 +336,12 @@
 - Риск: визуальная проверка не выполнялась.
 - Откат: git revert коммита сессии.
 - Следующий ID — по реестру (next).
+
+## 2026-12-11 · 07.01 принята
+
+- Версионированный каталог контента src/data/catalogue.ts (schema=1): пакеты car/physics/model/livery/location/route/event с постоянными ID и ссылками; живые CARS/TRACKS проецируются buildCatalogue() — валидатор проверяет реальный контент (47 пакетов).
+- validateCatalogue(): duplicate-id, missing-ref, negative-param, nonfinite-param, incompatible-version (схема/пакет/route+event vs TRACK_CATALOGUE_VERSION), bad-schema. CLI tools/catalogue-cli.ts.
+- Проверки: tests/catalogue.test.ts — 8 тестов; typecheck 0. Отчёт docs/qa/07.01/report.md.
+- Риск: визуальная проверка не выполнялась.
+- Откат: git revert коммита сессии.
+- Следующий ID — по реестру (next).
