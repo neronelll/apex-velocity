@@ -89,6 +89,23 @@ export class ProfileUI {
   // ------------------------------------------------------------ settings
   bindSettings(): void {
     const settings = this.save.data.settings;
+    for (const key of ['autoGas','steeringAssist'] as const) {
+      const toggle = document.getElementById(key) as HTMLInputElement;
+      toggle.checked = settings[key];
+      toggle.onchange = () => { settings[key] = toggle.checked; this.save.save(); };
+    }
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[data-assist]');
+    const sync = () => buttons.forEach(b => {
+      const active = b.dataset.assist === settings.brakeAssist;
+      b.classList.toggle('active',active);
+      b.setAttribute('aria-pressed',String(active));
+    });
+    buttons.forEach(b => b.onclick = () => {
+      settings.brakeAssist = b.dataset.assist as GameSettings['brakeAssist'];
+      this.save.save();
+      sync();
+    });
+    sync();
 
     if (this.volume) {
       this.volume.value = String(Math.round(this.save.data.volume * 100));

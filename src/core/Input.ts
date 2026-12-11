@@ -27,6 +27,7 @@ export class Input {
   private keys = new Set<string>();
   private touch = new Map<number, string>();
   private touchButtons: NodeListOf<HTMLElement> | null = null;
+  private nitroPulse = 0;
   private prevKeys = new Set<string>();
 
   /** Analog steering smoothing so keyboard input feels like a stick. */
@@ -63,16 +64,19 @@ export class Input {
       const action = button.dataset.touch!;
       button.addEventListener('pointerdown', (event) => {
         event.preventDefault();
-        button.setPointerCapture(event.pointerId);
+        try { button.setPointerCapture?.(event.pointerId); }
+        catch { /* Window release handlers also cover failed capture. */ }
         this.touch.set(event.pointerId, action);
+        if (action === 'boost') this.nitroPulse = .72;
+        if (action === 'down' || action === 'drift') this.nitroPulse = 0;
         button.classList.add('pressed');
       });
       const release = (event: PointerEvent): void => {
         this.touch.delete(event.pointerId);
         button.classList.toggle('pressed', this.isTouchDown(action));
       };
-      button.addEventListener('pointerup', release);
-      button.addEventListener('pointercancel', release);
+      window.addEventListener('pointerup', release, true);
+      window.addEventListener('pointercancel', release, true);
       button.addEventListener('lostpointercapture', release);
     });
   }
@@ -101,7 +105,9 @@ export class Input {
     boost: boolean;
     active: boolean;
   } {
-    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let pads: (Gamepad | null)[] = [];
+    try { pads = navigator.getGamepads?.() ?? []; }
+    catch { /* Embedded browsers may block gamepad access. */ }
     const pad = Array.from(pads).find((candidate) => candidate?.mapping === 'standard');
     if (!pad) return { throttle: 0, brake: 0, steer: 0, drift: false, boost: false, active: false };
 
@@ -124,8 +130,8 @@ export class Input {
     if (Math.abs(pad.steer) > 0.12) steerTarget = clamp(pad.steer, -1, 1);
 
     // Steering weight: return to centre faster than it turns in.
-    const rate = Math.abs(steerTarget) > 0.01 ? 9 : 13;
-    this.steerValue += (steerTarget - this.steerValue) * clamp(rate * dt, 0, 1);
+    const rate = Math.abs(steerTarget) < .01 ? 15 : this.steerValue * steerTarget < 0 ? 13 : 7;
+    this.steerValue += (steerTarget - this.steerValue) * (1 - Math.exp(-rate * dt));
 
     let throttle = this.isDown('up') ? 1 : 0;
     let brake = this.isDown('down') ? 1 : 0;
@@ -134,7 +140,9 @@ export class Input {
       if (pad.brake > 0.05) brake = Math.max(brake, pad.brake);
     }
 
-    const boostNow = this.isDown('boost') || pad.boost;
+    if (brake > 0 || this.isDown('drift') || pad.drift) this.nitroPulse = 0;
+    const boostNow = this.isDown('boost') || pad.boost || this.nitroPulse > 0;
+    this.nitroPulse = Math.max(0, this.nitroPulse - dt);
     this.boostPressed = boostNow && !this.prevKeys.has('boost');
     this.boostReleased = !boostNow && this.prevKeys.has('boost');
     if (boostNow) this.prevKeys.add('boost');
@@ -159,6 +167,7 @@ export class Input {
   /** Clear the smoothing so a new race starts neutral. */
   reset(): void {
     this.steerValue = 0;
+    this.nitroPulse = 0;
     this.keys.clear();
     this.touch.clear();
     this.prevKeys.clear();

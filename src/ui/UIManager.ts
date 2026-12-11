@@ -204,6 +204,9 @@ export class UIManager {
         this.audio.init();
         this.audio.uiClick();
         switch (action) {
+          case 'coast-event':
+            this.actions.startRace({ ...this.config, trackId: 'costa-aurora', laps: 2, career: false, timeTrial: false });
+            break;
           case 'quick-race':
             this.actions.startRace(this.config);
             break;

@@ -4,6 +4,25 @@ import type { TrackSpec } from '../types';
 
 export const TRACKS: TrackSpec[] = [
   {
+    id: 'costa-aurora', name: 'COSTA AURORA', location: 'Riviera • Golden hour',
+    width: 16, laps: 2, flavor: 'Seafront sprint, lighthouse bend and hillside switchbacks.',
+    points: [
+      [0,7,0],[155,7,0],[284,7,6],[350,8,55],[353,11,122],
+      [293,16,166],[207,14,151],[139,11,116],[63,11,130],
+      [28,17,192],[83,22,227],[193,23,236],[239,27,287],
+      [196,28,345],[71,33,340],[-46,27,286],[-160,30,311],
+      [-268,31,328],[-340,29,270],[-333,21,195],[-255,17,169],
+      [-171,20,201],[-109,17,166],[-151,10,99],[-264,8,75],
+      [-281,7,26],[-216,7,0],[-114,7,0],
+    ],
+    theme: {
+      sky:0x3185cd,skyLow:0xffdda5,fog:0xe6cfb0,fogDensity:.00165,
+      ground:0x96a570,groundAlt:0xc2b68b,road:0x44464b,kerbA:0xff4933,
+      kerbB:0xfffcee,rail:0xbdb6a6,decor:'coast',accentLight:0xffb956,
+      sunElevation:13,sunAzimuth:131,night:false,grandstand:0x17334b,
+    },
+  },
+  {
     id: 'neon-bay',
     name: 'NEON BAY',
     location: 'Night city waterfront',

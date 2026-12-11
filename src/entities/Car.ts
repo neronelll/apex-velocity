@@ -112,9 +112,12 @@ export class Car {
   /** Current yaw rate (rad/s) from the bicycle model. */
   private yawRateState = 0;
 
-  constructor(spec: CarSpec, detail: 'high' | 'low' = 'high') {
+  constructor(spec: CarSpec, detail: 'high' | 'low' | 'flat' = 'high') {
     this.spec = spec;
-    this.model = createCarModel(spec, { detail });
+    this.model = detail === 'flat' ? {
+      group: new THREE.Group(), wheels: [], frontWheels: [], frontPivots: [],
+      brakeLights: [], headLights: [], glow: new THREE.Mesh()
+    } : createCarModel(spec, { detail });
   }
 
   get group(): THREE.Group {
@@ -185,7 +188,8 @@ export class Car {
     } else {
       this.boostTimer = 0;
       // Regen is slow on track, faster while drifting.
-      const driftGain = this.telemetry.drifting ? 0.16 : 0.035;
+      const driftGain = this.telemetry.drifting && !onGrass && this.telemetry.impact < .1
+        ? .19 * Math.min(this.driftChain, 1.65) : .035;
       this.boost = Math.min(1, this.boost + dt * driftGain * boostRegen * (onGrass ? 0.3 : 1));
     }
 
@@ -226,6 +230,16 @@ export class Car {
       yawRate = (vLong / Math.max(1.5, wheelbase)) * Math.tan(steerAngle);
       yawRate *= draftSteerLoss * loadFactor;
       yawRate = clamp(yawRate, -3.4, 3.4);
+      if (input.handbrake && absSpeed > 9) {
+        // Reduce rotation into an established slide, preserve opposite lock.
+        const sideSlip = Math.atan2(-vLat, absSpeed);
+        const limit = clamp(35 / absSpeed, .76, 1.85);
+        yawRate = clamp(yawRate, -limit, limit);
+        if (yawRate * sideSlip > 0) yawRate *= clamp((.69-Math.abs(sideSlip))/.32,0,1);
+      } else {
+        const maxYaw = Math.min(3.4, (3.4 + 19 * surfaceGrip * spec.grip / 7.2) / Math.max(6,absSpeed));
+        yawRate = clamp(yawRate, -maxYaw, maxYaw);
+      }
       this.yaw += yawRate * dt;
     }
     this.yawRateState = damp(this.yawRateState, yawRate, 10, dt);
@@ -267,7 +281,7 @@ export class Car {
       const speedKmhNow = Math.abs(vLong) * 3.6;
       const wake = draft01 * clamp((speedKmhNow - 25) / 120, 0, 1);
       // Less drag -> engine pulls harder and top speed rises a touch.
-      accel += spec.accel * 0.22 * wake * (input.throttle);
+      accel += spec.accel * 0.13 * wake * (input.throttle);
     }
 
 
@@ -277,12 +291,13 @@ export class Car {
 
     // Aerodynamic drag: force grows with speed squared, so top speed is
     // where engine thrust balances drag instead of a hard clamp.
-    // In a slipstream the air is already moving: drag drops by up to 40%.
-    const dragK = (onGrass ? 0.0028 : 0.00055) * (1 - draft01 * 0.4);
+    // In a slipstream the air is already moving: drag drops by up to 33%.
+    const dragK = (onGrass ? 0.0028 : 0.00055) * (1 - draft01 * 0.33);
 
     // Downforce from the spoiler/splitter: more speed = more tyre grip.
     const aeroLoad = 1 + clamp(Math.abs(vLong) / Math.max(1, spec.topSpeed), 0, 1) * (spec.shape.hasSpoiler ? 0.5 : 0.22);
 
+    accel -= dragK * vLong * Math.abs(vLong);
     vLong += accel * dt;
     const draftTopBonus = 1 + draft01 * 0.07;
     vLong = clamp(vLong, -14, topSpeed * draftTopBonus * 1.02);
@@ -302,7 +317,7 @@ export class Car {
     // ---------- lateral grip (Pacejka-lite: grip peaks, then slides) ----------
     const slipNow = Math.abs(vLat) / Math.max(4, Math.abs(vLong));
     const loadGrip = clamp(aeroLoad * (1 - Math.abs(accel) * 0.006), 0.6, 1.6);
-    const handbrakeFactor = input.handbrake ? 0.26 : 1;
+    const handbrakeFactor = input.handbrake ? 0.32 : 1;
     const gripCoef = spec.grip * surfaceGrip * handbrakeFactor * loadGrip;
     // Once the slide angle is large the tyre lets go progressively.
     const slideFade = slipNow > 0.35 ? Math.max(0.45, 1 - (slipNow - 0.35) * 1.1) : 1;
@@ -312,7 +327,8 @@ export class Car {
 
     // Steering pushes some lateral speed into the slide when grip is low.
     if (Math.abs(input.steer) > 0.1 && absSpeed > 12 && input.handbrake) {
-      vLat -= input.steer * absSpeed * 0.022;
+      vLat -= input.steer * absSpeed * .82 * dt;
+      vLat = clamp(vLat, -absSpeed * .78, absSpeed * .78);
     }
 
     // ---------- rebuild world velocity ----------

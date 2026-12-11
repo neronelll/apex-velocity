@@ -607,50 +607,54 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
     const tire = new THREE.Mesh(wheelGeo, tireMat);
     tire.castShadow = detail === 'high';
     spin.add(tire);
-    const sidewall = new THREE.Mesh(sidewallGeo, tireMat);
-    spin.add(sidewall);
-    // Valve stem on the outer face.
-    const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.07, 6), chromeMat);
-    valve.rotation.z = Math.PI / 2;
-    valve.position.set((x < 0 ? 1 : -1) * 0.17, wr * 0.42, 0);
-    spin.add(valve);
-    // Brake disc (vented look: two stacked discs with a gap) + caliper.
-    const disc = new THREE.Mesh(discGeo, discMat);
-    disc.position.x = -0.05;
-    spin.add(disc);
-    const disc2 = new THREE.Mesh(discGeo, discMat);
-    disc2.position.x = 0.05;
-    spin.add(disc2);
-    const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.2, wr * 0.42, 0.18), caliperMat);
-    caliper.position.set(0, wr * 0.24, 0);
-    spin.add(caliper);
-    // Rim barrel + 5 twin spokes + hub + lugs (outer face).
-    const rim = new THREE.Mesh(rimGeo, rimMat);
-    spin.add(rim);
-    const outer = x < 0 ? 1 : -1;
-    // Polished lip ring on the outer rim edge.
-    const lipGeo = new THREE.TorusGeometry(wr * 0.58, 0.028, 6, detail === 'high' ? 24 : 10);
-    const lip = new THREE.Mesh(lipGeo, chromeMat);
-    lip.rotation.y = Math.PI / 2;
-    lip.position.x = outer * 0.16;
-    spin.add(lip);
-    for (let s = 0; s < 5; s++) {
-      const a = (s / 5) * Math.PI * 2;
-      for (const tilt of [-0.16, 0.16]) {
-        const spoke = new THREE.Mesh(spokeGeo, rimMat);
-        spoke.position.set(outer * 0.17, Math.cos(a) * wr * 0.3, Math.sin(a) * wr * 0.3);
-        spoke.rotation.x = -a + tilt;
-        spin.add(spoke);
+    if (!hi) {
+      spin.add(new THREE.Mesh(rimGeo, rimMat));
+    } else {
+      const sidewall = new THREE.Mesh(sidewallGeo, tireMat);
+      spin.add(sidewall);
+      // Valve stem on the outer face.
+      const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.07, 6), chromeMat);
+      valve.rotation.z = Math.PI / 2;
+      valve.position.set((x < 0 ? 1 : -1) * 0.17, wr * 0.42, 0);
+      spin.add(valve);
+      // Brake disc (vented look: two stacked discs with a gap) + caliper.
+      const disc = new THREE.Mesh(discGeo, discMat);
+      disc.position.x = -0.05;
+      spin.add(disc);
+      const disc2 = new THREE.Mesh(discGeo, discMat);
+      disc2.position.x = 0.05;
+      spin.add(disc2);
+      const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.2, wr * 0.42, 0.18), caliperMat);
+      caliper.position.set(0, wr * 0.24, 0);
+      spin.add(caliper);
+      // Rim barrel + 5 twin spokes + hub + lugs (outer face).
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      spin.add(rim);
+      const outer = x < 0 ? 1 : -1;
+      // Polished lip ring on the outer rim edge.
+      const lipGeo = new THREE.TorusGeometry(wr * 0.58, 0.028, 6, detail === 'high' ? 24 : 10);
+      const lip = new THREE.Mesh(lipGeo, chromeMat);
+      lip.rotation.y = Math.PI / 2;
+      lip.position.x = outer * 0.16;
+      spin.add(lip);
+      for (let s = 0; s < 5; s++) {
+        const a = (s / 5) * Math.PI * 2;
+        for (const tilt of [-0.16, 0.16]) {
+          const spoke = new THREE.Mesh(spokeGeo, rimMat);
+          spoke.position.set(outer * 0.17, Math.cos(a) * wr * 0.3, Math.sin(a) * wr * 0.3);
+          spoke.rotation.x = -a + tilt;
+          spin.add(spoke);
+        }
       }
-    }
-    const hub = new THREE.Mesh(hubGeo, rimMat);
-    hub.position.x = outer * 0.17;
-    spin.add(hub);
-    for (let s = 0; s < 5; s++) {
-      const a = (s / 5) * Math.PI * 2;
-      const lug = new THREE.Mesh(lugGeo, discMat);
-      lug.position.set(outer * 0.19, Math.cos(a) * wr * 0.1, Math.sin(a) * wr * 0.1);
-      spin.add(lug);
+      const hub = new THREE.Mesh(hubGeo, rimMat);
+      hub.position.x = outer * 0.17;
+      spin.add(hub);
+      for (let s = 0; s < 5; s++) {
+        const a = (s / 5) * Math.PI * 2;
+        const lug = new THREE.Mesh(lugGeo, discMat);
+        lug.position.set(outer * 0.19, Math.cos(a) * wr * 0.1, Math.sin(a) * wr * 0.1);
+        spin.add(lug);
+      }
     }
     pivot.add(spin);
     group.add(pivot);

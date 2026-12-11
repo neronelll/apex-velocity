@@ -326,8 +326,8 @@ export function buildCircuit(track: Track): THREE.Group {
     return under + (-0.62 - under) * t;
   };
   const apron = buildRibbon(track, {
-    inner: -110,
-    outer: 110,
+    inner: theme.decor === 'coast' ? -23 : -110,
+    outer: theme.decor === 'coast' ? 23 : 110,
     yInner: 0,
     yOuter: 0,
     followBank: true,
@@ -345,6 +345,18 @@ export function buildCircuit(track: Track): THREE.Group {
   const apronMesh = new THREE.Mesh(apron.geometry, groundMat);
   apronMesh.receiveShadow = true;
   group.add(apronMesh);
+
+  if (theme.decor === 'coast') {
+    // Drop skirts from the elevated apron to seal the hillside beneath the road.
+    for (const side of [-1,1]) {
+      const wall = buildRibbon(track, {
+        inner: side*23, outer: side*23.4, yInner: 0, yOuter: -13, customY: apronY
+      });
+      group.add(new THREE.Mesh(wall.geometry, new THREE.MeshLambertMaterial({
+        color:0x9a815f,side:THREE.DoubleSide
+      })));
+    }
+  }
 
   // ---------- barriers ----------
   for (const side of [-1, 1]) {

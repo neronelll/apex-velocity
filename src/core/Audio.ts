@@ -39,7 +39,8 @@ export class AudioEngine {
     }
     const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
-    const ctx = new Ctor();
+    let ctx: AudioContext;
+    try { ctx = new Ctor(); } catch { return; }
     this.ctx = ctx;
 
     this.master = ctx.createGain();

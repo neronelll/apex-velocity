@@ -1,3 +1,4 @@
+import { buildCoast } from './Coast';
 /** Sky, lights and roadside scenery for a themed circuit. */
 
 import * as THREE from 'three';
@@ -98,7 +99,8 @@ export class Environment {
       this.group.add(fill);
     }
 
-    this.buildScenery(track, rng);
+    if (theme.decor === 'coast') this.group.add(buildCoast(track));
+    else this.buildScenery(track, rng);
   }
 
   /** Keep the shadow camera and the sky centred on the action. */

@@ -1,3 +1,6 @@
+import { drawCoast } from './CoastView';
+import { Driving, updateDrafts } from './Driving';
+import { drawTop } from './TopView';
 /** Game orchestrator: scenes, race lifecycle, effects and the main loop. */
 
 import * as THREE from 'three';
@@ -51,10 +54,14 @@ function disposeMeshes(root: THREE.Object3D): void {
 }
 
 export class Game {
-  private renderer: THREE.WebGLRenderer;
+  private renderer?: THREE.WebGLRenderer;
+  private topView?: CanvasRenderingContext2D;
   private scene = new THREE.Scene();
   private rig: CameraRig;
   private input = new Input();
+  private driving = new Driving();
+  private dashElapsed = 0;
+  private assistLabel = document.getElementById('assist-label');
   private audio = new AudioEngine();
   private save = new SaveStore();
   private progress = new Progress(this.save);
@@ -111,6 +118,7 @@ export class Game {
 
 
   constructor(private canvas: HTMLCanvasElement) {
+    if (canvas.getContext('webgl2', {antialias:true,powerPreference:'high-performance',alpha:true})) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -126,11 +134,17 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
+    } else {
+      this.topView = canvas.getContext('2d') ?? undefined;
+      if (!this.topView) throw new Error('Canvas unavailable');
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
     this.rig = new CameraRig(window.innerWidth / window.innerHeight);
     this.scene.add(this.rig.camera);
 
     // Image-based light for glossy paint, chrome and glass (no asset files).
-    try {
+    if (this.renderer) try {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const envScene = new THREE.Scene();
       const gradTop = new THREE.Mesh(
@@ -236,7 +250,11 @@ export class Game {
     // Debug handle for development builds.
     (window as unknown as { __game?: Game }).__game = this;
 
-    this.renderer.setAnimationLoop(() => this.frame());
+    if (this.renderer) this.renderer.setAnimationLoop(() => this.frame());
+    else {
+      const loop = () => { this.frame(); requestAnimationFrame(loop); };
+      requestAnimationFrame(loop);
+    }
   }
 
   /** True when effects are allowed by the user setting and the quality level. */
@@ -256,6 +274,8 @@ export class Game {
 
   private setQuality(level: number): void {
     this.quality = level;
+    document.documentElement.classList.toggle('lite', !this.renderer || level < 2);
+    if (!this.renderer) return;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [0.72, 1, 1.25, 1.5][level]));
     const shadows = level >= 2;
     if (this.renderer.shadowMap.enabled === shadows) return;
@@ -269,27 +289,32 @@ export class Game {
   }
 
   // ================================================================ lifecycle
-  private buildShowcase(trackId: string): void {
-    this.clearWorld();
-    const spec = getTrack(trackId);
-    const track = new Track(spec);
+  private prepareTrack(trackId: string): Track {
+    const cached = this.track?.spec.id === trackId ? this.track : null;
+    this.clearWorld(!!cached);
+    if (cached) return cached;
+    const track = new Track(getTrack(trackId));
     this.track = track;
+    if (this.renderer) {
+      this.scene.fog = null;
+      const circuit = buildCircuit(track);
+      this.scene.add(circuit);
+      this.circuitGroup = circuit;
+      circuit.add(buildStartArch(track));
+      this.env = new Environment(track, this.scene);
+      this.scene.add(this.env.group);
+    }
+    return track;
+  }
 
-    const circuit = buildCircuit(track);
-    this.scene.add(circuit);
-    this.circuitGroup = circuit;
-
-    const arch = buildStartArch(track);
-    circuit.add(arch);
-
-    this.env = new Environment(track, this.scene);
-    this.scene.add(this.env.group);
-
+  private buildShowcase(trackId: string): void {
+    const track = this.prepareTrack(trackId);
     this.updateShowcaseCar(track);
     this.showcaseTrackId = trackId;
     this.showcaseTimer = 0;
 
     // A few parked rivals make the menu feel alive.
+    if (!this.renderer) return;
     const rng = new Rng(99);
     for (let i = 0; i < 3; i++) {
       const rivalSpec = CARS[(i + 3) % CARS.length];
@@ -310,7 +335,7 @@ export class Game {
       this.scene.remove(this.showcaseCar.group);
       disposeMeshes(this.showcaseCar.group);
     }
-    const car = new Car(spec, 'high');
+    const car = new Car(spec, this.renderer ? 'high' : 'flat');
     car.placeAt(track, track.length * 0.06, -track.halfWidth * 0.2);
     this.scene.add(car.group);
     this.showcaseCar = car;
@@ -333,10 +358,10 @@ export class Game {
   private applyQuality(mode: QualityMode, atRuntime: boolean): void {
     this.qualityMode = mode;
     this.qualityCooldown = 3;
-    this.setQuality(mode === 'low' ? 1 : mode === 'medium' ? 2 : 3);
+    this.setQuality(mode === 'auto' ? (navigator.maxTouchPoints ? 1 : 2) : mode === 'low' ? 1 : mode === 'medium' ? 2 : 3);
 
     if (atRuntime) {
-      this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+      this.renderer?.setSize(window.innerWidth, window.innerHeight, false);
     }
   }
 
@@ -453,15 +478,21 @@ export class Game {
     this.audio.resume();
     this.ui.hideResults();
     this.hud.hide();
-    this.ui.showLoading('BUILDING CIRCUIT…');
+    this.ui.showLoading('PREPARING GRID…');
 
     // Two frames so the loading screen is visible before the heavy build.
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
+      requestAnimationFrame(async () => {
         try {
-          this.buildRace(config);
+          await this.buildRace(config);
+          if (this.renderer) {
+            if (this.playerCar && this.track) this.rig.update(.05,this.playerCar,this.track,false);
+            await this.renderer.compileAsync(this.scene,this.rig.camera);
+            this.drawScene();
+          }
+          this.clock.getDelta();
           this.state = 'countdown';
-          this.countdown = 3.35;
+          this.countdown = 3;
           this.lastBeep = 3;
           this.wasBoostActive = false;
           this.finishTimer = 0;
@@ -488,35 +519,24 @@ export class Game {
     });
   }
 
-  private buildRace(config: RaceConfig): void {
-    this.clearWorld();
-    this.scene.fog = null;
-
+  private async buildRace(config: RaceConfig): Promise<void> {
+    this.driving.reset();
     this.rig.camera.clearViewOffset();
-    const trackSpec = getTrack(config.trackId);
-    const track = new Track(trackSpec);
-    this.track = track;
-
-    const circuit = buildCircuit(track);
-    this.scene.add(circuit);
-    this.circuitGroup = circuit;
-    circuit.add(buildStartArch(track));
-
-    this.env = new Environment(track, this.scene);
-    this.scene.add(this.env.group);
-
-    this.particles = new ParticleSystem();
-    this.scene.add(this.particles.points);
-
-    this.skidMarks = new SkidMarks();
-    this.scene.add(this.skidMarks.mesh);
+    const track = this.prepareTrack(config.trackId);
+    const trackSpec = track.spec;
+    if (this.renderer) {
+      this.particles = new ParticleSystem();
+      this.scene.add(this.particles.points);
+      this.skidMarks = new SkidMarks();
+      this.scene.add(this.skidMarks.mesh);
+    }
     this.skidState.clear();
 
     this.fx.clear();
     this.cars = [];
 
     const playerSpec = this.ui.paintedSpec(this.progress.tuneCar(getCar(config.carId)));
-    const player = new Car(playerSpec, 'high');
+    const player = new Car(playerSpec, this.renderer ? 'high' : 'flat');
     const playerSlot = config.timeTrial ? 0 : 3;
     const grid = track.gridSlot(playerSlot);
     player.position.copy(grid.position);
@@ -533,7 +553,7 @@ export class Game {
     if (config.timeTrial) this.setupGhost();
 
     // Headlights make night circuits readable and look good on the road.
-    if (trackSpec.theme.night) {
+    if (this.renderer && this.quality > 1 && trackSpec.theme.night) {
       const head = new THREE.SpotLight(0xd6e6ff, 110, 80, 0.6, 0.6, 1.2);
       head.position.set(0, 1.2, 2.6);
       head.target.position.set(0, -1.6, 20);
@@ -610,8 +630,13 @@ export class Game {
     // Championship rivals get stronger as the season goes on, like the player.
     const rivalTune = config.career ? (this.progress.career?.stage ?? 0) * 0.025 : 0;
 
+    let sliceStart = performance.now();
     let slot = 0;
     for (let i = 0; i < 7; i++) {
+      if (performance.now()-sliceStart > 7) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        sliceStart = performance.now();
+      }
       if (slot === playerSlot) slot++;
       const spec = { ...pool[i % pool.length], bodyColor: RIVAL_COLORS[i % RIVAL_COLORS.length] };
       if (rivalTune > 0) {
@@ -619,7 +644,7 @@ export class Game {
         spec.accel *= 1 + rivalTune * 1.2;
         spec.grip *= 1 + rivalTune * 0.8;
       }
-      const car = new Car(spec, 'high');
+      const car = new Car(spec, this.renderer ? 'low' : 'flat');
       const g = track.gridSlot(slot);
       car.position.copy(g.position);
       car.yaw = g.yaw;
@@ -701,7 +726,7 @@ export class Game {
     this.scene.add(this.ghostCar.car.group);
   }
 
-  private clearWorld(): void {
+  private clearWorld(keepTrack = false): void {
     if (this.skidMarks) {
       this.scene.remove(this.skidMarks.mesh);
       this.skidMarks.dispose();
@@ -728,17 +753,17 @@ export class Game {
       disposeMeshes(this.showcaseCar.group);
       this.showcaseCar = null;
     }
-    if (this.circuitGroup) {
+    if (!keepTrack && this.circuitGroup) {
       this.scene.remove(this.circuitGroup);
       disposeMeshes(this.circuitGroup);
       this.circuitGroup = null;
     }
-    if (this.env) {
+    if (!keepTrack && this.env) {
       this.env.dispose(this.scene);
       this.env = null;
     }
     this.race = null;
-    this.track = null;
+    if (!keepTrack) this.track = null;
     this.racers = [];
     this.playerCar = null;
     this.fx.clear();
@@ -746,6 +771,7 @@ export class Game {
 
   private setRaceControls(active: boolean): void {
     this.input.keyboardActive = active;
+    this.touchControls?.classList.toggle('automatic',this.save.data.settings.autoGas);
     this.touchControls?.classList.toggle('hidden', !active);
     this.canvas.parentElement?.classList.toggle('race-active', active);
   }
@@ -763,6 +789,7 @@ export class Game {
 
   resume(): void {
     if (this.state !== 'paused') return;
+    this.clock.getDelta();
     this.state = this.stateBeforePause;
     this.ui.hideAll();
     if (this.state === 'countdown') this.ui.showCountdown();
@@ -824,15 +851,28 @@ export class Game {
   private onResize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    this.renderer.setSize(w, h, false);
+    this.renderer?.setSize(w, h, false);
+    if(this.topView){ this.canvas.width=w; this.canvas.height=h; }
     this.rig.resize(w / h);
     this.hud.resize();
   };
 
   // ================================================================ loop
+  private drawScene(): void {
+    if(this.renderer) this.renderer.render(this.scene,this.rig.camera);
+    else if(this.topView) {
+      const menu = this.state === 'menu';
+      if (!menu && this.track?.spec.theme.decor === 'coast') {
+        drawCoast(this.topView,this.track,this.rig.camera,this.cars);
+        return;
+      }
+      drawTop(this.topView,this.track,menu ? this.showcaseCar : this.playerCar,this.cars,menu);
+    }
+  }
+
   private frame(): void {
     const rawDt = this.clock.getDelta();
-    const dt = Math.min(rawDt, 0.05);
+    const dt = Math.min(rawDt, 0.2);
     this.adaptQuality(rawDt);
 
     // The render callback must never throw, or the loop stops for good.
@@ -840,12 +880,11 @@ export class Game {
       if (this.state === 'menu') {
         this.updateMenu(dt);
       } else if (this.state === 'paused' || this.state === 'loading') {
-        this.renderer.render(this.scene, this.rig.camera);
         return;
       } else {
         this.updateRace(dt, rawDt);
       }
-      this.renderer.render(this.scene, this.rig.camera);
+      this.drawScene();
     } catch (err) {
       console.error('Frame error', err);
     }
@@ -893,7 +932,7 @@ export class Game {
     // ---------------- countdown ----------------
     if (this.state === 'countdown') {
       // The countdown follows real time, not the clamped physics step.
-      this.countdown -= Math.min(rawDt, 0.25);
+      this.countdown -= rawDt;
       const n = Math.ceil(this.countdown);
       if (n !== this.lastBeep) {
         this.lastBeep = n;
@@ -916,18 +955,30 @@ export class Game {
     // ---------------- inputs ----------------
     // During countdown the car is held: no throttle, no steering creep.
     // (Previously rivals drove off during countdown and the pack looked dead.)
-    const racingNow = this.state === 'racing';
-    const playerInput = racingNow ? this.input.sample(dt) : Car.idle;
-    const racing = racingNow;
-
-    this.updateDrafts();
+    const racing = this.state === 'racing';
     const gearBefore = player.telemetry.gear;
-
-    if (this.state !== 'countdown') {
-      for (const racer of this.racers) {
-        const input = racer.isPlayer ? playerInput : racer.ai?.think(dt, this.cars) ?? Car.idle;
-        racer.car.update(dt, racer.finished ? Car.idle : input, track, racing && !racer.finished);
+    let playerInput = Car.idle;
+    // Keep physics steps small when rendering stalls. Never replay a hidden tab's backlog.
+    const steps = Math.max(1, Math.ceil(dt * 60 - 1e-6));
+    const step = dt / steps;
+    for (let n = 0; n < steps && this.state !== 'countdown'; n++) {
+      if (racing) {
+        playerInput = this.driving.sample(this.input.sample(step), player, track, this.save.data.settings, step);
+        updateDrafts(this.cars, step);
       }
+      for (const racer of this.racers) {
+        const input = racer.isPlayer ? playerInput : racer.ai?.think(step, this.cars) ?? Car.idle;
+        racer.car.update(step, racer.finished ? Car.idle : input, track, racing && !racer.finished);
+      }
+      if (!racing) continue;
+      this.resolveCarCollisions();
+      if (player.telemetry.impact > 0.08 || player.telemetry.surface === 'grass') this.lapClean = false;
+      if (race.player?.lapStarted) {
+        this.ghostCar?.update(step);
+        this.ghostRec.update(step, player.position.x, player.position.y, player.position.z, player.yaw);
+      }
+      race.update(step);
+      if (this.state !== 'racing') break;
     }
 
     if (this.state === 'racing' && playerInput.throttle > 0.1 && player.telemetry.gear !== gearBefore) {
@@ -940,19 +991,8 @@ export class Game {
     }
     this.wasBoostActive = player.telemetry.boostActive;
 
-    if (racing) {
-      this.resolveCarCollisions();
-      if (player.telemetry.impact > 0.08 || player.telemetry.surface === 'grass') this.lapClean = false;
-      if (race.player?.lapStarted) {
-        this.ghostCar?.update(dt);
-        this.ghostRec.update(dt, player.position.x, player.position.y, player.position.z, player.yaw);
-      }
-      race.update(dt);
-    }
-
     // ---------------- effects ----------------
-    this.spawnEffects(dt);
-    this.updateSkids();
+    if (this.renderer && racing) { this.spawnEffects(Math.min(dt,.05)); this.updateSkids(); }
 
     // ---------------- audio ----------------
     const t = player.telemetry;
@@ -971,7 +1011,19 @@ export class Game {
 
     // ---------------- hud + speed effects ----------------
     const playerRacer = race.player;
-    if (playerRacer) this.hud.update(dt, race, playerRacer);
+    this.dashElapsed += dt;
+    if (playerRacer && (this.dashElapsed >= 1/30 || t.driftBanked || t.driftLost)) {
+      this.hud.update(this.dashElapsed, race, playerRacer);
+      if (this.assistLabel) {
+        const label = !racing ? '' : t.boostActive ? 'NITRO'
+          : t.drifting && t.surface !== 'grass' && t.impact < .1 ? 'NITRO +'
+          : playerInput.brake > .05 ? 'BRAKE'
+          : player.draft > .08 ? 'SLIPSTREAM ' + Math.round(player.draft*100) + '%'
+          : this.save.data.settings.autoGas && playerInput.throttle > .05 ? 'AUTO GAS' : '';
+        if (this.assistLabel.textContent !== label) this.assistLabel.textContent = label;
+      }
+      this.dashElapsed = 0;
+    }
 
     this.hudTick += dt;
     if (this.hudTick > 0.18) {
@@ -1054,34 +1106,6 @@ export class Game {
     }
   }
 
-  /** Slipstream between cars running in line (smooth, speed-aware wake). */
-  private updateDrafts(): void {
-    const tmp = new THREE.Vector3();
-    for (const car of this.cars) {
-      const fwd = car.forward(new THREE.Vector3());
-      const right = car.right(new THREE.Vector3());
-      let best = 0;
-      for (const other of this.cars) {
-        if (other === car) continue;
-        tmp.subVectors(other.position, car.position);
-        const ahead = tmp.dot(fwd);
-        if (ahead < 1.8 || ahead > 34) continue;
-        const lateral = Math.abs(tmp.dot(right));
-        if (lateral > 3.4) continue;
-        // Wake is strongest close behind and fades with distance/off-line.
-        const distFade = 1 - Math.max(0, ahead - 2) / 32;
-        const latFade = 1 - lateral / 3.4;
-        // Closing speed matters: catching up in the wake feels stronger.
-        const closing = clamp(1 + (car.speedKmh - other.speedKmh) * 0.004, 0.7, 1.25);
-        const strength = Math.max(0, distFade) * Math.max(0, latFade) * closing;
-        if (strength > best) best = strength;
-      }
-      // Smooth the value so the push does not flicker frame to frame.
-      car.draft = THREE.MathUtils.damp(car.draft, best, 6, 1 / 60);
-    }
-  }
-
-  /** Lay tyre marks under cars that are sliding. */
   private updateSkids(): void {
     const skids = this.skidMarks;
     if (!skids) return;

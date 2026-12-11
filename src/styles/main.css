@@ -2824,3 +2824,48 @@ button:focus-visible {
     transition: none !important;
   }
 }
+
+button { touch-action: manipulation; -webkit-touch-callout: none; user-select: none; }
+.touch-device #touch-controls { display: flex; }
+.touch-device .tbtn { touch-action: none; -webkit-user-select: none; }
+.touch-device .touch-left, .touch-device .touch-right { gap: clamp(4px, 1.4vw, 10px); }
+.touch-device #touch-controls [data-touch] { width: min(13vw,62px); height: min(13vw,62px); font-size: clamp(8px,2.4vw,12px); }
+#touch-pause { pointer-events: auto; }
+
+#assist-label { position:absolute; top:calc(100% + 6px); left:0; color:var(--lime); font:700 10px var(--font-display); letter-spacing:1px; white-space:nowrap; padding:4px 7px; background:#051021dc; border-radius:4px }
+#assist-label:empty {display:none}
+.touch-device #touch-pause {top:112px}
+.touch-device .hint-bar {display:none}
+@media(max-width:550px){.settings-row:has([data-assist]){flex-wrap:wrap;gap:6px}.settings-card{padding-inline:10px}}
+.lite #hud *, .lite .tbtn, .lite .screen-dim, .touch-device #hud *, .touch-device .tbtn {
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  filter:none;
+}
+.lite .speed-lines, .touch-device .speed-lines { display:none }
+.coast-event small {display:block;margin-top:5px;font:700 11px var(--font-ui);letter-spacing:1.6px}
+#touch-controls.automatic .tbtn-gas {display:none}
+.touch-device #touch-controls [data-touch] {font-weight:900; border:2px solid #ecf5ff80; background:#0b1528cc;box-shadow:0 3px 8px #0005}
+.touch-device #touch-controls .tbtn-boost {background:#0b3758e8; border-color:#4fe3ff; color:#98f5ff}
+.touch-device #touch-controls .tbtn-drift {background:#51260de8;border-color:#ffa441;color:#ffddab}
+.touch-device #touch-controls [data-touch].pressed {background:var(--lime);color:#091725}
+.touch-device #touch-controls {padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.touch-device .touch-left,.touch-device .touch-right {gap:clamp(5px,1.35vw,15px)}
+@media(orientation:landscape) and (max-height:510px) {
+  #screen-title {padding:10px max(16px,env(safe-area-inset-left));justify-content:safe center}
+  #screen-title .title-wrap {width:min(420px,68vw)}
+  #screen-title .logo {margin-bottom:6px;display:flex;gap:12px;align-items:baseline}
+  #screen-title .logo-line1,#screen-title .logo-line2 {font-size:clamp(19px,4.2vw,34px)}
+  #screen-title .menu-actions {gap:5px;padding-top:6px}
+  #screen-title .menu-actions .btn {padding:8px 12px;font-size:12px;min-height:36px}
+  #screen-title .title-footer {margin-top:5px;gap:6px}
+  .touch-device .speedo {width:105px;height:105px}
+  .touch-device .boost-meter {width:100px;margin:0}
+  .touch-device #hud-speed {font-size:23px}
+  .touch-device .gear-box,.touch-device .hud-top-right,.touch-device .timing-row:not(.current) {display:none}
+  .touch-device .minimap-wrap {width:82px;height:82px}
+  .touch-device .hud-bottom-right {bottom:calc(80px + env(safe-area-inset-bottom));right:max(12px,env(safe-area-inset-right))}
+  .touch-device .hud-bottom-left {bottom:calc(80px + env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left))}
+  .touch-device #touch-pause {top:10px;right:max(14px,env(safe-area-inset-right));left:auto;width:44px;height:44px}
+  .touch-device .hud-top-center {left:50%;right:auto;transform:translateX(-50%)}
+}

@@ -96,7 +96,7 @@ export interface TrackTheme {
   kerbA: number;
   kerbB: number;
   rail: number;
-  decor: 'city' | 'canyon' | 'forest' | 'harbor' | 'salt';
+  decor: 'city' | 'canyon' | 'forest' | 'harbor' | 'salt' | 'coast';
   accentLight: number;
   sunElevation: number;
   sunAzimuth: number;
@@ -165,6 +165,9 @@ export interface RaceConfig {
 export type QualityMode = 'auto' | 'low' | 'medium' | 'high';
 
 export interface GameSettings {
+  autoGas: boolean;
+  steeringAssist: boolean;
+  brakeAssist: 'off' | 'low' | 'high';
   quality: QualityMode;
   ghost: boolean;
   speedFx: boolean;

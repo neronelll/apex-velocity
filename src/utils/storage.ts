@@ -46,7 +46,7 @@ export const emptyStats = (): PlayerStats => ({
 });
 
 export const defaultSettings = (): GameSettings => ({
-  quality: 'medium',
+  quality: 'auto', autoGas: true, steeringAssist: true, brakeAssist: 'high',
   ghost: true,
   speedFx: true,
   showFps: false,
@@ -56,7 +56,7 @@ const DEFAULTS: SaveData = {
   bestLaps: {},
   bestPositions: {},
   lastCar: 'vipr',
-  lastTrack: 'neon-bay',
+  lastTrack: 'costa-aurora',
   difficulty: 'pro',
   laps: 3,
   volume: 0.7,

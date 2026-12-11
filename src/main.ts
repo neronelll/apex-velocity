@@ -11,6 +11,7 @@ function boot(): void {
   }
 
   try {
+    if (navigator.maxTouchPoints > 0) document.documentElement.classList.add('touch-device');
     new Game(canvas);
   } catch (err) {
     console.error(err);

@@ -5,7 +5,7 @@ cars, circuits, textures and sounds are generated in code.
 
 ## Features
 
-- 6 circuits with different layouts and palettes: Neon Bay, Canyon Run, Alpine Pass, Harbor Loop, Tokyo Spiral, Salt Flats.
+- 7 circuits with different layouts and palettes: Neon Bay, Canyon Run, Alpine Pass, Harbor Loop, Tokyo Spiral, Salt Flats, Costa Aurora.
 - 8 cars with different handling: top speed, grip, brakes, mass and paint colours.
 - Quick race, time trial with a ghost car, and the APEX CUP career championship.
 - Career: 5 stages, points table, standings, prize money, champion screen, saved progress.
