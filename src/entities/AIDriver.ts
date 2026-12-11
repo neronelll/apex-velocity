@@ -1,9 +1,10 @@
-/** Rival driver logic: follow a racing line, brake for corners, avoid contact. */
+/** Rival driver logic: follow the precomputed racing line (06.01), brake from its speed profile, avoid contact. */
 
 import * as THREE from 'three';
 import type { CarInput, Difficulty } from '../types';
 import type { Track } from '../world/Track';
 import type { Vehicle } from '../sim/Vehicle';
+import { buildRacingLine, brakingDecel, profileSpeedNow, type RacingLine } from '../sim/RacingLine';
 import { clamp, Rng, wrapAngle } from '../utils/math';
 
 interface SkillProfile {
@@ -27,6 +28,8 @@ export class AIDriver {
   private track: Track;
   private car: Vehicle;
   private profile: SkillProfile;
+  private line: RacingLine;
+  private brakeDecel: number;
   private lineOffset: number;
   private wobbleSeed: number;
   private rng: Rng;
@@ -44,6 +47,22 @@ export class AIDriver {
     this.rng = new Rng(seed * 7717 + 31);
     this.lineOffset = this.rng.range(-0.45, 0.45);
     this.wobbleSeed = this.rng.range(0, 100);
+    // Per-car racing line + speed profile (06.01): the line is built for
+    // this car's brakes/grip and the surface, and reused every frame.
+    const wet = !!track.spec.theme.wet;
+    this.brakeDecel = brakingDecel(car.spec.brake, wet);
+    this.line = buildRacingLine(track, {
+      topSpeed: car.spec.topSpeed * this.profile.speedUse,
+      latAccel: this.profile.cornering * (wet ? 0.75 : 1),
+      brakeDecel: this.brakeDecel,
+      accelLimit: car.spec.accel * 0.6,
+      wet,
+    });
+  }
+
+  /** The precomputed racing line this driver follows (06.01). */
+  get racingLine(): RacingLine {
+    return this.line;
   }
 
   /** Compute the input for this frame. */
@@ -57,13 +76,19 @@ export class AIDriver {
 
     const speed = Math.max(0, car.velocity.length());
     const lookahead = 9 + speed * 0.72;
+    const lineSteps = Math.round(lookahead / this.line.sampleSpacing);
 
-    // Racing line: drift toward the inside of an upcoming corner.
-    const aheadIndex = proj.index + Math.round(lookahead / 1.6);
+    // Racing line (06.01): aim at the precomputed lateral offset for the
+    // lookahead sample (entry/apex/exit already smoothed), plus a small
+    // per-driver lane offset that only shows on straights.
+    const aheadIndex = ((proj.index + lineSteps) % this.line.lateral.length + this.line.lateral.length) % this.line.lateral.length;
     const aheadCurve = track.sampleAt(aheadIndex).curvature;
-    const lineT = clamp(aheadCurve * 42, -1, 1);
-    const inside = -Math.sign(aheadCurve) * Math.min(track.halfWidth * 0.55, Math.abs(aheadCurve) * 900);
-    const targetLat = inside * 0.8 + this.lineOffset * track.halfWidth * 0.35 * (1 - Math.abs(aheadCurve) * 20);
+    const straightness = clamp(1 - Math.abs(aheadCurve) * 20, 0, 1);
+    const targetLat = clamp(
+      this.line.lateral[aheadIndex] + this.lineOffset * track.halfWidth * 0.35 * straightness,
+      -this.line.maxLateral,
+      this.line.maxLateral,
+    );
     this.targetLateral = targetLat;
 
     const target = track.positionAt(proj.along + lookahead, this.targetLateral);
@@ -99,13 +124,20 @@ export class AIDriver {
     // If the car is basically sideways, ease off the throttle.
     const extremeSlip = Math.abs(slipAngle) > 0.85;
 
-    // Corner speed limit from the tightest curvature in the near future.
-    const brakingZone = 18 + speed * 1.5;
-    const maxCurve = track.maxCurvatureAhead(proj.index, brakingZone);
-    const cornerSpeed = maxCurve > 0.0004 ? Math.sqrt(this.profile.cornering / maxCurve) : 999;
+    // Speed limit from the racing-line profile (06.01): back-propagated
+    // through the braking limit, so the car brakes early for corners
+    // (earlier still on a wet profile, whose limits are lower).
+    const horizon = 18 + speed * 1.5;
+    const profileSpeed = profileSpeedNow(
+      this.line,
+      proj.index,
+      car.spec.topSpeed * this.profile.speedUse,
+      this.brakeDecel,
+      horizon,
+    );
     let targetSpeed = Math.min(
       car.spec.topSpeed * this.profile.speedUse,
-      Math.max(12, cornerSpeed),
+      Math.max(12, profileSpeed),
     );
     if (blocking > 0.7) targetSpeed *= 0.92;
     if (car.telemetry.surface === 'grass') targetSpeed *= 0.6;

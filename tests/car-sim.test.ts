@@ -18,12 +18,13 @@ describe('headless car simulation', () => {
   });
 
   it('keeps the reference trajectories of the current physics', () => {
-    // Re-seeded in 04.02: driving-layer speed-sensitive steering scale
-    // changed the assisted trajectory (all scenarios still finish).
+    // Re-seeded in 06.01: AI now follows the precomputed racing line
+    // (entry/apex/exit + speed profile) instead of the heuristic
+    // inside-of-corner target (all scenarios still finish).
     const expected: Record<string, string> = {
-      'costa-dry': 'c2d518d3',
-      'tokyo-wet': 'a6e33634',
-      'neon-night': '7f7af3fd',
+      'costa-dry': '62a6d200',
+      'tokyo-wet': '787b710f',
+      'neon-night': '840396c7',
     };
     for (const result of runAll()) {
       expect(result.checksum).toBe(expected[result.id]);
