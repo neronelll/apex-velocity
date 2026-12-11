@@ -13,7 +13,7 @@ import { getTrack, TRACK_CATALOGUE_VERSION } from '../data/tracks';
 import { Track } from '../world/Track';
 import { buildCircuit, buildStartArch } from '../world/TrackBuilder';
 import { Environment } from '../world/Environment';
-import { Car } from '../entities/Car';
+import { Car, nextLodDetail } from '../entities/Car';
 import { FixedStepClock, FIXED_STEP } from '../sim/FixedStep';
 import { deriveSeed, rngFor } from '../sim/Streams';
 import { RaceEventBus, type RaceEvent } from '../sim/RaceEvents';
@@ -60,9 +60,11 @@ function disposeMeshes(root: THREE.Object3D): void {
       materials.add(material);
     }
   });
-  geometries.forEach((geometry) => geometry.dispose());
+  geometries.forEach((geometry) => { if (!geometry.userData.sharedGeometry) geometry.dispose(); });
   materials.forEach((material) => material.dispose());
 }
+
+const LOD_DISPOSED = new WeakSet<THREE.Object3D>();
 
 export class Game {
   private renderer?: THREE.WebGLRenderer;
@@ -113,6 +115,8 @@ export class Game {
   private racers: Racer[] = [];
   private playerCar: Car | null = null;
   private cars: Car[] = [];
+  private lodTimers = new Map<Car, number>();
+  private lodElapsed = 0;
   private fx = new Map<Car, CarFx>();
 
   private clock = new THREE.Clock();
@@ -629,6 +633,8 @@ export class Game {
 
     this.fx.clear();
     this.cars = [];
+    this.lodTimers.clear();
+    this.lodElapsed = 0;
 
     const playerSpec = this.ui.paintedSpec(this.progress.tuneCar(getCar(config.carId)));
     const player = new Car(playerSpec, this.renderer ? 'high' : 'flat');
@@ -859,6 +865,8 @@ export class Game {
       disposeMeshes(car.group);
     }
     this.cars = [];
+    this.lodTimers.clear();
+    this.lodElapsed = 0;
     if (this.showcaseCar) {
       this.scene.remove(this.showcaseCar.group);
       disposeMeshes(this.showcaseCar.group);
@@ -1040,6 +1048,35 @@ export class Game {
     }
   }
 
+  private updateRivalLods(dt: number): void {
+    if (!this.renderer || !this.playerCar) return;
+    this.lodElapsed += dt;
+    if (this.lodElapsed < 0.08) return;
+    this.lodElapsed = 0;
+    const cameraPos = this.rig.camera.position;
+    for (const car of this.cars) {
+      if (car === this.playerCar || car.lodDetail === 'flat' || car.lodDetail === 'high') continue;
+      const current = car.lodDetail;
+      const distance = cameraPos.distanceTo(car.position);
+      const next = nextLodDetail(current, distance);
+      if (next === current) {
+        this.lodTimers.delete(car);
+        continue;
+      }
+      const held = (this.lodTimers.get(car) ?? 0) + 0.08;
+      this.lodTimers.set(car, held);
+      if (held < 0.16) continue;
+      this.lodTimers.delete(car);
+      const oldModel = car.model;
+      if (car.setDetail(next)) {
+        if (!LOD_DISPOSED.has(oldModel.group)) {
+          LOD_DISPOSED.add(oldModel.group);
+          disposeMeshes(oldModel.group);
+        }
+      }
+    }
+  }
+
   private updateRace(dt: number, rawDt: number): void {
     const race = this.race;
     const track = this.track;
@@ -1110,6 +1147,8 @@ export class Game {
     // Blend the drawn pose between the last two fixed steps.
     const alpha = this.fixed.alpha;
     for (const car of this.cars) car.syncTransform(alpha);
+
+    if (racing) this.updateRivalLods(dt);
 
     if (this.state === 'racing' && playerInput.throttle > 0.1 && player.telemetry.gear !== gearBefore) {
       this.audio.shift();

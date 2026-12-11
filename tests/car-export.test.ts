@@ -101,7 +101,7 @@ describe('07.03 standard car export', () => {
       expect(m.roughness).toBeGreaterThanOrEqual(0);
       expect(m.roughness).toBeLessThanOrEqual(1);
     }
-    expect(exp.lods.map((l) => l.level).sort()).toEqual(['high', 'low']);
+    expect(exp.lods.map((l) => l.level).sort()).toEqual(['far', 'high', 'low']);
     expect(exp.collider.sizeM.x).toBeCloseTo(exp.sizeM.width, 6);
     expect(exp.collider.sizeM.z).toBeCloseTo(exp.sizeM.length, 6);
   });

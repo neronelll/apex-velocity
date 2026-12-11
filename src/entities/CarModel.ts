@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarSpec } from '../types';
 import { buildCarExport, type CarExport } from '../data/car-export';
 import { carbonTexture, liveryTexture, plateTexture, radiatorTexture, tyreTexture } from '../world/Textures';
@@ -57,8 +58,9 @@ function roundedBox(
   pinchTopZ = 1,
   shiftTopZ = 0,
   bulge = 0,
+  segments: [number, number, number] = [10, 6, 14],
 ): THREE.BufferGeometry {
-  const geo = new THREE.BoxGeometry(w, h, d, 10, 6, 14);
+  const geo = new THREE.BoxGeometry(w, h, d, segments[0], segments[1], segments[2]);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   const v = new THREE.Vector3();
   const hx = w / 2, hy = h / 2, hz = d / 2;
@@ -151,7 +153,74 @@ export interface CarModel {
   nodes: Map<string, THREE.Object3D>;
 }
 
-export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } = {}): CarModel {
+
+interface ShapeGeometryCache {
+  wheel: THREE.BufferGeometry;
+  sidewall: THREE.BufferGeometry;
+  rim: THREE.BufferGeometry;
+  disc: THREE.BufferGeometry;
+  lip: THREE.BufferGeometry;
+}
+
+const SHAPE_GEOMETRY_CACHE = new Map<string, ShapeGeometryCache>();
+
+function makeWheelGeometry(wr: number, segments: number, scale: number, height: number): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(wr * scale, wr * scale, height, segments);
+  geo.rotateZ(Math.PI / 2);
+  return geo;
+}
+
+function getShapeGeometryCache(
+  spec: CarSpec,
+  wheelSegments: number,
+  rimSegments: number,
+  discSegments: number,
+  lipSegments: number,
+): ShapeGeometryCache {
+  const shape = spec.shape;
+  const key = [
+    shape.length, shape.width, shape.height, shape.cabinLength, shape.cabinHeight,
+    shape.cabinOffset, shape.wheelRadius, shape.hasSpoiler, shape.spoilerHeight,
+    shape.blockiness, shape.wheelbase ?? '',
+    wheelSegments, rimSegments, discSegments, lipSegments,
+  ].join('|');
+  const hit = SHAPE_GEOMETRY_CACHE.get(key);
+  if (hit) return hit;
+  const wr = shape.wheelRadius;
+  const cache: ShapeGeometryCache = {
+    wheel: makeWheelGeometry(wr, wheelSegments, 1, 0.3),
+    sidewall: makeWheelGeometry(wr, wheelSegments, 0.99, 0.315),
+    rim: makeWheelGeometry(wr, rimSegments, 0.58, 0.32),
+    disc: makeWheelGeometry(wr, discSegments, 0.46, 0.07),
+    lip: new THREE.TorusGeometry(wr * 0.58, 0.028, 6, lipSegments),
+  };
+  for (const geo of [cache.wheel, cache.sidewall, cache.rim, cache.disc, cache.lip]) {
+    geo.userData.sharedGeometry = true;
+  }
+  SHAPE_GEOMETRY_CACHE.set(key, cache);
+  return cache;
+}
+
+
+function transformed(geo: THREE.BufferGeometry, px: number, py: number, pz: number, rx = 0, ry = 0, rz = 0): THREE.BufferGeometry {
+  const c = geo.clone();
+  const e = new THREE.Euler(rx, ry, rz);
+  const q = new THREE.Quaternion().setFromEuler(e);
+  c.applyQuaternion(q);
+  c.translate(px, py, pz);
+  return c;
+}
+
+function mergeStatic(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const merged = mergeGeometries(parts, false);
+  if (!merged) throw new Error('failed to merge far silhouette geometry');
+  parts.forEach((g) => g.dispose());
+  return merged;
+}
+
+export type CarDetail = 'high' | 'low' | 'far';
+
+export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {}): CarModel {
   const detail = opts.detail ?? 'high';
   const shape = spec.shape;
   const group = new THREE.Group();
@@ -165,6 +234,13 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
     return obj;
   };
 
+  const far = detail === 'far';
+  const shellSegments: [number, number, number] = far ? [3, 2, 4] : [10, 6, 14];
+  const wheelSegments = far ? 6 : detail === 'high' ? 36 : 8;
+  const rimSegments = far ? 6 : detail === 'high' ? 24 : 6;
+  const discSegments = far ? 6 : detail === 'high' ? 28 : 10;
+  const lipSegments = far ? 6 : detail === 'high' ? 24 : 10;
+  const geometryCache = getShapeGeometryCache(spec, wheelSegments, rimSegments, discSegments, lipSegments);
   const carbonTex = carbonTexture();
   carbonTex.repeat.set(3, 1);
   // Low detail (rivals, ghost): cheap standard materials, no clearcoat.
@@ -219,11 +295,87 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   const chassisH = H * 0.9;
   const baseY = wr * 0.35;
 
-  // ---- chassis (rounded, curved shoulders, bulged sides) ----
-  const wedge = shape.blockiness; // 0 = sleek wedge, 1 = boxy
+  const wedge = shape.blockiness;
   const bodyRadius = THREE.MathUtils.lerp(0.2, 0.07, wedge);
+  const cabinHeight = shape.cabinHeight * 0.92;
+  const cabinLength = L * 2 * shape.cabinLength;
+
+  const headLights: THREE.Mesh[] = [];
+  const brakeLights: THREE.Mesh[] = [];
+
+  if (far) {
+    // Far silhouette (08.05): fixed trim is baked into a few merged meshes,
+    // one per material family. Paint and accent materials stay per-car;
+    // tyre/main geometries come from the shape cache and are shared.
+    const bodyGeo = mergeStatic([
+      transformed(roundedBox(W * 2, chassisH, L * 2, bodyRadius, THREE.MathUtils.lerp(0.84, 0.94, wedge), 0.98, 0, 0.05, shellSegments), 0, baseY + chassisH / 2, 0),
+      transformed(roundedBox(W * 1.82, H * 0.36, L * 0.86, 0.14, 0.78, 0.6, 0.06, 0.03, shellSegments), 0, baseY + chassisH * 0.9 + H * 0.18, L * 0.48),
+      transformed(roundedBox(W * 1.22, 0.07, cabinLength * 0.62, 0.032, 0.92, 0.84, 0, 0.02, shellSegments), 0, baseY + chassisH * 0.94 + cabinHeight + 0.015, shape.cabinOffset * L - L * 0.03),
+      transformed(new THREE.BoxGeometry(W * 0.34, 0.02, L * 1.78), 0, baseY + chassisH * 0.9 + H * 0.34 + 0.012, L * 0.05),
+    ]);
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    body.name = 'body';
+    nameNode('body', body);
+    group.add(body);
+
+    const glassGeo = transformed(roundedBox(W * 1.66, cabinHeight, cabinLength, Math.min(0.22, cabinHeight * 0.55), shape.blockiness > 0.5 ? 0.8 : 0.64, shape.blockiness > 0.5 ? 0.76 : 0.5, shape.blockiness > 0.5 ? 0 : -L * 0.08, 0.02, shellSegments), 0, baseY + chassisH * 0.94 + cabinHeight / 2, shape.cabinOffset * L);
+    const cabin = new THREE.Mesh(glassGeo, glassMat);
+    cabin.name = 'cabin';
+    nameNode('cabin', cabin);
+    group.add(cabin);
+
+    const darkParts: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+      darkParts.push(transformed(new THREE.BoxGeometry(W * 0.22, 0.018, L * 0.3), side * W * 0.34, baseY + chassisH * 0.9 + H * 0.34 + 0.006, L * 0.55, -0.06));
+      darkParts.push(transformed(new THREE.BoxGeometry(0.08, 0.12, L * 1.35), side * W * 1.0, baseY + 0.05, 0));
+      darkParts.push(transformed(new THREE.BoxGeometry(0.02, 0.09, 0.3), side * W * 0.94, baseY + 0.03, L * 0.96));
+      darkParts.push(transformed(new THREE.BoxGeometry(W * 0.9, 0.18, 0.04), 0, baseY + chassisH * 0.34, L * 1.0));
+      darkParts.push(transformed(new THREE.BoxGeometry(W * 0.44, 0.16, 0.08), side * W * 0.52, baseY + chassisH * 0.58, L * 0.985));
+      darkParts.push(transformed(new THREE.BoxGeometry(W * 0.46, 0.14, 0.06), side * W * 0.48, baseY + chassisH * 0.62, -L * 0.995));
+    }
+    darkParts.push(transformed(new THREE.BoxGeometry(W * 1.76, 0.13, 0.3), 0, baseY + 0.04, -L * 0.94));
+    darkParts.push(transformed(new THREE.BoxGeometry(W * 1.92, 0.06, 0.34), 0, baseY - 0.01, L * 0.96));
+    const darkMesh = new THREE.Mesh(mergeStatic(darkParts), darkMat);
+    group.add(darkMesh);
+
+    const carbonParts: THREE.BufferGeometry[] = [];
+    for (const side of [-1, 1]) {
+      carbonParts.push(transformed(new THREE.BoxGeometry(0.2, 0.12, 0.09), side * W * 0.98, baseY + chassisH * 0.98 + 0.12, L * 0.32));
+      carbonParts.push(transformed(new THREE.BoxGeometry(0.14, 0.03, 0.03), side * W * 0.9, baseY + chassisH * 0.98 + 0.09, L * 0.32));
+    }
+    if (shape.hasSpoiler) {
+      const bladeY = baseY + chassisH + shape.spoilerHeight * 0.9;
+      carbonParts.push(transformed(new THREE.BoxGeometry(W * 1.72, 0.055, 0.38), 0, bladeY, -L * 0.93, -0.1));
+      carbonParts.push(transformed(new THREE.BoxGeometry(W * 1.72, 0.05, 0.02), 0, bladeY + 0.03, -L * 0.93 - 0.19, -0.1));
+      for (const side of [-1, 1]) {
+        carbonParts.push(transformed(new THREE.BoxGeometry(0.03, 0.24, 0.42), side * W * 0.86, bladeY - 0.02, -L * 0.93, -0.1));
+        carbonParts.push(transformed(new THREE.BoxGeometry(0.05, Math.max(0.08, shape.spoilerHeight * 0.95), 0.1), side * W * 0.45, baseY + chassisH + shape.spoilerHeight * 0.42, -L * 0.9, 0.35));
+      }
+    }
+    const carbonMesh = new THREE.Mesh(mergeStatic(carbonParts), carbonMat);
+    group.add(carbonMesh);
+
+    for (const side of [-1, 1]) {
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(W * 0.36, 0.07, 0.05), new THREE.MeshBasicMaterial({ color: 0xeaf4ff }));
+      hl.position.set(side * W * 0.52, baseY + chassisH * 0.6, L * 1.0);
+      group.add(hl);
+      headLights.push(hl);
+      nameNode(side < 0 ? 'light-head-l' : 'light-head-r', hl);
+      const bl = new THREE.Mesh(new THREE.BoxGeometry(W * 0.4, 0.07, 0.05), new THREE.MeshBasicMaterial({ color: 0x8a0d1c }));
+      bl.position.set(side * W * 0.48, baseY + chassisH * 0.62, -L * 1.01);
+      group.add(bl);
+      brakeLights.push(bl);
+      nameNode(side < 0 ? 'light-brake-l' : 'light-brake-r', bl);
+    }
+    const thirdBrake = new THREE.Mesh(new THREE.BoxGeometry(W * 0.7, 0.03, 0.04), new THREE.MeshBasicMaterial({ color: 0x8a0d1c }));
+    thirdBrake.position.set(0, baseY + chassisH * 0.56, -L * 1.01);
+    group.add(thirdBrake);
+    brakeLights.push(thirdBrake);
+    nameNode('light-brake-center', thirdBrake);
+  } else {
+  // ---- chassis (rounded, curved shoulders, bulged sides) ----
   const body = new THREE.Mesh(
-    roundedBox(W * 2, chassisH, L * 2, bodyRadius, THREE.MathUtils.lerp(0.84, 0.94, wedge), 0.98, 0, 0.05),
+    roundedBox(W * 2, chassisH, L * 2, bodyRadius, THREE.MathUtils.lerp(0.84, 0.94, wedge), 0.98, 0, 0.05, shellSegments),
     bodyMat,
   );
   body.position.y = baseY + chassisH / 2;
@@ -233,7 +385,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
 
   // ---- hood wedge over the front half ----
   const hood = new THREE.Mesh(
-    roundedBox(W * 1.82, H * 0.36, L * 0.86, 0.14, 0.78, 0.6, 0.06, 0.03),
+    roundedBox(W * 1.82, H * 0.36, L * 0.86, 0.14, 0.78, 0.6, 0.06, 0.03, shellSegments),
     bodyMat,
   );
   hood.position.set(0, baseY + chassisH * 0.9 + H * 0.18, L * 0.48);
@@ -249,8 +401,6 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   }
 
   // Cabin dimensions are needed by the pillar trim below.
-  const cabinHeight = shape.cabinHeight * 0.92;
-  const cabinLength = L * 2 * shape.cabinLength;
   const cabin = new THREE.Mesh(
     roundedBox(
       W * 1.66, cabinHeight, cabinLength,
@@ -259,6 +409,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
       shape.blockiness > 0.5 ? 0.76 : 0.5,
       shape.blockiness > 0.5 ? 0 : -L * 0.08,
       0.02,
+      shellSegments,
     ),
     glassMat,
   );
@@ -269,7 +420,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
 
   // ---- roof panel (curved, with a vinyl centre stripe) ----
   const roof = new THREE.Mesh(
-    roundedBox(W * 1.22, 0.07, cabinLength * 0.62, 0.032, 0.92, 0.84, 0, 0.02),
+    roundedBox(W * 1.22, 0.07, cabinLength * 0.62, 0.032, 0.92, 0.84, 0, 0.02, shellSegments),
     bodyMat,
   );
   roof.position.set(0, baseY + chassisH * 0.94 + cabinHeight + 0.015, shape.cabinOffset * L - L * 0.03);
@@ -409,11 +560,11 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
       })
     : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.4, metalness: 0.25 });
   const valanceMat = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.75, metalness: 0.2 });
-  const bumperFront = new THREE.Mesh(roundedBox(W * 1.98, 0.2, 0.16, 0.07, 0.9, 1, 0), bumperMat);
+  const bumperFront = new THREE.Mesh(roundedBox(W * 1.98, 0.2, 0.16, 0.07, 0.9, 1, 0, 0, shellSegments), bumperMat);
   bumperFront.position.set(0, baseY + chassisH * 0.24, L * 0.98);
   bumperFront.castShadow = detail === 'high';
   group.add(bumperFront);
-  const bumperRear = new THREE.Mesh(roundedBox(W * 1.98, 0.2, 0.16, 0.07, 0.9, 1, 0), bumperMat);
+  const bumperRear = new THREE.Mesh(roundedBox(W * 1.98, 0.2, 0.16, 0.07, 0.9, 1, 0, 0, shellSegments), bumperMat);
   bumperRear.position.set(0, baseY + chassisH * 0.26, -L * 0.98);
   bumperRear.castShadow = detail === 'high';
   group.add(bumperRear);
@@ -555,7 +706,6 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   const headMat = new THREE.MeshBasicMaterial({ color: 0xeaf4ff });
   const drlMat = new THREE.MeshBasicMaterial({ color: 0x9fdcff });
   const housingMat = new THREE.MeshStandardMaterial({ color: 0x11151b, roughness: 0.35, metalness: 0.6 });
-  const headLights: THREE.Mesh[] = [];
   for (const side of [-1, 1]) {
     const housing = new THREE.Mesh(new THREE.BoxGeometry(W * 0.44, 0.16, 0.08), housingMat);
     housing.position.set(side * W * 0.52, baseY + chassisH * 0.58, L * 0.985);
@@ -592,7 +742,6 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   }
 
   const brakeMat = new THREE.MeshBasicMaterial({ color: 0xff1e3c });
-  const brakeLights: THREE.Mesh[] = [];
   for (const side of [-1, 1]) {
     const housing = new THREE.Mesh(new THREE.BoxGeometry(W * 0.46, 0.14, 0.06), housingMat);
     housing.position.set(side * W * 0.48, baseY + chassisH * 0.62, -L * 0.995);
@@ -621,18 +770,18 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   brakeLights.push(thirdBrake);
   nameNode('light-brake-center', thirdBrake);
 
+
+  }
+
   // ---- wheels ----
   const wheels: THREE.Object3D[] = [];
   const frontWheels: THREE.Object3D[] = [];
   const frontPivots: THREE.Object3D[] = [];
   const allPivots: THREE.Object3D[] = [];
   // Tyre + separate sidewall discs so lettering/dots read on the faces.
-  const wheelGeo = new THREE.CylinderGeometry(wr, wr, 0.3, detail === 'high' ? 36 : 8);
-  wheelGeo.rotateZ(Math.PI / 2);
-  const sidewallGeo = new THREE.CylinderGeometry(wr * 0.99, wr * 0.99, 0.315, detail === 'high' ? 36 : 8);
-  sidewallGeo.rotateZ(Math.PI / 2);
-  const rimGeo = new THREE.CylinderGeometry(wr * 0.58, wr * 0.58, 0.32, detail === 'high' ? 24 : 6);
-  rimGeo.rotateZ(Math.PI / 2);
+  const wheelGeo = geometryCache.wheel;
+  const sidewallGeo = geometryCache.sidewall;
+  const rimGeo = geometryCache.rim;
 
   const wheelPositions: [number, number, number, boolean][] = [
     [-W * 0.99, wr, L * 0.66, true],
@@ -645,8 +794,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   const spokeGeo = new THREE.BoxGeometry(0.045, wr * 0.52, 0.13);
   const hubGeo = new THREE.CylinderGeometry(wr * 0.17, wr * 0.17, 0.36, 12);
   hubGeo.rotateZ(Math.PI / 2);
-  const discGeo = new THREE.CylinderGeometry(wr * 0.46, wr * 0.46, 0.07, detail === 'high' ? 28 : 10);
-  discGeo.rotateZ(Math.PI / 2);
+  const discGeo = geometryCache.disc;
   const lugGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.38, 6);
   lugGeo.rotateZ(Math.PI / 2);
 
@@ -685,7 +833,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
       spin.add(rim);
       const outer = x < 0 ? 1 : -1;
       // Polished lip ring on the outer rim edge.
-      const lipGeo = new THREE.TorusGeometry(wr * 0.58, 0.028, 6, detail === 'high' ? 24 : 10);
+      const lipGeo = geometryCache.lip;
       const lip = new THREE.Mesh(lipGeo, chromeMat);
       lip.rotation.y = Math.PI / 2;
       lip.position.x = outer * 0.16;

@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { CarInput, CarSpec } from '../types';
 import type { Track } from '../world/Track';
-import { createCarModel, type CarModel } from './CarModel';
+import { createCarModel, type CarDetail, type CarModel } from './CarModel';
 import { buildCarExport } from '../data/car-export';
 import { clamp, wrapAngle } from '../utils/math';
 import { CarSim } from '../sim/CarSim';
@@ -16,20 +16,39 @@ import { ZERO_INPUT, type CarTelemetry, type Vehicle } from '../sim/Vehicle';
 
 export type { CarTelemetry };
 
+export const LOD_LOW_ENTER_M = 55;
+export const LOD_LOW_EXIT_M = 42;
+export const LOD_FAR_ENTER_M = 130;
+export const LOD_FAR_EXIT_M = 105;
+
+/**
+ * Rival LOD choice with hysteresis (08.05): a rival enters the far
+ * silhouette at >=130 m and only returns to low below 105 m, so a car
+ * hovering near a threshold never toggles every frame (no flashes).
+ * Rivals never use high; the player car is built high and stays high.
+ */
+export function nextLodDetail(current: CarDetail | 'flat', distanceM: number): 'low' | 'far' {
+  const d = Number.isFinite(distanceM) ? Math.max(0, distanceM) : LOD_FAR_ENTER_M + 1;
+  if (current === 'far') return d < LOD_FAR_EXIT_M ? 'low' : 'far';
+  return d >= LOD_FAR_ENTER_M ? 'far' : 'low';
+}
+
 export class Car implements Vehicle {
   /** Number of scene cars made. A headless race keeps this at zero. */
   static created = 0;
 
   readonly spec: CarSpec;
-  readonly model: CarModel;
+  model: CarModel;
+  private detail: CarDetail | 'flat';
   readonly sim: CarSim;
 
   lap = 0;
   lapProgress = 0;
 
-  constructor(spec: CarSpec, detail: 'high' | 'low' | 'flat' = 'high') {
+  constructor(spec: CarSpec, detail: CarDetail | 'flat' = 'high') {
     Car.created += 1;
     this.spec = spec;
+    this.detail = detail;
     this.sim = new CarSim(spec);
     this.model = detail === 'flat' ? {
       group: new THREE.Group(), wheels: [], frontWheels: [], frontPivots: [], allPivots: [],
@@ -40,6 +59,35 @@ export class Car implements Vehicle {
 
   get group(): THREE.Group {
     return this.model.group;
+  }
+
+  get lodDetail(): CarDetail | 'flat' {
+    return this.detail;
+  }
+
+  /** Replace the visual build without touching simulation state (08.05). */
+  setDetail(detail: CarDetail | 'flat'): boolean {
+    if (detail === this.detail || detail === 'flat' || this.detail === 'flat') return false;
+    const old = this.model;
+    const fresh = createCarModel(this.spec, { detail });
+    const parent = old.group.parent;
+    if (parent) {
+      const index = parent.children.indexOf(old.group);
+      parent.remove(old.group);
+      parent.add(fresh.group);
+      if (index >= 0 && index < parent.children.length - 1) {
+        // Object3D has no insert-at API: rebuild only this parent's order.
+        const children = parent.children.filter((c) => c !== fresh.group);
+        children.splice(index, 0, fresh.group);
+        parent.clear();
+        for (const child of children) parent.add(child);
+      }
+    }
+    this.model = fresh;
+    this.detail = detail;
+    this.syncTransform(1);
+    this.applyVisuals();
+    return true;
   }
 
   get position(): THREE.Vector3 {

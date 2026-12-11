@@ -11,7 +11,7 @@
  *   `wheelbase` (bicycle model) split front/rear like the visual build.
  * - Four named camera points (chase/hood/cockpit/orbit), suspension
  *   rest travel derived from wheel radius, materials by named role,
- *   two LOD levels (high/low) built by the procedural fallback, and a
+ *   three LOD levels (high/low/far) built by the procedural fallback, and a
  *   collider box matching the full footprint for contact physics.
  *
  * `validateCarExport` rejects duplicates, negative sizes, wheels
@@ -21,7 +21,7 @@
 import type { CarSpec } from '../types';
 import { CARS } from './cars';
 
-export const CAR_EXPORT_VERSION = 1;
+export const CAR_EXPORT_VERSION = 2;
 
 export type AxisConvention = '+Z forward, +X right, +Y up (metres, origin at ground centre)';
 export const AXIS_CONVENTION: AxisConvention = '+Z forward, +X right, +Y up (metres, origin at ground centre)';
@@ -55,7 +55,7 @@ export interface MaterialExport {
 }
 
 export interface LodExport {
-  level: 'high' | 'low';
+  level: 'high' | 'low' | 'far';
   /** Segment budget hint for the builder. */
   segments: number;
   castShadow: boolean;
@@ -162,6 +162,7 @@ export function buildCarExport(spec: CarSpec): CarExport {
     lods: [
       { level: 'high', segments: 36, castShadow: true },
       { level: 'low', segments: 8, castShadow: false },
+      { level: 'far', segments: 6, castShadow: false },
     ],
     collider: {
       sizeM: { x: width, y: height, z: length },
@@ -215,8 +216,16 @@ export function validateCarExport(exp: CarExport): CarExportIssue[] {
       issues.push({ code: 'negative-size', message: `material "${m.role}" roughness/metalness out of range` });
     }
   }
-  if (exp.lods.length !== 2) {
-    issues.push({ code: 'duplicate', message: `expected 2 LODs, got ${exp.lods.length}` });
+  const lodLevels = new Set<string>();
+  for (const lod of exp.lods) {
+    if (lodLevels.has(lod.level)) issues.push({ code: 'duplicate', message: `duplicate LOD "${lod.level}"` });
+    lodLevels.add(lod.level);
+    if (!Number.isFinite(lod.segments) || lod.segments <= 0) {
+      issues.push({ code: 'negative-size', message: `LOD "${lod.level}" segment budget ${lod.segments}` });
+    }
+  }
+  for (const required of ['high', 'low', 'far'] as const) {
+    if (!lodLevels.has(required)) issues.push({ code: 'duplicate', message: `missing LOD "${required}"` });
   }
   if (exp.units !== 'metres' || exp.axes !== AXIS_CONVENTION) {
     issues.push({ code: 'incompatible-version', message: 'units/axes do not match the convention' });
