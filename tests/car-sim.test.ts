@@ -23,10 +23,13 @@ describe('headless car simulation', () => {
     // inside-of-corner target (all scenarios still finish).
     // Re-seeded in 06.02: difficulty profiles split into driver styles
     // (caution/risk/precision/reaction), pro runs the new pro style.
+    // Re-seeded in 06.03: the costa-dry pro AI now commits to explicit
+    // overtake manoeuvres (held side, brake-reserve checks), which moves
+    // its trajectory; car physics and the other scenarios are unchanged.
     const expected: Record<string, string> = {
-      'costa-dry': '6a46b9f8',
-      'tokyo-wet': 'a99db1cc',
-      'neon-night': '64425a14',
+      'costa-dry': '667b6800',
+      'tokyo-wet': '412d316d',
+      'neon-night': '39369a5c',
     };
     for (const result of runAll()) {
       expect(result.checksum).toBe(expected[result.id]);

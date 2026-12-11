@@ -60,6 +60,41 @@ export function styleForDifficulty(difficulty: Difficulty): DriverStyle {
   };
 }
 
+export type OvertakeSide = -1 | 0 | 1;
+export type OvertakePhase = 'idle' | 'committed' | 'aborted';
+
+/** Diagnostic snapshot of the overtake planner (06.03). */
+export interface OvertakeSnapshot {
+  phase: OvertakePhase;
+  side: OvertakeSide;
+  target: Vehicle | null;
+  gap: number | null;
+  closingSpeed: number;
+  closingTimeSec: number;
+  brakeReserveM: number;
+  spaceLeftM: number;
+  spaceRightM: number;
+  targetLateral: number;
+  attempts: number;
+  completed: number;
+  aborts: number;
+  sideSwitches: number;
+}
+
+const PASS_CLEARANCE = 2.7;
+const MIN_PASS_SPACE = 2.6;
+const ABORT_PASS_SPACE = 2.0;
+const SIDE_HOLD_SEC = 1.2;
+const ABORT_COOLDOWN_SEC = 2.0;
+const COMMIT_COOLDOWN_SEC = 1.2;
+
+/** Wrapped longitudinal gap from `from` to `to` on a closed lap. */
+export function lapGap(from: number, to: number, length: number): number {
+  let d = to - from;
+  d -= Math.round(d / length) * length;
+  return d;
+}
+
 export class AIDriver {
   private track: Track;
   private car: Vehicle;
@@ -75,6 +110,24 @@ export class AIDriver {
   private throttleSmoothing = 0;
   /** Simulation clock for deterministic wobble (no wall-clock time). */
   private elapsed = 0;
+  // Overtake planner state (06.03).
+  private passPhase: OvertakePhase = 'idle';
+  private passSide: OvertakeSide = 0;
+  private passTarget: Vehicle | null = null;
+  private passCooldown = 0;
+  private sideHoldTimer = 0;
+  private passLateralTarget = 0;
+  private passSpeedCap: number | null = null;
+  private passAttempts = 0;
+  private passCompleted = 0;
+  private passAborts = 0;
+  private passSideSwitches = 0;
+  private passGap: number | null = null;
+  private passClosingSpeed = 0;
+  private passClosingTime = Infinity;
+  private passBrakeReserve = Infinity;
+  private passSpaceLeft = 0;
+  private passSpaceRight = 0;
 
   constructor(car: Vehicle, track: Track, difficulty: Difficulty, seed: number) {
     this.car = car;
@@ -107,6 +160,172 @@ export class AIDriver {
     return this.profile;
   }
 
+  /** Overtake planner diagnostics (06.03). */
+  get overtake(): OvertakeSnapshot {
+    return {
+      phase: this.passPhase,
+      side: this.passSide,
+      target: this.passTarget,
+      gap: this.passGap,
+      closingSpeed: this.passClosingSpeed,
+      closingTimeSec: this.passClosingTime,
+      brakeReserveM: this.passBrakeReserve,
+      spaceLeftM: this.passSpaceLeft,
+      spaceRightM: this.passSpaceRight,
+      targetLateral: this.passLateralTarget,
+      attempts: this.passAttempts,
+      completed: this.passCompleted,
+      aborts: this.passAborts,
+      sideSwitches: this.passSideSwitches,
+    };
+  }
+
+  private abortPass(): void {
+    if (this.passPhase === 'committed') this.passAborts++;
+    this.passPhase = 'aborted';
+    this.passCooldown = ABORT_COOLDOWN_SEC;
+    this.passSide = 0;
+    this.passSpeedCap = null;
+  }
+
+  /**
+   * Overtake planner (06.03): pick the side with room beside the car
+   * ahead, hold it briefly, complete once clear, and abort when the
+   * corridor closes or braking reserve no longer covers the gap.
+   */
+  private planOvertake(dt: number, racers: Vehicle[], baseSpeed: number): void {
+    const car = this.car;
+    const track = this.track;
+    const proj = car.projection;
+    if (!proj) return;
+    this.passCooldown = Math.max(0, this.passCooldown - dt);
+    this.sideHoldTimer = Math.max(0, this.sideHoldTimer - dt);
+    this.passLateralTarget = 0;
+
+    let best: Vehicle | null = null;
+    let bestGap = Infinity;
+    let bestLat = 0;
+    let bestSpeed = 0;
+    for (const other of racers) {
+      if (other === car || !other.projection) continue;
+      const gap = lapGap(proj.along, other.projection.along, track.length);
+      if (gap <= 0 || gap > 45 || gap >= bestGap) continue;
+      const lat = other.projection.lateral - proj.lateral;
+      if (Math.abs(lat) > 4.2) continue;
+      best = other;
+      bestGap = gap;
+      bestLat = lat;
+      bestSpeed = other.velocity.length();
+    }
+
+    if (!best) {
+      // Passed the target: lapGap <= 0 means we are alongside or ahead.
+      if (this.passPhase === 'committed' && this.passTarget?.projection) {
+        const gapT = lapGap(proj.along, this.passTarget.projection.along, track.length);
+        if (gapT <= -2.5) {
+          this.passCompleted++;
+          this.passPhase = 'idle';
+          this.passSide = 0;
+          this.passTarget = null;
+          this.passCooldown = COMMIT_COOLDOWN_SEC;
+          this.passSpeedCap = null;
+          this.passGap = gapT;
+        } else if (gapT > 0) {
+          this.abortPass();
+        } else {
+          // Alongside: hold the chosen lane until fully clear.
+          this.passGap = gapT;
+          this.passLateralTarget = clamp(
+            this.passTarget.projection.lateral + this.passSide * PASS_CLEARANCE,
+            -track.halfWidth,
+            track.halfWidth,
+          );
+          this.passSpeedCap = Math.max(baseSpeed, this.passTarget.velocity.length() + 2.2);
+        }
+        return;
+      }
+      this.passGap = this.passPhase === 'committed' ? this.passGap : null;
+      this.passSpaceLeft = 0;
+      this.passSpaceRight = 0;
+      this.passClosingSpeed = 0;
+      this.passClosingTime = Infinity;
+      this.passBrakeReserve = Infinity;
+      if (this.passPhase === 'committed') this.abortPass();
+      else if (this.passPhase === 'aborted' && this.passCooldown <= 0) this.passPhase = 'idle';
+      return;
+    }
+
+    const speed = Math.max(0, car.velocity.length());
+    const gap = bestGap;
+    const obstacleLat = best.projection!.lateral;
+    const prevTarget = this.passTarget;
+    const committedSide = this.passPhase === 'committed' ? this.passSide : 0;
+    void committedSide;
+    void bestSpeed;
+    const space = (side: -1 | 1): number => {
+      const edge = side < 0 ? -track.halfWidth : track.halfWidth;
+      const laneLat = clamp(obstacleLat + side * PASS_CLEARANCE, -track.halfWidth, track.halfWidth);
+      return Math.min(Math.abs(laneLat - obstacleLat), Math.abs(edge - laneLat));
+    };
+    const leftSpace = space(-1);
+    const rightSpace = space(1);
+    this.passSpaceLeft = leftSpace;
+    this.passSpaceRight = rightSpace;
+    this.passTarget = best;
+    this.passGap = gap;
+    this.passClosingSpeed = speed - bestSpeed;
+    this.passClosingTime = this.passClosingSpeed > 0.05 ? gap / this.passClosingSpeed : Infinity;
+    const brakeReserve =
+      speed * speed - bestSpeed * bestSpeed + 2 * this.brakeDecel * Math.max(0, gap - 4.5);
+    this.passBrakeReserve = brakeReserve / (2 * Math.max(1, this.brakeDecel));
+
+    if (this.passPhase === 'committed' && prevTarget !== best) {
+      this.abortPass();
+      return;
+    }
+
+    if (this.passPhase === 'committed') {
+      const side = this.passSide;
+      const chosenSpace = side < 0 ? leftSpace : rightSpace;
+      const laneLat = clamp(obstacleLat + side * PASS_CLEARANCE, -track.halfWidth, track.halfWidth);
+      // Corridor closed, no braking reserve left, or still directly
+      // behind at close range (the move aside never happened): abort.
+      if (chosenSpace < ABORT_PASS_SPACE || this.passBrakeReserve < 0 || (gap < 6 && Math.abs(bestLat) < 2.0)) {
+        this.abortPass();
+      } else {
+        this.passLateralTarget = laneLat;
+        this.passSpeedCap = Math.max(baseSpeed, bestSpeed + 2.2);
+      }
+      return;
+    }
+
+    if (this.passPhase === 'aborted') {
+      if (this.passCooldown <= 0) this.passPhase = 'idle';
+      else return;
+    }
+    if (this.passCooldown > 0) return;
+    if (this.passClosingSpeed < 0.8 || this.sideHoldTimer > 0) return;
+    if (this.passBrakeReserve < 1.5 + 3.5 * this.profile.caution) return;
+
+    // Prefer the side with more room; a small bias keeps the racing line.
+    const lineLat = this.line.lateral[proj.index] ?? 0;
+    const leftScore = leftSpace + (lineLat < obstacleLat ? 0.25 : 0);
+    const rightScore = rightSpace + (lineLat > obstacleLat ? 0.25 : 0);
+    let side: OvertakeSide = 0;
+    if (leftSpace >= MIN_PASS_SPACE && leftScore >= rightScore) side = -1;
+    else if (rightSpace >= MIN_PASS_SPACE) side = 1;
+    else if (leftSpace >= MIN_PASS_SPACE) side = -1;
+    if (!side) return;
+
+    if (this.passSide && this.passSide !== side) this.passSideSwitches++;
+    this.passSide = side;
+    this.passPhase = 'committed';
+    this.passAttempts++;
+    this.sideHoldTimer = SIDE_HOLD_SEC;
+    this.passLateralTarget = clamp(obstacleLat + side * PASS_CLEARANCE, -track.halfWidth, track.halfWidth);
+    this.passSpeedCap = Math.max(baseSpeed, bestSpeed + 2.2);
+  }
+
   /** Compute the input for this frame. */
   think(dt: number, racers: Vehicle[]): CarInput {
     const car = this.car;
@@ -119,6 +338,25 @@ export class AIDriver {
     const speed = Math.max(0, car.velocity.length());
     const lookahead = 9 + speed * 0.72;
     const lineSteps = Math.round(lookahead / this.line.sampleSpacing);
+
+    // Speed limit from the racing-line profile (06.01), needed by the
+    // overtake planner before the steering target is chosen.
+    const horizon = (18 + speed * 1.5) * this.profile.horizonScale;
+    const profileSpeed = profileSpeedNow(
+      this.line,
+      proj.index,
+      car.spec.topSpeed * this.profile.speedUse,
+      this.brakeDecel,
+      horizon,
+    );
+    let targetSpeedBeforePass = Math.min(
+      car.spec.topSpeed * this.profile.speedUse,
+      Math.max(12, profileSpeed),
+    );
+    if (car.telemetry.surface === 'grass') targetSpeedBeforePass *= 0.6;
+
+    // 06.03: plan the pass first, then aim at its lateral target.
+    this.planOvertake(dt, racers, targetSpeedBeforePass);
 
     // Racing line (06.01): aim at the precomputed lateral offset for the
     // lookahead sample (entry/apex/exit already smoothed), plus a small
@@ -134,10 +372,10 @@ export class AIDriver {
     );
     this.targetLateral = targetLat;
 
-    const target = track.positionAt(proj.along + lookahead, this.targetLateral);
+    let target = track.positionAt(proj.along + lookahead, this.targetLateral);
 
-    // Avoid cars directly ahead.
-    let avoid = 0;
+    // Blocking (a rival directly ahead near the nose) still slows the
+    // car when no pass is committed.
     let blocking = 0;
     for (const other of racers) {
       if (other === car) continue;
@@ -149,9 +387,18 @@ export class AIDriver {
       const lateral = d.dot(car.right());
       if (Math.abs(lateral) > 3.4) continue;
       blocking = Math.max(blocking, 1 - dist / 22);
-      avoid -= Math.sign(lateral || 1) * (1 - dist / 22) * this.profile.aggression * 4.5;
     }
-    target.addScaledVector(proj.right, avoid);
+    const baseTargetLat = targetLat;
+    if (this.passPhase === 'committed') {
+      target = track.positionAt(proj.along + lookahead, this.passLateralTarget);
+      this.targetLateral = this.passLateralTarget;
+    } else if (this.passPhase === 'aborted' && this.passTarget) {
+      // Fall back in behind the leader instead of darting across.
+      const behind = this.passTarget.projection!.lateral;
+      const lat = clamp(0.65 * baseTargetLat + 0.35 * behind, -this.line.maxLateral, this.line.maxLateral);
+      target = track.positionAt(proj.along + lookahead, lat);
+      this.targetLateral = lat;
+    }
 
     const dx = target.x - car.position.x;
     const dz = target.z - car.position.z;
@@ -168,23 +415,10 @@ export class AIDriver {
     // If the car is basically sideways, ease off the throttle.
     const extremeSlip = Math.abs(slipAngle) > 0.85;
 
-    // Speed limit from the racing-line profile (06.01): back-propagated
-    // through the braking limit, so the car brakes early for corners
-    // (earlier still on a wet profile, whose limits are lower).
-    const horizon = (18 + speed * 1.5) * this.profile.horizonScale;
-    const profileSpeed = profileSpeedNow(
-      this.line,
-      proj.index,
-      car.spec.topSpeed * this.profile.speedUse,
-      this.brakeDecel,
-      horizon,
-    );
-    let targetSpeed = Math.min(
-      car.spec.topSpeed * this.profile.speedUse,
-      Math.max(12, profileSpeed),
-    );
-    if (blocking > 0.7) targetSpeed *= 1 - 0.16 * this.profile.caution;
-    if (car.telemetry.surface === 'grass') targetSpeed *= 0.6;
+    let targetSpeed = targetSpeedBeforePass;
+    if (this.passSpeedCap !== null) targetSpeed = Math.max(targetSpeed, this.passSpeedCap);
+
+    if (blocking > 0.7 && this.passPhase !== 'committed') targetSpeed *= 1 - 0.16 * this.profile.caution;
 
     let throttle = 0;
     let brake = 0;
