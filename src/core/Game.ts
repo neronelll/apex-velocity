@@ -19,6 +19,9 @@ import { CameraRig } from '../systems/CameraRig';
 import { RaceManager, type Racer } from '../systems/RaceManager';
 import { Progress } from '../systems/Progress';
 import { Achievements } from '../systems/Achievements';
+import { StartGate, trace } from '../systems/StartupTrace';
+import { FrameStats } from '../systems/FrameStats';
+import { SessionCounter } from './GameState';
 import { SkidMarks } from '../systems/SkidMarks';
 import { GhostCar, GhostRecorder } from '../systems/Ghost';
 import { HUD } from '../ui/HUD';
@@ -60,6 +63,12 @@ export class Game {
   private rig: CameraRig;
   private input = new Input();
   private driving = new Driving();
+  private startGate = new StartGate();
+  private frameStats = new FrameStats(240);
+  /** Dev-only load profile: empty | solo | nohud | nofx (?profile=...). */
+  private profileMode = new URLSearchParams(window.location.search).get('profile') ?? '';
+  private sessions = new SessionCounter();
+  private raceSession = 0;
   private dashElapsed = 0;
   private assistLabel = document.getElementById('assist-label');
   private audio = new AudioEngine();
@@ -247,8 +256,10 @@ export class Game {
     this.buildShowcase(this.ui.selection.trackId);
     this.ui.show('title');
 
-    // Debug handle for development builds.
+    // Debug handles for development builds.
     (window as unknown as { __game?: Game }).__game = this;
+    (window as unknown as { __apexFrameStats?: () => unknown }).__apexFrameStats = () =>
+      this.frameStats.summary(this.renderer ? 'webgl' : 'fallback-2d');
 
     if (this.renderer) this.renderer.setAnimationLoop(() => this.frame());
     else {
@@ -466,7 +477,9 @@ export class Game {
   }
 
   startRace(config: RaceConfig): void {
-    if (this.state === 'loading') return;
+    if (!this.startGate.begin(this.state)) return;
+    this.raceSession = this.sessions.next();
+    trace.beginRace();
     this.state = 'loading';
     this.photoMode = false;
     this.input.reset();
@@ -485,11 +498,18 @@ export class Game {
       requestAnimationFrame(async () => {
         try {
           await this.buildRace(config);
+          // The player may have left the menu while the track was building.
+          if (!this.sessions.isCurrent(this.raceSession)) {
+            this.startGate.end();
+            return;
+          }
           if (this.renderer) {
             if (this.playerCar && this.track) this.rig.update(.05,this.playerCar,this.track,false);
             await this.renderer.compileAsync(this.scene,this.rig.camera);
+            trace.raceMark('compiled');
             this.drawScene();
           }
+          trace.raceMark('first-frame');
           this.clock.getDelta();
           this.state = 'countdown';
           this.countdown = 3;
@@ -499,8 +519,11 @@ export class Game {
           this.resultsShown = false;
           this.bestBeforeRace = this.save.getBestLap(config.trackId);
           this.hud.show();
+          if (this.profileMode === 'nohud') document.getElementById('hud')?.classList.add('hidden');
+          if (this.profileMode === 'nofx') { this.fxEnabled = false; this.setQuality(0); }
           this.hud.resetTransient();
           this.ui.hideLoading();
+          this.startGate.end();
           if (this.photoMode) {
             this.state = 'paused';
             this.ui.hideAll();
@@ -511,6 +534,7 @@ export class Game {
           }
         } catch (err) {
           console.error('Failed to build race', err);
+          this.startGate.end();
           this.ui.hideLoading();
           this.quitToMenu();
           this.ui.toast('RACE UNAVAILABLE', 'The circuit could not be loaded');
@@ -523,6 +547,7 @@ export class Game {
     this.driving.reset();
     this.rig.camera.clearViewOffset();
     const track = this.prepareTrack(config.trackId);
+    trace.raceMark('geometry');
     const trackSpec = track.spec;
     if (this.renderer) {
       this.particles = new ParticleSystem();
@@ -546,6 +571,7 @@ export class Game {
     player.position.y = player.projection.surfaceY;
     player.syncTransform();
     this.scene.add(player.group);
+    if (this.profileMode === 'empty') this.scene.remove(player.group);
     this.playerCar = player;
     this.cars.push(player);
     this.fx.set(player, { smokeAccum: 0, sparkAccum: 0, lastImpact: 0 });
@@ -632,7 +658,8 @@ export class Game {
 
     let sliceStart = performance.now();
     let slot = 0;
-    for (let i = 0; i < 7; i++) {
+    const rivalCount = this.profileMode === 'solo' || this.profileMode === 'empty' ? 0 : 7;
+    for (let i = 0; i < rivalCount; i++) {
       if (performance.now()-sliceStart > 7) {
         await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         sliceStart = performance.now();
@@ -804,6 +831,7 @@ export class Game {
   }
 
   quitToMenu(): void {
+    this.sessions.cancel();
     this.state = 'menu';
     this.setRaceControls(false);
     this.hud.hide();
@@ -885,6 +913,10 @@ export class Game {
         this.updateRace(dt, rawDt);
       }
       this.drawScene();
+      if (this.save.data.settings.showFps) {
+        const info = this.renderer?.info.render;
+        this.frameStats.record(rawDt * 1000, info?.calls ?? 0, info?.triangles ?? 0);
+      }
     } catch (err) {
       console.error('Frame error', err);
     }
@@ -943,6 +975,7 @@ export class Game {
       }
       if (this.countdown <= 0) {
         this.state = 'racing';
+        trace.raceMark('go');
         this.setRaceControls(true);
         this.ui.hideAll();
         this.ui.setCountdown('GO', true);
@@ -1044,6 +1077,8 @@ export class Game {
       this.finishTimer += dt;
       if (this.finishTimer > 1.6 && !this.resultsShown) {
         this.resultsShown = true;
+        // A stale session cannot pay out or show results twice.
+        if (!this.sessions.isCurrent(this.raceSession)) return;
         const playerRacerState = race.player;
         if (playerRacerState) {
           const newBest =
