@@ -1,9 +1,110 @@
 /**
  * Fully synthesized audio: engine, tyres, wind, impacts and UI beeps.
  * No audio files are shipped, everything is built from oscillators and noise.
+ *
+ * Powertrain sound (10.03): the engine voice is planned by
+ * planEngineSound() into four named layers the AudioEngine then
+ * renders — idle (low rumble at rest), load (the working saw/square
+ * pair), lift-off (the softer blip when the throttle closes) and
+ * the gear blip. Electric cars get a sine whine layer instead of
+ * the comb.
  */
 
 import { clamp, damp } from '../utils/math';
+
+/** Powertrain categories the engine layers are tuned for (10.03). */
+export type PowertrainCategory = 'combustion' | 'electric';
+
+/** One frame of engine-layer targets, computed headlessly. */
+export interface EngineSoundPlan {
+  /** Master engine level 0..1 for this frame. */
+  gain: number;
+  /** Fundamental pitch in Hz after the category tuning. */
+  freq: number;
+  /** Second oscillator harmonic ratio (comb 1.505, electric 2.0). */
+  harmonic: number;
+  /** Sub-oscillator ratio of the fundamental (1/2 combustion, 1 electric). */
+  sub: number;
+  /** Low-pass cutoff in Hz. */
+  cutoff: number;
+  /** Idle layer level 0..1 (rises as the throttle closes at low rpm). */
+  idle: number;
+  /** Load layer level 0..1 (rises with throttle). */
+  load: number;
+  /** Lift-off layer level 0..1 (spike on throttle close, decays). */
+  liftoff: number;
+  /** Gear-shift layer level 0..1 (brief click at the shift instant). */
+  shiftBlip: number;
+  /** Electric whine layer level 0..1 (category electric only). */
+  whine: number;
+  /** Whine pitch in Hz (electric only). */
+  whineFreq: number;
+}
+
+/**
+ * Pure planner for the engine layers (10.03). Headless: tests call
+ * it with telemetry frames and check the category invariants.
+ *
+ * @param throttle 0..1 pedal this frame
+ * @param prevThrottle pedal last frame (lift-off detection)
+ * @param gearChanged true only on the frame the gearbox shifts
+ * @param speedRatio 0..1.2 of top speed
+ * @param rpm01 0..1 within the gear
+ * @param tone per-car pitch multiplier from the catalogue
+ */
+export function planEngineSound(opts: {
+  throttle: number;
+  prevThrottle: number;
+  gearChanged: boolean;
+  speedRatio: number;
+  rpm01: number;
+  tone?: number;
+  category?: PowertrainCategory;
+}): EngineSoundPlan {
+  const throttle = clamp(opts.throttle, 0, 1);
+  const prevThrottle = clamp(opts.prevThrottle, 0, 1);
+  const rpm01 = clamp(opts.rpm01, 0, 1);
+  const speedRatio = clamp(opts.speedRatio, 0, 1.2);
+  const tone = opts.tone ?? 1;
+  const category = opts.category ?? 'combustion';
+  const electric = category === 'electric';
+
+  // Fundamental: a low, close value so the layers never jump at start.
+  const base = 46 + rpm01 * 148;
+  const freq = base * tone;
+
+  // Idle layer: dominant at rest and on lift-off, gone under load.
+  const idle = clamp(1 - throttle * 1.6 - rpm01 * 0.35, 0, 1);
+  // Load layer: follows the pedal and rpm.
+  const load = clamp(0.25 + throttle * 0.75 + rpm01 * 0.2, 0, 1);
+  // Lift-off: the frame the pedal closes fast is a soft blip.
+  const closing = prevThrottle - throttle;
+  const liftoff = clamp(closing * 2.2, 0, 1) * clamp(1 - rpm01 * 0.3, 0, 1);
+  // Gear layer: a one-frame click at the shift.
+  const shiftBlip = opts.gearChanged ? 1 : 0;
+  // Electric whine: tracks speed, silent at rest.
+  const whine = electric ? clamp(speedRatio * 0.9 + throttle * 0.25, 0, 1) : 0;
+  const whineFreq = freq * 6 + speedRatio * 2400;
+
+  const gain = (0.04 + throttle * 0.07 + speedRatio * 0.03) * (electric ? 0.55 : 0.9);
+  const cutoff = electric
+    ? 900 + rpm01 * 1400 + throttle * 500
+    : 420 + rpm01 * 2200 + throttle * 900;
+
+  return {
+    gain,
+    freq,
+    harmonic: electric ? 2.0 : 1.505,
+    sub: electric ? 1.0 : 0.5,
+    cutoff,
+    idle,
+    load,
+    liftoff,
+    shiftBlip,
+    whine,
+    whineFreq,
+  };
+}
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -15,6 +116,14 @@ export class AudioEngine {
   private oscB: OscillatorNode | null = null;
   private subOsc: OscillatorNode | null = null;
   private clutterGain: GainNode | null = null;
+  // 10.03 layer gains (idle / load / liftoff / shift / whine).
+  private idleGain: GainNode | null = null;
+  private loadGain: GainNode | null = null;
+  private whineOsc: OscillatorNode | null = null;
+  private whineGain: GainNode | null = null;
+  private prevThrottle = 0;
+  private prevGear: number | null = null;
+  private category: PowertrainCategory = 'combustion';
 
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
@@ -59,7 +168,8 @@ export class AudioEngine {
     }
     this.noiseBuffer = buffer;
 
-    // --- engine ---
+    // --- engine (layered: idle sub through idleGain, load comb
+    // through loadGain, electric whine on its own sine) ---
     this.engineGain = ctx.createGain();
     this.engineGain.gain.value = 0;
     this.engineFilter = ctx.createBiquadFilter();
@@ -70,6 +180,8 @@ export class AudioEngine {
     this.oscA = ctx.createOscillator();
     this.oscA.type = 'sawtooth';
     this.oscA.frequency.value = 60;
+    this.loadGain = ctx.createGain();
+    this.loadGain.gain.value = 0.7;
 
     this.oscB = ctx.createOscillator();
     this.oscB.type = 'square';
@@ -82,15 +194,25 @@ export class AudioEngine {
     this.subOsc.frequency.value = 30;
     const subGain = ctx.createGain();
     subGain.gain.value = 0.5;
+    this.idleGain = ctx.createGain();
+    this.idleGain.gain.value = 0.8;
 
-    this.oscA.connect(this.engineFilter);
-    this.oscB.connect(bGain).connect(this.engineFilter);
-    this.subOsc.connect(subGain).connect(this.engineFilter);
+    this.whineOsc = ctx.createOscillator();
+    this.whineOsc.type = 'sine';
+    this.whineOsc.frequency.value = 400;
+    this.whineGain = ctx.createGain();
+    this.whineGain.gain.value = 0;
+
+    this.oscA.connect(this.loadGain).connect(this.engineFilter);
+    this.oscB.connect(bGain).connect(this.loadGain);
+    this.subOsc.connect(subGain).connect(this.idleGain).connect(this.engineFilter);
+    this.whineOsc.connect(this.whineGain).connect(this.engineGain);
     this.engineFilter.connect(this.engineGain).connect(this.master);
 
     this.oscA.start();
     this.oscB.start();
     this.subOsc.start();
+    this.whineOsc.start();
 
     // --- wind ---
     const windSrc = ctx.createBufferSource();
@@ -141,25 +263,56 @@ export class AudioEngine {
     return !this.muted;
   }
 
-  /** Called every frame while driving. */
-  updateEngine(speedRatio: number, rpmRatio: number, throttle: number, tone = 1): void {
+  /** Set the powertrain category before driving (10.03). */
+  setPowertrain(category: PowertrainCategory): void {
+    this.category = category;
+  }
+
+  /**
+   * Called every frame while driving. The layer targets come from
+   * planEngineSound (10.03); gear is compared here so the shift
+   * blip fires exactly once per change.
+   */
+  updateEngine(speedRatio: number, rpmRatio: number, throttle: number, tone = 1, gear?: number): void {
     if (!this.started || !this.ctx || !this.oscA || !this.oscB || !this.subOsc) return;
     const t = this.ctx.currentTime;
     this.currentTone = tone;
-    const base = 46 + rpmRatio * 148;
-    const freq = base * tone;
-    this.oscA.frequency.setTargetAtTime(freq, t, 0.04);
-    this.oscB.frequency.setTargetAtTime(freq * 1.505, t, 0.04);
-    this.subOsc.frequency.setTargetAtTime(freq * 0.5, t, 0.06);
+    const gearChanged = gear !== undefined && this.prevGear !== null && gear !== this.prevGear;
+    if (gear !== undefined) this.prevGear = gear;
+    const plan = planEngineSound({
+      throttle,
+      prevThrottle: this.prevThrottle,
+      gearChanged,
+      speedRatio,
+      rpm01: rpmRatio,
+      tone,
+      category: this.category,
+    });
+    this.prevThrottle = throttle;
+
+    this.oscA.frequency.setTargetAtTime(plan.freq, t, 0.04);
+    this.oscB.frequency.setTargetAtTime(plan.freq * plan.harmonic, t, 0.04);
+    this.subOsc.frequency.setTargetAtTime(plan.freq * plan.sub, t, 0.06);
 
     if (this.engineFilter) {
-      const cutoff = 420 + rpmRatio * 2200 + throttle * 900;
-      this.engineFilter.frequency.setTargetAtTime(cutoff, t, 0.06);
+      this.engineFilter.frequency.setTargetAtTime(plan.cutoff, t, 0.06);
     }
     if (this.engineGain) {
-      const g = (0.045 + throttle * 0.075 + speedRatio * 0.03) * 0.9;
-      this.engineGain.gain.setTargetAtTime(g, t, 0.05);
+      this.engineGain.gain.setTargetAtTime(plan.gain, t, 0.05);
     }
+    // Layers: idle sub rises at rest, load comb follows the pedal,
+    // liftoff adds a soft swell on throttle close.
+    if (this.idleGain) {
+      this.idleGain.gain.setTargetAtTime(0.35 + plan.idle * 0.65, t, 0.08);
+    }
+    if (this.loadGain) {
+      this.loadGain.gain.setTargetAtTime(clamp(0.25 + plan.load * 0.75 + plan.liftoff * 0.3, 0, 1.2), t, 0.05);
+    }
+    if (this.whineOsc && this.whineGain) {
+      this.whineOsc.frequency.setTargetAtTime(plan.whineFreq, t, 0.06);
+      this.whineGain.gain.setTargetAtTime(plan.whine * 0.06, t, 0.06);
+    }
+    if (plan.shiftBlip > 0) this.shift();
   }
 
   updateWind(speedRatio: number): void {

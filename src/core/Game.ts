@@ -1122,7 +1122,6 @@ export class Game {
     // During countdown the car is held: no throttle, no steering creep.
     // (Previously rivals drove off during countdown and the pack looked dead.)
     const racing = this.state === 'racing';
-    const gearBefore = player.telemetry.gear;
     let playerInput = Car.idle;
     // One tick of 1/60 s. Slow frames add steps up to a cap; what is left of
     // a very long frame is dropped and counted, never replayed.
@@ -1161,9 +1160,8 @@ export class Game {
 
     if (racing) this.updateRivalLods(dt);
 
-    if (this.state === 'racing' && playerInput.throttle > 0.1 && player.telemetry.gear !== gearBefore) {
-      this.audio.shift();
-    }
+    // Gear-shift click is fired inside the engine plan (10.03),
+    // so it lands exactly once per change.
     // Nitro whoosh on the rising edge only.
     if (this.state === 'racing' && player.telemetry.boostActive && !this.wasBoostActive) {
       this.audio.boostSound();
@@ -1182,7 +1180,9 @@ export class Game {
 
     // ---------------- audio ----------------
     const t = player.telemetry;
-    this.audio.updateEngine(t.speedRatio, t.rpm01, playerInput.throttle, player.spec.tone);
+    // 10.03: electric cars get the whine layer.
+    this.audio.setPowertrain(player.spec.className === 'Electric' ? 'electric' : 'combustion');
+    this.audio.updateEngine(t.speedRatio, t.rpm01, playerInput.throttle, player.spec.tone, t.gear);
     this.audio.updateWind(t.speedRatio);
     this.audio.updateTyres(clamp(t.slip * 1.4, 0, 1), t.surface !== 'road');
     if (t.impact > 0.08) {
