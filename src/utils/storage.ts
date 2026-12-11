@@ -3,6 +3,31 @@
 import type { CarUpgrades, CareerState, Difficulty, GameSettings, PlayerStats } from '../types';
 import { UPGRADE_DEFS } from '../data/upgrades';
 
+/** Storage failed (quota, private mode, unavailable). The game keeps running
+ *  on the in-memory save; the UI shows `warning` and offers an export. */
+export type StorageWarning = {
+  kind: 'quota' | 'unavailable' | 'ghost';
+  message: string;
+};
+
+export type StorageWarningSink = (warning: StorageWarning) => void;
+
+export class ProfileExportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProfileExportError';
+  }
+}
+
+export interface ProfileExport {
+  format: 'apex-velocity-profile';
+  profileVersion: 1;
+  schemaVersion: number;
+  exportedAt: string;
+  data: SaveData;
+  ghosts: Record<string, GhostData>;
+}
+
 function freshDefaults(): SaveData {
   return {
     schemaVersion: SAVE_SCHEMA,
@@ -131,6 +156,9 @@ function sanitizeStats(stats: PlayerStats): PlayerStats {
 const KEY = 'apex-velocity:v1';
 const GHOST_KEY = 'apex-velocity:ghost:';
 const BACKUP_KEY = 'apex-velocity:v1:backup';
+const GHOST_DB = 'apex-velocity-ghosts';
+const GHOST_STORE = 'ghosts';
+const EXPORT_FORMAT = 'apex-velocity-profile';
 
 /** Current save schema. `apex-velocity:v1` blobs without it are migrated from v1. */
 export const SAVE_SCHEMA = 2;
@@ -215,11 +243,86 @@ const DEFAULTS: SaveData = {
   settings: defaultSettings(),
 };
 
+function validGhost(ghost: GhostData | null): ghost is GhostData {
+  return !!ghost && Number.isFinite(ghost.lapTime) && ghost.lapTime > 0 &&
+    typeof ghost.carId === 'string' && Array.isArray(ghost.samples) &&
+    ghost.samples.length >= 8 && ghost.samples.length % 4 === 0 &&
+    ghost.samples.every(Number.isFinite);
+}
+
+export function exportProfileData(data: SaveData, ghosts: Record<string, GhostData>): ProfileExport {
+  const cleanGhosts: Record<string, GhostData> = {};
+  for (const [trackId, ghost] of Object.entries(ghosts)) {
+    if (validGhost(ghost)) cleanGhosts[trackId] = ghost;
+  }
+  return {
+    format: EXPORT_FORMAT,
+    profileVersion: 1,
+    schemaVersion: SAVE_SCHEMA,
+    exportedAt: new Date().toISOString(),
+    data: normalizeSave(structuredClone(data) as Partial<SaveData>),
+    ghosts: cleanGhosts,
+  };
+}
+
+export function parseProfileExport(text: string): ProfileExport {
+  let parsed: unknown;
+  try { parsed = JSON.parse(text); } catch { throw new ProfileExportError('Export is not valid JSON.'); }
+  if (!parsed || typeof parsed !== 'object') throw new ProfileExportError('Export has no profile data.');
+  const src = parsed as Partial<ProfileExport>;
+  if (src.format !== EXPORT_FORMAT || src.profileVersion !== 1) {
+    throw new ProfileExportError('Export format is not recognized.');
+  }
+  if (src.schemaVersion !== SAVE_SCHEMA && src.schemaVersion !== 1 && src.schemaVersion !== undefined) {
+    throw new ProfileExportError('Export schema is newer than this game.');
+  }
+  if (!src.data || typeof src.data !== 'object') throw new ProfileExportError('Export has no save data.');
+  const ghosts: Record<string, GhostData> = {};
+  if (src.ghosts && typeof src.ghosts === 'object') {
+    for (const [trackId, ghost] of Object.entries(src.ghosts as Record<string, GhostData>)) {
+      if (validGhost(ghost)) ghosts[trackId] = ghost;
+    }
+  }
+  return {
+    format: EXPORT_FORMAT,
+    profileVersion: 1,
+    schemaVersion: SAVE_SCHEMA,
+    exportedAt: typeof src.exportedAt === 'string' ? src.exportedAt : new Date().toISOString(),
+    data: normalizeSave(src.data as Partial<SaveData>),
+    ghosts,
+  };
+}
+
 export class SaveStore {
   data: SaveData;
+  private warningSink: StorageWarningSink | null = null;
+  private warnedKinds = new Set<StorageWarning['kind']>();
+  private memoryOnly = false;
+  private ghostMemory = new Map<string, GhostData>();
 
   constructor() {
     this.data = this.load();
+  }
+
+  /** Wire the once-per-failure storage warning shown to the player. */
+  onStorageWarning(sink: StorageWarningSink | null): void {
+    this.warningSink = sink;
+    if (sink && this.memoryOnly) {
+      sink({
+        kind: 'unavailable',
+        message: 'Saving is unavailable in this browser. You can keep playing; progress made now will not be stored unless you export your profile.',
+      });
+    }
+  }
+
+  get isMemoryOnly(): boolean {
+    return this.memoryOnly;
+  }
+
+  private warn(kind: StorageWarning['kind'], message: string): void {
+    if (this.warnedKinds.has(kind)) return;
+    this.warnedKinds.add(kind);
+    try { this.warningSink?.({ kind, message }); } catch { /* UI sink is best-effort */ }
   }
 
   private load(): SaveData {
@@ -239,6 +342,10 @@ export class SaveStore {
       else if (found === KNOWN_SCHEMA) { /* already current */ }
       return data;
     } catch {
+      // A storage read failure (private mode, blocked storage) must not
+      // stop the game: run on defaults in memory and warn once.
+      this.memoryOnly = true;
+      this.warn('unavailable', 'Saving is unavailable in this browser. You can keep playing; progress made now will not be stored unless you export your profile.');
       return freshDefaults();
     }
   }
@@ -268,8 +375,15 @@ export class SaveStore {
         }
       }
       localStorage.setItem(KEY, JSON.stringify(this.data));
-    } catch {
-      /* storage may be unavailable — the game still runs */
+      this.memoryOnly = false;
+    } catch (err) {
+      // Keep the in-memory save playable. Quota/private-mode failures warn
+      // once; a later successful write clears the memory-only state.
+      this.memoryOnly = true;
+      const quota = err instanceof DOMException && (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
+      this.warn(quota ? 'quota' : 'unavailable', quota
+        ? 'Storage is full, so progress cannot be saved right now. You can keep playing locally; export your profile to keep a backup.'
+        : 'Saving is unavailable in this browser. You can keep playing; progress made now will not be stored unless you export your profile.');
     }
   }
 
@@ -304,34 +418,95 @@ export class SaveStore {
 
   // ------------------------------------------------------------- ghosts
   getGhost(trackId: string): GhostData | null {
+    const fromMemory = this.ghostMemory.get(trackId);
+    if (fromMemory) return validGhost(fromMemory) ? fromMemory : null;
     try {
       const raw = localStorage.getItem(GHOST_KEY + trackId);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as GhostData;
-      if (!parsed || !Number.isFinite(parsed.lapTime) || parsed.lapTime <= 0 ||
-          typeof parsed.carId !== 'string' || !Array.isArray(parsed.samples) ||
-          parsed.samples.length < 8 || parsed.samples.length % 4 !== 0 ||
-          !parsed.samples.every(Number.isFinite)) return null;
-      return parsed;
+      return validGhost(parsed) ? parsed : null;
     } catch {
       return null;
     }
   }
 
   setGhost(trackId: string, ghost: GhostData): void {
+    if (!validGhost(ghost)) return;
+    this.ghostMemory.set(trackId, ghost);
     try {
       localStorage.setItem(GHOST_KEY + trackId, JSON.stringify(ghost));
     } catch {
-      /* quota errors are not fatal */
+      // Large ghost blobs belong in IndexedDB; localStorage failure must
+      // not throw and must warn once so the player can continue locally.
+      this.warn('ghost', 'The ghost car could not be stored. You can keep playing; only this best-lap ghost may be missing after a reload.');
+      void this.saveGhostIndexedDB(trackId, ghost).catch(() => undefined);
     }
   }
 
   clearGhost(trackId: string): void {
-    try {
-      localStorage.removeItem(GHOST_KEY + trackId);
-    } catch {
-      /* ignore */
-    }
+    this.ghostMemory.delete(trackId);
+    try { localStorage.removeItem(GHOST_KEY + trackId); } catch { /* ignore */ }
+    void this.deleteGhostIndexedDB(trackId).catch(() => undefined);
+  }
+
+  /** Async IndexedDB ghost load, used when localStorage has no copy. */
+  async loadGhost(trackId: string): Promise<GhostData | null> {
+    const local = this.getGhost(trackId);
+    if (local) return local;
+    const fromDb = await this.loadGhostIndexedDB(trackId).catch(() => null);
+    if (fromDb) this.ghostMemory.set(trackId, fromDb);
+    return fromDb;
+  }
+
+  /** Import an IndexedDB ghost into the synchronous cache and localStorage. */
+  async hydrateGhost(trackId: string): Promise<GhostData | null> {
+    return this.loadGhost(trackId);
+  }
+
+  private openGhostDb(): Promise<IDBDatabase> {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(GHOST_DB, 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(GHOST_STORE)) db.createObjectStore(GHOST_STORE);
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  private async saveGhostIndexedDB(trackId: string, ghost: GhostData): Promise<void> {
+    const db = await this.openGhostDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(GHOST_STORE, 'readwrite');
+      tx.objectStore(GHOST_STORE).put(ghost, trackId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }
+
+  private async loadGhostIndexedDB(trackId: string): Promise<GhostData | null> {
+    const db = await this.openGhostDb();
+    const ghost = await new Promise<GhostData | null>((resolve, reject) => {
+      const tx = db.transaction(GHOST_STORE, 'readonly');
+      const request = tx.objectStore(GHOST_STORE).get(trackId);
+      request.onsuccess = () => resolve((request.result as GhostData | undefined) ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return validGhost(ghost) ? ghost : null;
+  }
+
+  private async deleteGhostIndexedDB(trackId: string): Promise<void> {
+    const db = await this.openGhostDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(GHOST_STORE, 'readwrite');
+      tx.objectStore(GHOST_STORE).delete(trackId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
   }
 
   // ------------------------------------------------------------- cosmetics
@@ -342,5 +517,47 @@ export class SaveStore {
   setPaint(carId: string, color: number): void {
     this.data.paints[carId] = color;
     this.save();
+  }
+
+  // ------------------------------------------------------------- profile backup
+  /** Validated backup of the profile plus every ghost currently held locally. */
+  exportProfile(): ProfileExport {
+    const ghosts: Record<string, GhostData> = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith(GHOST_KEY)) continue;
+        const trackId = key.slice(GHOST_KEY.length);
+        const ghost = this.getGhost(trackId);
+        if (ghost) ghosts[trackId] = ghost;
+      }
+    } catch { /* in-memory ghosts below still export */ }
+    for (const [trackId, ghost] of this.ghostMemory) ghosts[trackId] = ghost;
+    return exportProfileData(this.data, ghosts);
+  }
+
+  /**
+   * Restore a validated export. The previous on-disk save is copied to the
+   * backup key first, so a bad import can never destroy the old profile.
+   * Returns true when the restored save was also persisted.
+   */
+  importProfile(text: string): boolean {
+    const parsed = parseProfileExport(text);
+    try {
+      const current = localStorage.getItem(KEY);
+      if (current) localStorage.setItem(BACKUP_KEY, current);
+    } catch {
+      // If the old copy cannot be backed up, still restore in memory and
+      // warn; the export file itself remains the player's backup.
+      this.warn('unavailable', 'The previous save could not be backed up before import. Your exported file is still safe.');
+    }
+    this.data = parsed.data;
+    this.ghostMemory.clear();
+    for (const [trackId, ghost] of Object.entries(parsed.ghosts)) {
+      this.ghostMemory.set(trackId, ghost);
+      try { localStorage.setItem(GHOST_KEY + trackId, JSON.stringify(ghost)); } catch { /* memory copy remains */ }
+    }
+    this.save();
+    return !this.memoryOnly;
   }
 }

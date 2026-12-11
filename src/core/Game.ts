@@ -268,7 +268,9 @@ export class Game {
         this.fxEnabled = s.speedFx;
         this.syncFpsVisibility();
       },
+      storageWarning: (message) => this.ui.storageWarning(message),
     });
+    this.save.onStorageWarning((warning) => this.ui.storageWarning(warning.message));
     this.profileUI.bindSettings();
 
     this.speedLines = document.getElementById('speed-lines');

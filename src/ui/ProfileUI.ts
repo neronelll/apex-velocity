@@ -13,6 +13,7 @@ export interface SettingsActions {
   volumeChanged: (v: number) => void;
   qualityChanged: (q: QualityMode) => void;
   settingsChanged: (s: GameSettings) => void;
+  storageWarning?: (message: string) => void;
 }
 
 const el = <T extends HTMLElement>(id: string): T => {
@@ -35,6 +36,9 @@ export class ProfileUI {
   private ghostToggle = document.getElementById('set-ghost') as HTMLInputElement | null;
   private fpsToggle = document.getElementById('set-fps') as HTMLInputElement | null;
   private infoEl = document.getElementById('set-info');
+  private exportBtn = document.getElementById('profile-export') as HTMLButtonElement | null;
+  private importInput = document.getElementById('profile-import') as HTMLInputElement | null;
+  private backupNoteEl = document.getElementById('profile-backup-note');
 
   constructor(
     private save: SaveStore,
@@ -88,6 +92,7 @@ export class ProfileUI {
 
   // ------------------------------------------------------------ settings
   bindSettings(): void {
+    this.bindProfileBackup();
     const settings = this.save.data.settings;
     for (const key of ['autoGas','steeringAssist'] as const) {
       const toggle = document.getElementById(key) as HTMLInputElement;
@@ -155,6 +160,50 @@ export class ProfileUI {
         this.save.save();
       });
     }
+  }
+
+  private bindProfileBackup(): void {
+    if (this.exportBtn) {
+      this.exportBtn.onclick = () => {
+        try {
+          const text = JSON.stringify(this.save.exportProfile(), null, 2);
+          const blob = new Blob([text], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = 'apex-velocity-profile.json';
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          URL.revokeObjectURL(url);
+          this.setBackupNote('Profile exported. Keep the file somewhere safe.');
+        } catch {
+          this.setBackupNote('Export failed. Your current save was not changed.');
+          this.actions.storageWarning?.('Profile export failed.');
+        }
+      };
+    }
+    if (this.importInput) {
+      this.importInput.addEventListener('change', () => {
+        const file = this.importInput?.files?.[0];
+        if (!file) return;
+        void file.text().then((text) => {
+          try {
+            const persisted = this.save.importProfile(text);
+            this.setBackupNote(persisted
+              ? 'Profile restored and saved.'
+              : 'Profile restored for this session; saving is unavailable, so export it again to keep a copy.');
+          } catch {
+            this.setBackupNote('That file is not a valid Apex Velocity profile. Your current save was not changed.');
+          }
+        }).catch(() => this.setBackupNote('That file could not be read. Your current save was not changed.'));
+        this.importInput!.value = '';
+      });
+    }
+  }
+
+  private setBackupNote(text: string): void {
+    if (this.backupNoteEl) this.backupNoteEl.textContent = text;
   }
 
   renderSettings(): void {

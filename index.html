@@ -515,6 +515,18 @@ THE SOFTWARE.
               </div>
               <label class="toggle"><input type="checkbox" id="set-fps" /><span></span></label>
             </div>
+            <div class="settings-row">
+              <div class="s-text">
+                <div class="s-title">PROFILE BACKUP</div>
+                <div class="s-sub">Export or restore a validated profile file, including ghosts.</div>
+              </div>
+              <div class="chips">
+                <button class="chip" id="profile-export">EXPORT</button>
+                <label class="chip" for="profile-import">IMPORT</label>
+                <input type="file" id="profile-import" accept="application/json,.json" hidden />
+              </div>
+            </div>
+            <div class="settings-note" id="profile-backup-note">The previous save is backed up before an import replaces it.</div>
             <div class="settings-note" id="set-info">—</div>
           </div>
         </div>

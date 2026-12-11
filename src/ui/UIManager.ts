@@ -421,6 +421,13 @@ export class UIManager {
     });
   }
 
+  /** One-line storage warning: the game continues locally, data at risk. */
+  storageWarning(message: string): void {
+    this.toast('SAVE WARNING', message, '⚠');
+    const status = document.getElementById('save-status');
+    if (status) status.textContent = 'SAVE UNAVAILABLE — export your profile in Settings';
+  }
+
   /** Short popup used for achievements and records. */
   toast(title: string, text: string, icon = '✓'): void {
     const host = document.getElementById('toasts');
