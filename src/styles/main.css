@@ -1065,15 +1065,37 @@ body {
 }
 
 .difficulty-select,
-.lap-select {
+.lap-select,
+.assist-select {
   display: flex;
   align-items: center;
   gap: 7px;
 }
 
 .difficulty-select .label,
-.lap-select .label {
+.lap-select .label,
+.assist-select .label {
   margin-right: 4px;
+}
+
+.assist-profile-note {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--cyan);
+}
+
+.partner-chip {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
 }
 
 .chip {

@@ -75,7 +75,10 @@ export class Achievements {
     switch (ev.type) {
       case 'race': {
         this.unlock('first-race');
-        if (ev.position === 1) {
+        // Idle-only driving (assists alone) never counts as a rated win:
+        // no first-win / elite / stock-win / grand-slam credit (04.03).
+        const ratedWin = ev.position === 1 && ev.ratedWin !== false;
+        if (ratedWin) {
           this.unlock('first-win');
           if (ev.difficulty === 'elite') this.unlock('elite-win');
           if (ev.stock) this.unlock('stock-win');
@@ -85,7 +88,7 @@ export class Achievements {
         if (ev.topSpeed >= 250) this.unlock('speed-250');
         if (ev.bestDrift >= 5000) this.unlock('drift-5k');
         const catalogue = catalogueTrackIds(ev.catalogueVersion ?? 1);
-        if (catalogue.every((id) => stats.tracksWon.includes(id))) this.unlock('grand-slam');
+        if (ratedWin && catalogue.every((id) => stats.tracksWon.includes(id))) this.unlock('grand-slam');
         if (ev.isRecord) this.unlock('record');
         if (stats.distanceKm >= 50) this.unlock('marathon');
         if (this.save.data.money >= 10000) this.unlock('rich-10k');
@@ -133,16 +136,19 @@ export class Achievements {
     stock: boolean;
     isRecord: boolean;
     catalogueVersion?: number;
+    /** Player gave at least one real command this race (04.03). */
+    ratedWin?: boolean;
   }): void {
     const stats = this.save.data.stats;
+    const ratedWin = opts.position === 1 && opts.ratedWin !== false;
     stats.races += 1;
-    if (opts.position === 1) stats.wins += 1;
+    if (ratedWin) stats.wins += 1;
     if (opts.position <= 3) stats.podiums += 1;
     stats.topSpeed = Math.max(stats.topSpeed, opts.topSpeed);
     stats.distanceKm += opts.distanceKm;
     stats.driftPoints += opts.driftPoints;
     stats.earned += opts.earnedTotal;
-    if (opts.position === 1 && !stats.tracksWon.includes(opts.trackId)) {
+    if (ratedWin && !stats.tracksWon.includes(opts.trackId)) {
       stats.tracksWon.push(opts.trackId);
     }
     this.save.save();
@@ -157,6 +163,7 @@ export class Achievements {
       stock: opts.stock,
       isRecord: opts.isRecord,
       catalogueVersion: opts.catalogueVersion,
+      ratedWin: opts.ratedWin,
     });
     if (opts.earned >= 0) this.check({ type: 'money', total: this.save.data.money });
   }

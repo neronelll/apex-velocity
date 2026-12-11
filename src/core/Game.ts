@@ -1,10 +1,11 @@
 import { drawCoast } from './CoastView';
-import { Driving, updateDrafts } from './Driving';
+
 import { drawTop } from './TopView';
 /** Game orchestrator: scenes, race lifecycle, effects and the main loop. */
 
 import * as THREE from 'three';
 import { Input } from './Input';
+import { Driving, DriverActivity, describeAssistProfile, isFullAssist, updateDrafts } from './Driving';
 import { AudioEngine } from './Audio';
 import { SaveStore } from '../utils/storage';
 import { CARS, RIVAL_COLORS, RIVAL_NAMES, getCar } from '../data/cars';
@@ -70,6 +71,7 @@ export class Game {
   private rig: CameraRig;
   private input = new Input();
   private driving = new Driving();
+  private driverActivity = new DriverActivity();
   private startGate = new StartGate();
   private frameStats = new FrameStats(240);
   /** Dev-only load profile: empty | solo | nohud | nofx (?profile=...). */
@@ -269,6 +271,7 @@ export class Game {
         this.syncFpsVisibility();
       },
       storageWarning: (message) => this.ui.storageWarning(message),
+      assistsChanged: () => this.ui.refreshAssistProfile(),
     });
     this.save.onStorageWarning((warning) => this.ui.storageWarning(warning.message));
     this.profileUI.bindSettings();
@@ -584,6 +587,7 @@ export class Game {
           this.finishTimer = 0;
           this.resultsShown = false;
           this.bestBeforeRace = this.save.getBestLap(config.trackId, getCar(config.carId).className, this.rulesProfileFor(config));
+          this.driverActivity.reset();
           this.hud.show();
           if (this.profileMode === 'nohud') document.getElementById('hud')?.classList.add('hidden');
           if (this.profileMode === 'nofx') { this.fxEnabled = false; this.setQuality(0); }
@@ -1079,7 +1083,9 @@ export class Game {
     for (let n = 0; n < steps && this.state !== 'countdown'; n++) {
       this.events.tick += 1;
       if (racing) {
-        playerInput = this.driving.sample(this.input.sample(step), player, track, this.save.data.settings, step);
+        const rawInput = this.input.sample(step);
+        this.driverActivity.observe(rawInput, step);
+        playerInput = this.driving.sample(rawInput, player, track, this.save.data.settings, step);
         updateDrafts(this.cars, step);
       }
       for (const racer of this.racers) {
@@ -1184,7 +1190,9 @@ export class Game {
             return;
           }
 
-          this.save.setBestPosition(trackId, playerRacerState.position);
+          const playerDrove = this.driverActivity.hasDriven();
+          const idleWin = playerRacerState.position === 1 && !playerDrove;
+          if (!idleWin) this.save.setBestPosition(trackId, playerRacerState.position);
 
           const reward = raceReward({
             position: playerRacerState.position,
@@ -1205,6 +1213,7 @@ export class Game {
               ? { trackId, order: orderForCareer, playerTime: playerRacerState.finishTime }
               : undefined,
             stageCount: stageCountAll,
+            playerDrove,
           });
           // A repeat (results re-entered) still shows the same earned text,
           // but the money and the counters are only applied once.
@@ -1227,19 +1236,24 @@ export class Game {
               stock,
               isRecord: newBest,
               catalogueVersion: cfg.catalogueVersion ?? TRACK_CATALOGUE_VERSION,
+              ratedWin: payout.ratedWin,
             });
           }
           let points = payout.points;
-          if (careerRace && payout.applied && payout.outcome?.won) {
+          if (careerRace && payout.applied && payout.outcome?.won && payout.ratedWin) {
             this.achievements.check({ type: 'career-win' });
           }
 
           this.ui.setMoney(this.progress.money);
+          const assistSettings = this.save.data.settings;
           this.ui.showResults(race, playerRacerState, newBest, {
             money: earned,
             points,
             career: careerRace,
             bestLap: newBest,
+            assists: describeAssistProfile(assistSettings),
+            fullAssists: isFullAssist(assistSettings),
+            ratedWin: payout.ratedWin,
           });
           this.hud.hide();
         }

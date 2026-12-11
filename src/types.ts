@@ -174,10 +174,14 @@ export interface RaceConfig {
 
 export type QualityMode = 'auto' | 'low' | 'medium' | 'high';
 
+export type AssistProfile = 'comfort' | 'sport' | 'pure';
+
 export interface GameSettings {
   autoGas: boolean;
   steeringAssist: boolean;
   brakeAssist: 'off' | 'low' | 'high';
+  /** Assist profile preset applied on top of the toggles (04.03). */
+  assistProfile?: AssistProfile;
   quality: QualityMode;
   ghost: boolean;
   speedFx: boolean;

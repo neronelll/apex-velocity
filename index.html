@@ -411,6 +411,7 @@ THE SOFTWARE.
               <span class="label">PAINT</span>
               <div class="paint-swatches" id="paint-swatches"></div>
             </div>
+            <span class="label">RACING PROFILE</span><span id="garage-assist-profile" class="assist-profile-note">—</span>
             <button class="btn btn-primary btn-wide" data-action="start-race">RACE THIS CAR ▶</button>
           </div>
         </div>
@@ -436,6 +437,9 @@ THE SOFTWARE.
             <button class="chip" data-laps="2">2</button>
             <button class="chip active" data-laps="3">3</button>
             <button class="chip" data-laps="5">5</button>
+          </div>
+          <div class="assist-select" id="assist-profile-select">
+            <span class="label">ASSISTS</span><span id="tracks-assist-profile" class="assist-profile-note">—</span>
           </div>
           <button class="btn" data-action="start-race-timetrial">TIME TRIAL</button>
           <button class="btn btn-primary" data-action="start-race">START RACE ▶</button>
@@ -478,6 +482,7 @@ THE SOFTWARE.
           <div class="settings-card"><div class="settings-row"><div class="s-text"><div class="s-title">AUTO GAS</div><div class="s-sub">Release the brake to accelerate.</div></div><label class="toggle"><input aria-label="AUTO GAS" type="checkbox" id="autoGas" /><span></span></label></div>
 <div class="settings-row"><div class="s-text"><div class="s-title">BRAKE ASSIST</div><div class="s-sub">Slows before corners. High brakes earlier.</div></div><div class="chips"><button class="chip" data-assist="off">OFF</button><button class="chip" data-assist="low">LOW</button><button class="chip" data-assist="high">HIGH</button></div></div>
 <div class="settings-row"><div class="s-text"><div class="s-title">STEERING ASSIST</div><div class="s-sub">Gentle corrections and smoother high-speed turns.</div></div><label class="toggle"><input aria-label="STEERING ASSIST" type="checkbox" id="steeringAssist" /><span></span></label></div>
+<div class="settings-row"><div class="s-text"><div class="s-title">ASSIST PROFILE</div><div class="s-sub" id="set-assist-profile-note">—</div></div><div class="chips"><button class="chip" data-assist-profile="comfort">COMFORT</button><button class="chip" data-assist-profile="sport">SPORT</button><button class="chip" data-assist-profile="pure">PURE</button></div></div>
 
             <div class="settings-row">
               <div class="s-text">

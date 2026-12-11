@@ -87,6 +87,7 @@ function sanitizeCareer(raw: unknown): CareerState | null {
 function normalizeSave(parsed: Partial<SaveData>): SaveData {
   const settings = { ...defaultSettings(), speedFx: parsed.fxEnabled ?? DEFAULTS.fxEnabled, ...(parsed.settings ?? {}) };
   if (settings.quality !== 'auto' && settings.quality !== 'low' && settings.quality !== 'medium' && settings.quality !== 'high') settings.quality = 'auto';
+  if (settings.assistProfile !== 'comfort' && settings.assistProfile !== 'sport' && settings.assistProfile !== 'pure') delete settings.assistProfile;
   if (settings.brakeAssist !== 'off' && settings.brakeAssist !== 'low' && settings.brakeAssist !== 'high') settings.brakeAssist = 'high';
   const stats = { ...emptyStats(), ...(parsed.stats ?? {}) };
   stats.tracksWon = Array.isArray(stats.tracksWon) ? stats.tracksWon.filter((t) => typeof t === 'string') : [];
@@ -222,7 +223,7 @@ export const emptyStats = (): PlayerStats => ({
 });
 
 export const defaultSettings = (): GameSettings => ({
-  quality: 'auto', autoGas: true, steeringAssist: true, brakeAssist: 'high',
+  quality: 'auto', autoGas: true, steeringAssist: true, brakeAssist: 'high', assistProfile: 'comfort',
   ghost: true,
   speedFx: true,
   showFps: false,

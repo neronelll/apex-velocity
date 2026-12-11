@@ -126,6 +126,33 @@ describe('03.04 atomic race payout', () => {
     expect(data.career?.stage).toBe(2);
   });
 
+  it('an idle-only first-place finish pays money but never counts as a rated win (04.03)', () => {
+    const data = freshData();
+    const payout = new RacePayout({
+      load: () => structuredClone(data) as PayoutSaveData,
+      persist: (next) => Object.assign(data, structuredClone(next)),
+    });
+
+    const idle = payout.settle({
+      raceId: 'race:idle', position: 1, money: 1000, trackId: 'costa-aurora', playerDrove: false,
+    });
+    expect(idle.applied).toBe(true);
+    expect(idle.ratedWin).toBe(false);
+    expect(data.money).toBe(1500);
+    expect(data.races).toBe(1);
+    expect(data.wins).toBe(0);
+
+    const driven = payout.settle({
+      raceId: 'race:driven', position: 1, money: 500, trackId: 'costa-aurora', playerDrove: true,
+    });
+    expect(driven.ratedWin).toBe(true);
+    expect(data.wins).toBe(1);
+
+    const repeat = payout.settle({ raceId: 'race:idle', position: 1, money: 1000, trackId: 'costa-aurora', playerDrove: false });
+    expect(repeat.ratedWin).toBe(false);
+    expect(data.wins).toBe(1);
+  });
+
   it('stage points are stable on a repeat so results text does not change', () => {
     const data = freshData();
     data.career = stageCareer();

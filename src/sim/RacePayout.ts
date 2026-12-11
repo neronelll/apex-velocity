@@ -27,6 +27,8 @@ export interface RacePayoutResult {
   balance: number;
   /** Championship points gained (0 outside a career stage). */
   points: number;
+  /** True when the finish counted as a rated win (position 1 and the player drove at least once, 04.03). */
+  ratedWin: boolean;
   outcome?: PayoutOutcome;
 }
 
@@ -83,10 +85,13 @@ export class RacePayout {
     trackId: string;
     stage?: PayoutCareerStage;
     stageCount?: number;
+    /** Player gave at least one real command this race; idle-only finishes never count as rated wins (04.03). Defaults to true for older callers. */
+    playerDrove?: boolean;
   }): RacePayoutResult {
     const data = this.deps.load();
     if (!data) throw new Error('RacePayout: no save data loaded');
 
+    const ratedWin = input.position === 1 && input.playerDrove !== false;
     if (data.paidRaceIds.includes(input.raceId)) {
       return {
         money: input.money,
@@ -94,6 +99,7 @@ export class RacePayout {
         applied: false,
         balance: data.money,
         points: input.stage ? pointsForStage(input.stage) : 0,
+        ratedWin,
       };
     }
 
@@ -102,7 +108,7 @@ export class RacePayout {
       ...data,
       money: Math.max(0, data.money + Math.round(input.money)),
       races: data.races + 1,
-      wins: data.wins + (input.position === 1 ? 1 : 0),
+      wins: data.wins + (ratedWin ? 1 : 0),
       earned: data.earned + Math.max(0, Math.round(input.money)),
       paidRaceIds: [...data.paidRaceIds, input.raceId],
       career: data.career ? structuredClone(data.career) : null,
@@ -150,6 +156,7 @@ export class RacePayout {
       applied: true,
       balance: next.money,
       points,
+      ratedWin,
       outcome,
     };
   }

@@ -14,6 +14,8 @@ export type AchievementEvent =
       isRecord: boolean;
       /** Versioned catalogue the race series was started under (03.06). */
       catalogueVersion?: number;
+      /** True when the player actually drove at least once (04.03); idle-only drives never count as wins. */
+      ratedWin?: boolean;
     }
   | { type: 'purchase'; level: number }
   | { type: 'money'; total: number }

@@ -8,12 +8,16 @@ import type { GameSettings, QualityMode } from '../types';
 import { ACHIEVEMENTS } from '../systems/Achievements';
 import { TRACKS } from '../data/tracks';
 import { formatShortTime } from '../utils/math';
+import { assistProfileFor, ASSIST_PROFILES } from '../core/Driving';
+import type { AssistProfile } from '../types';
 
 export interface SettingsActions {
   volumeChanged: (v: number) => void;
   qualityChanged: (q: QualityMode) => void;
   settingsChanged: (s: GameSettings) => void;
   storageWarning?: (message: string) => void;
+  /** Fired after any assist-related change so pre-race screens can refresh (04.03). */
+  assistsChanged?: () => void;
 }
 
 const el = <T extends HTMLElement>(id: string): T => {
@@ -97,7 +101,7 @@ export class ProfileUI {
     for (const key of ['autoGas','steeringAssist'] as const) {
       const toggle = document.getElementById(key) as HTMLInputElement;
       toggle.checked = settings[key];
-      toggle.onchange = () => { settings[key] = toggle.checked; this.save.save(); };
+      toggle.onchange = () => { settings[key] = toggle.checked; this.save.save(); this.actions.assistsChanged?.(); };
     }
     const buttons = document.querySelectorAll<HTMLButtonElement>('[data-assist]');
     const sync = () => buttons.forEach(b => {
@@ -109,8 +113,22 @@ export class ProfileUI {
       settings.brakeAssist = b.dataset.assist as GameSettings['brakeAssist'];
       this.save.save();
       sync();
+      this.actions.assistsChanged?.();
     });
     sync();
+
+    // Assist profile preset (04.03): comfort / sport / pure limit the
+    // correction and braking horizon; the individual toggles above stay
+    // the source of truth for on/off and can be overridden by the preset.
+    document.querySelectorAll<HTMLButtonElement>('[data-assist-profile]').forEach((chip) => {
+      chip.onclick = () => {
+        settings.assistProfile = chip.dataset.assistProfile as AssistProfile;
+        this.save.save();
+        this.syncAssistProfileChips();
+        this.actions.assistsChanged?.();
+      };
+    });
+    this.syncAssistProfileChips();
 
     if (this.volume) {
       this.volume.value = String(Math.round(this.save.data.volume * 100));
@@ -217,6 +235,22 @@ export class ProfileUI {
     if (this.infoEl) {
       this.infoEl.textContent = 'AUTO drops shadows and particles when the frame rate falls.';
     }
+    this.syncAssistProfileChips();
+    const note = document.getElementById('set-assist-profile-note');
+    if (note) {
+      const p = assistProfileFor(s);
+      const limits = ASSIST_PROFILES[p];
+      note.textContent = `${p.toUpperCase()} · steering ${Math.round(limits.steeringCorrection * 100)}% · brake ${limits.brakeLateral}m/s²`;
+    }
+  }
+
+  private syncAssistProfileChips(): void {
+    const active = assistProfileFor(this.save.data.settings);
+    document.querySelectorAll<HTMLButtonElement>('[data-assist-profile]').forEach((chip) => {
+      const on = chip.dataset.assistProfile === active;
+      chip.classList.toggle('active', on);
+      chip.setAttribute('aria-pressed', String(on));
+    });
   }
 
   private markQuality(q: QualityMode): void {

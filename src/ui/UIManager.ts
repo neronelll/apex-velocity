@@ -10,6 +10,7 @@ import { Track } from '../world/Track';
 import { createCarModel, type CarModel } from '../entities/CarModel';
 import { Minimap, outlineCache } from './Minimap';
 import { formatShortTime, ordinal } from '../utils/math';
+import { describeAssistProfile } from '../core/Driving';
 
 const PAINT_COLORS = [0xc6ff2e, 0xff2e63, 0x00f0ff, 0xffb02e, 0x9d6bff, 0x2ee6a8, 0xf2f5f7, 0x2f3cff];
 import type { RaceManager, Racer } from '../systems/RaceManager';
@@ -33,6 +34,9 @@ export interface RaceReward {
   points: number;
   career: boolean;
   bestLap: boolean;
+  assists?: string;
+  fullAssists?: boolean;
+  ratedWin?: boolean;
 }
 
 export interface UIActions {
@@ -447,6 +451,16 @@ export class UIManager {
     const car = getCar(this.selection.carId);
     this.garageTrackName.textContent = track.name;
     this.tracksCarName.textContent = car.name;
+    this.refreshAssistProfile();
+  }
+
+  /** Show the active assist profile on the pre-race screens (04.03). */
+  refreshAssistProfile(): void {
+    const text = describeAssistProfile(this.save.data.settings);
+    for (const id of ['garage-assist-profile', 'tracks-assist-profile']) {
+      const node = document.getElementById(id);
+      if (node) node.textContent = text;
+    }
   }
 
   private getTrackModel(id: string): Track {
@@ -710,6 +724,9 @@ export class UIManager {
         `<span class="reward-chip">+$${reward.money}</span>`,
         reward.bestLap ? '<span class="reward-chip alt">BEST LAP +$150</span>' : '',
         reward.career ? `<span class="reward-chip alt">+${reward.points} PTS</span>` : '',
+        reward.fullAssists ? '<span class="reward-chip alt">FULL ASSISTS</span>' : '',
+        reward.ratedWin === false ? '<span class="partner-chip">UNRANKED FINISH</span>' : '',
+        reward.assists ? `<span class="partner-chip">${reward.assists}</span>` : '',
       ]
         .filter(Boolean)
         .join('');
