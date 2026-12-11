@@ -27,6 +27,8 @@ export class CarSim implements Vehicle {
   readonly prevPosition = new THREE.Vector3();
   prevYaw = 0;
   boost = 0.35;
+  /** Latch set when the tank empties; boost stays off until the tank refills past the re-arm level (04.05). */
+  private boostLocked = false;
   /** 0..1 amount of slipstream from a car ahead, set by the race loop. */
   draft = 0;
   driftScore = 0;
@@ -134,7 +136,6 @@ export class CarSim implements Vehicle {
     this.driftChain = 1;
     this.driftTierLabel = '—';
   }
-
   /** Put the car back on the racing line facing the right way. */
   resetToTrack(track: Track): void {
     if (!this.projection) return;
@@ -166,13 +167,20 @@ export class CarSim implements Vehicle {
     const onGrass = surface === 'grass';
     const surfaceGrip = (onGrass ? 0.62 : surface === 'kerb' ? 0.9 : 1) * (track.spec.theme.wet ? 0.87 : 1);
 
-    // ---------- boost ----------
+        // ---------- boost ----------
     const boostPower = spec.boostPower ?? 1;
     const boostRegen = spec.boostRegen ?? 1;
-    const wantBoost = allowBoost && input.boost && this.boost > 0.02;
+    // Hysteresis (04.05): once the tank empties, boost stays off until it
+    // refills past the re-arm level — no pulsing at an empty gauge.
+    if (this.boost >= 0.18) this.boostLocked = false;
+    // A request that finds the tank essentially empty also latches off,
+    // so a held boost key cannot pulse on trickle regen.
+    if (input.boost && this.boost <= 0.021) this.boostLocked = true;
+    const wantBoost = allowBoost && input.boost && this.boost > 0.02 && !this.boostLocked;
     this.telemetry.boostActive = wantBoost;
     if (wantBoost) {
       this.boost = Math.max(0, this.boost - dt * 0.42);
+      if (this.boost <= 0.001) this.boostLocked = true;
       this.boostTimer += dt;
     } else {
       this.boostTimer = 0;
