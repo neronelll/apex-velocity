@@ -10,7 +10,7 @@ import type { CarInput, CarSpec } from '../types';
 import type { Track } from '../world/Track';
 import { createCarModel, type CarModel } from './CarModel';
 import { buildCarExport } from '../data/car-export';
-import { wrapAngle } from '../utils/math';
+import { clamp, wrapAngle } from '../utils/math';
 import { CarSim } from '../sim/CarSim';
 import { ZERO_INPUT, type CarTelemetry, type Vehicle } from '../sim/Vehicle';
 
@@ -32,7 +32,7 @@ export class Car implements Vehicle {
     this.spec = spec;
     this.sim = new CarSim(spec);
     this.model = detail === 'flat' ? {
-      group: new THREE.Group(), wheels: [], frontWheels: [], frontPivots: [],
+      group: new THREE.Group(), wheels: [], frontWheels: [], frontPivots: [], allPivots: [],
       brakeLights: [], headLights: [], glow: new THREE.Mesh(),
       exportSpec: buildCarExport(spec), nodes: new Map(),
     } : createCarModel(spec, { detail });
@@ -229,14 +229,31 @@ export class Car implements Vehicle {
     const cur = sim.position;
     g.position.set(
       prev.x + (cur.x - prev.x) * t,
-      prev.y + (cur.y - prev.y) * t + sim.heave,
+      prev.y + (cur.y - prev.y) * t + sim.heave + clamp(sim.kerbLift, -0.02, 0.12),
       prev.z + (cur.z - prev.z) * t,
     );
     const yaw = sim.prevYaw + wrapAngle(sim.yaw - sim.prevYaw) * t;
+    const pitch = sim.prevPitch + (sim.pitch - sim.prevPitch) * t;
+    const roll = sim.prevRoll + (sim.roll - sim.prevRoll) * t;
     g.rotation.set(0, 0, 0);
     g.rotateY(yaw);
-    g.rotateX(sim.pitch);
-    g.rotateZ(sim.roll);
+    g.rotateX(pitch);
+    g.rotateZ(roll);
+    // Per-corner suspension (08.04): move each wheel pivot by its
+    // travel (+ = lifted on a kerb). Limited so a wheel can never
+    // sink through the road or rise into the arch. allPivots order
+    // is FL, FR, RL, RR — the same as sim.wheelTravel.
+    const travels = sim.wheelTravel;
+    const pivots = this.model.allPivots;
+    for (let i = 0; i < pivots.length; i++) {
+      const pivot = pivots[i];
+      let base = pivot.userData.travelBaseY as number | undefined;
+      if (base === undefined) {
+        base = pivot.position.y;
+        pivot.userData.travelBaseY = base;
+      }
+      pivot.position.y = base + clamp(travels[i] ?? 0, -0.02, 0.18);
+    }
   }
 
   /** Used when the game is paused or the car has no input. */

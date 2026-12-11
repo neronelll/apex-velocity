@@ -140,6 +140,8 @@ export interface CarModel {
   frontWheels: THREE.Object3D[];
   /** Pitman arms that carry the front wheels: rotation.y = steer angle. */
   frontPivots: THREE.Object3D[];
+  /** All four wheel pivots (FL, FR, RL, RR) for suspension travel (08.04). */
+  allPivots: THREE.Object3D[];
   brakeLights: THREE.Mesh[];
   headLights: THREE.Mesh[];
   glow: THREE.Mesh;
@@ -623,6 +625,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
   const wheels: THREE.Object3D[] = [];
   const frontWheels: THREE.Object3D[] = [];
   const frontPivots: THREE.Object3D[] = [];
+  const allPivots: THREE.Object3D[] = [];
   // Tyre + separate sidewall discs so lettering/dots read on the faces.
   const wheelGeo = new THREE.CylinderGeometry(wr, wr, 0.3, detail === 'high' ? 36 : 8);
   wheelGeo.rotateZ(Math.PI / 2);
@@ -711,6 +714,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
     nodes.set(pivot.name, pivot);
     group.add(pivot);
     wheels.push(spin);
+    allPivots.push(pivot);
     if (isFront) { frontWheels.push(pivot); frontPivots.push(pivot); }
   }
 
@@ -733,5 +737,5 @@ export function createCarModel(spec: CarSpec, opts: { detail?: 'high' | 'low' } 
     obj.frustumCulled = true;
   });
 
-  return { group, wheels, frontWheels, frontPivots, brakeLights, headLights, glow, exportSpec, nodes };
+  return { group, wheels, frontWheels, frontPivots, allPivots, brakeLights, headLights, glow, exportSpec, nodes };
 }

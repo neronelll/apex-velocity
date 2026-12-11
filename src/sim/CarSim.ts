@@ -76,6 +76,14 @@ export class CarSim implements Vehicle {
   wheelAngle = 0;
   /** Brake light strength 0..1 for the visual adapter. */
   brakeGlow = 0.12;
+  /** Per-corner suspension travel (m, + = lifted): FL, FR, RL, RR. */
+  wheelTravel: [number, number, number, number] = [0, 0, 0, 0];
+  /** Kerb lift under the car (m) for the visual adapter; 0 on road. */
+  kerbLift = 0;
+  /** Previous step's body-roll state (render interpolation by Car). */
+  prevRoll = 0;
+  /** Previous step's body-pitch state (render interpolation by Car). */
+  prevPitch = 0;
 
   /** Suspension/body state: heave, squat under power, dive under braking. */
   private bodyPitchDyn = 0;
@@ -126,6 +134,8 @@ export class CarSim implements Vehicle {
     this.sampleIndex = index;
     this.prevPosition.copy(this.position);
     this.prevYaw = this.yaw;
+    this.prevPitch = this.pitch;
+    this.prevRoll = this.roll;
     this.projection = track.project(this.position, index);
     this.position.y = track.meshHeight(this.projection);
   }
@@ -150,6 +160,8 @@ export class CarSim implements Vehicle {
     this.velocity.set(0, 0, 0);
     this.prevPosition.copy(this.position);
     this.prevYaw = this.yaw;
+    this.prevPitch = this.pitch;
+    this.prevRoll = this.roll;
   }
 
   /** Contact damage hook (06.04): damage via the shared curve. */
@@ -171,6 +183,8 @@ export class CarSim implements Vehicle {
   step(dt: number, input: CarInput, track: Track, allowBoost = true): void {
     this.prevPosition.copy(this.position);
     this.prevYaw = this.yaw;
+    this.prevPitch = this.pitch;
+    this.prevRoll = this.roll;
     this.simTime += dt;
     // Contact yaw kick from last frame's car-car impulse (06.04).
     const yawKick = this.telemetry.contactYawKick;
@@ -421,6 +435,55 @@ export class CarSim implements Vehicle {
     this.rollVel += (targetRoll - this.roll) * 90 * dt;
     this.rollVel *= Math.exp(-dt * 7);
     this.roll += this.rollVel * dt;
+    // Extreme-position limits (08.04): the spring may overshoot the
+    // target on kerb strikes; the chassis must never roll/pitch so far
+    // that a wheel leaves the road on one side or digs into the body.
+    // Pitch limit excludes the road grade (targetPitch is injected
+    // before the spring); roll limit excludes bank+grade here.
+    this.roll = clamp(this.roll, targetRoll - 0.12, targetRoll + 0.12);
+    this.pitch = clamp(this.pitch, targetPitch - 0.12, targetPitch + 0.12);
+
+    // ---------- suspension travel (08.04) ----------
+    // Each corner's ride height comes from the roll/pitch-implied
+    // chassis position of that corner vs the true surface height
+    // under it (center + lateral offset differences). On a flat road
+    // all corners match exactly; a kerb (raised cross-section) lifts
+    // only the wheels standing on it. Travel sign: +m = lifted.
+    this.wheelTravel = [0, 0, 0, 0];
+    this.kerbLift = 0;
+    {
+      const fwdW = this.forward();
+      const rgtW = this.right();
+      const wb = spec.shape.wheelbase ?? spec.shape.length * 1.34;
+      const halfTrack = (0.99) * (spec.shape.width);
+      const fr = spec.shape.wheelRadius;
+      const offsets: [number, number][] = [
+        [wb / 2, -halfTrack], // FL
+        [wb / 2, halfTrack],  // FR
+        [-wb / 2, -halfTrack], // RL
+        [-wb / 2, halfTrack],  // RR
+      ];
+      // Corner lat in track space: project each corner via the car yaw.
+      const projC = this.projection;
+      const tanPitch = Math.tan(this.pitch);
+      const tanRoll = Math.tan(this.roll);
+      for (let i = 0; i < 4; i++) {
+        const [sl, sw] = offsets[i];
+        const cx = this.position.x + fwdW.x * sl + rgtW.x * sw;
+        const cz = this.position.z + fwdW.z * sl + rgtW.z * sw;
+        const dx = cx - projC.center.x;
+        const dz = cz - projC.center.z;
+        const cornerLat = dx * projC.right.x + dz * projC.right.z;
+        const frame = track.frameAt(projC.along);
+        const surfaceY = frame.pos.y + track.sectionHeight(cornerLat, frame.bank) + 0.02;
+        // Chassis corner offset induced by the visual body pitch/roll:
+        // pitch lifts the front (+sl), roll lifts the right (+sw).
+        const cornerY = this.position.y + sl * tanPitch + sw * tanRoll;
+        const lift = clamp(surfaceY - cornerY, -0.2, 0.25);
+        this.wheelTravel[i] = lift;
+        this.kerbLift = Math.max(this.kerbLift, lift);
+      }
+    }
 
     // ---------- telemetry ----------
     const slip = Math.abs(vLat) / Math.max(4, Math.abs(vLong));
