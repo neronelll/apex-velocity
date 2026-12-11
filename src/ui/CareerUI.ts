@@ -51,6 +51,8 @@ export class CareerUI {
   private shopEarn = el('shop-earn');
 
   private confirmTimer = 0;
+  private confirmDeadline = 0;
+  private confirmSeq = 0;
 
   constructor(
     private save: SaveStore,
@@ -129,19 +131,35 @@ export class CareerUI {
 
     this.sideInfo.textContent = done ? 'FINAL' : `${stages.length - (career?.stage ?? 0)} LEFT`;
 
-    // Reset the confirmation state on every render.
-    this.confirmTimer = 0;
-    this.newBtn.textContent = 'NEW CAREER';
-    this.newBtn.classList.remove('btn-primary');
-    this.newBtn.classList.add('btn-ghost');
+    // Keep the confirmation state across re-renders until its deadline passes.
+    const seq = ++this.confirmSeq;
+    if (this.confirmTimer > 0 && Date.now() < this.confirmDeadline) {
+      this.newBtn.textContent = 'CLICK AGAIN TO RESET';
+      this.newBtn.classList.add('btn-primary');
+      this.newBtn.classList.remove('btn-ghost');
+      window.setTimeout(() => {
+        if (seq !== this.confirmSeq) return;
+        this.confirmTimer = 0;
+        this.newBtn.textContent = 'NEW CAREER';
+        this.newBtn.classList.remove('btn-primary');
+        this.newBtn.classList.add('btn-ghost');
+      }, Math.max(0, this.confirmDeadline - Date.now()));
+    } else {
+      this.confirmTimer = 0;
+      this.newBtn.textContent = 'NEW CAREER';
+      this.newBtn.classList.remove('btn-primary');
+      this.newBtn.classList.add('btn-ghost');
+    }
 
     if (!career) return;
     void formatShortTime;
   }
 
   private armNewCareer(): void {
-    if (this.confirmTimer > 0) {
+    if (this.confirmTimer > 0 && Date.now() < this.confirmDeadline) {
       this.confirmTimer = 0;
+      this.confirmDeadline = 0;
+      this.confirmSeq++;
       this.newBtn.textContent = 'NEW CAREER';
       this.newBtn.classList.remove('btn-primary');
       this.newBtn.classList.add('btn-ghost');
@@ -150,6 +168,8 @@ export class CareerUI {
       return;
     }
     this.confirmTimer = 1;
+    this.confirmDeadline = Date.now() + 4000;
+    this.confirmSeq++;
     this.newBtn.textContent = 'CLICK AGAIN TO RESET';
     this.newBtn.classList.add('btn-primary');
     this.newBtn.classList.remove('btn-ghost');
