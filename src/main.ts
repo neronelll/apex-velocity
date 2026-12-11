@@ -2,8 +2,11 @@
 
 import './styles/main.css';
 import { Game } from './core/Game';
+import { trace } from './systems/StartupTrace';
 
 function boot(): void {
+  trace.bootMark('navigation');
+  trace.bootMark('boot');
   const canvas = document.getElementById('scene') as HTMLCanvasElement | null;
   if (!canvas) {
     showFatal('The game canvas is missing from the page.');
@@ -13,6 +16,11 @@ function boot(): void {
   try {
     if (navigator.maxTouchPoints > 0) document.documentElement.classList.add('touch-device');
     new Game(canvas);
+    trace.bootMark('menu-ready');
+    const env = (import.meta as { env?: { DEV?: boolean } }).env;
+    if (env?.DEV) {
+      (window as unknown as { __apexStartup: () => unknown }).__apexStartup = () => trace.report();
+    }
   } catch (err) {
     console.error(err);
     showFatal('WebGL could not start. Try another browser or enable hardware acceleration.');
