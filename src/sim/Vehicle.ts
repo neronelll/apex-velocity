@@ -39,6 +39,10 @@ export interface CarTelemetry {
   yawRate: number;
   /** Physical front wheel angle in radians (display/telemetry). */
   wheelAngle: number;
+  /** Contact visual response this frame (06.04): 0 when clean. */
+  contactFlash: number;
+  /** Contact yaw kick in rad/s this frame (06.04), applied next step. */
+  contactYawKick: number;
 }
 
 /** Everything race logic and driving aids need from a car. */
@@ -60,6 +64,9 @@ export interface Vehicle {
   readonly driftTierLabel: string;
   readonly tyreTemps: TyreTemps;
   readonly damage: number;
+  /** Contact response hooks (06.04): impulse applies damage and a yaw kick. */
+  applyContactDamage(impact: number): void;
+  applyContactYawKick(kick: number): void;
   readonly topSpeedReached: number;
   forward(target?: THREE.Vector3): THREE.Vector3;
   right(target?: THREE.Vector3): THREE.Vector3;

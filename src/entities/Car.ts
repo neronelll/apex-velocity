@@ -132,6 +132,15 @@ export class Car implements Vehicle {
     this.sim.damage = value;
   }
 
+  /** Contact hooks (06.04): delegate to the sim. */
+  applyContactDamage(impact: number): void {
+    this.sim.applyContactDamage(impact);
+  }
+
+  applyContactYawKick(kick: number): void {
+    this.sim.applyContactYawKick(kick);
+  }
+
   get telemetry(): CarTelemetry {
     return this.sim.telemetry;
   }
@@ -186,6 +195,14 @@ export class Car implements Vehicle {
       const mat = bl.material as THREE.MeshBasicMaterial;
       const glow = sim.brakeGlow;
       mat.color.setRGB(0.55 + glow * 0.45, 0.03 + glow * 0.08, 0.05 + glow * 0.1);
+    }
+    // Contact flash (06.04): brake-light emissive doubles as the hit flash.
+    if (sim.telemetry.contactFlash > 0.01) {
+      const flash = sim.telemetry.contactFlash;
+      for (const bl of this.model.brakeLights) {
+        const mat = bl.material as THREE.MeshBasicMaterial;
+        mat.color.setRGB(0.55 + flash * 0.45, 0.03 + flash * 0.5, 0.05 + flash * 0.5);
+      }
     }
   }
 

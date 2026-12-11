@@ -64,6 +64,8 @@ export class CarSim implements Vehicle {
     draft01: 0,
     yawRate: 0,
     wheelAngle: 0,
+    contactFlash: 0,
+    contactYawKick: 0,
   };
 
   /** Body attitude for the visual adapter (radians). */
@@ -148,6 +150,16 @@ export class CarSim implements Vehicle {
     this.prevYaw = this.yaw;
   }
 
+  /** Contact damage hook (06.04): damage via the shared curve. */
+  applyContactDamage(impact: number): void {
+    this.damage = damageFromImpact(this.damage, impact);
+  }
+
+  /** Queue a contact yaw kick (06.04), consumed at the start of step(). */
+  applyContactYawKick(kick: number): void {
+    this.telemetry.contactYawKick += kick;
+  }
+
   /** Advance the simulation by one step. */
   update(dt: number, input: CarInput, track: Track, allowBoost = true): void {
     this.step(dt, input, track, allowBoost);
@@ -158,6 +170,10 @@ export class CarSim implements Vehicle {
     this.prevPosition.copy(this.position);
     this.prevYaw = this.yaw;
     this.simTime += dt;
+    // Contact yaw kick from last frame's car-car impulse (06.04).
+    const yawKick = this.telemetry.contactYawKick;
+    this.telemetry.contactYawKick = 0;
+    this.telemetry.contactFlash = Math.max(0, this.telemetry.contactFlash - dt * 2.5);
     const spec = this.spec;
     const proj = track.project(this.position, this.sampleIndex);
     this.projection = proj;
@@ -239,6 +255,7 @@ export class CarSim implements Vehicle {
       }
       this.yaw += yawRate * dt;
     }
+    if (yawKick !== 0) this.yaw += yawKick * dt;
     this.yawRateState = damp(this.yawRateState, yawRate, 10, dt);
     this.telemetry.yawRate = this.yawRateState;
 
@@ -362,9 +379,13 @@ export class CarSim implements Vehicle {
       if (Math.abs(lat) > Math.abs(worst)) worst = lat;
     }
     if (Math.abs(worst) > wallLimit) {
-      const dir = sign(worst);
+      const dir = sign(worst) as 1 | -1;
       const over = Math.abs(worst) - wallLimit;
+      // Positional correction first: the corner is clamped back inside
+      // the barrier, so this hit can never push the car outside (06.04).
       this.position.addScaledVector(proj2.right, -dir * over);
+      // Impulse stage: shared wall reflection with restitution, scrub
+      // and a hard no-outward-velocity guarantee (06.04).
       const latVel = this.velocity.dot(proj2.right);
       if (latVel * dir > 0) {
         this.velocity.addScaledVector(proj2.right, -latVel * 1.25);
@@ -372,6 +393,11 @@ export class CarSim implements Vehicle {
       }
       const scrub = 1 - Math.min(0.45, Math.abs(latVel) * 0.02);
       this.velocity.multiplyScalar(scrub);
+      // Hard guarantee (06.04): no outward velocity may survive a wall hit.
+      const afterLat = this.velocity.dot(proj2.right);
+      if (afterLat * dir > 0) this.velocity.addScaledVector(proj2.right, -afterLat);
+      if (impact > 0) this.telemetry.contactFlash = Math.max(this.telemetry.contactFlash, impact);
+      if (impact > 0) this.telemetry.contactFlash = Math.max(this.telemetry.contactFlash, impact);
       // Re-project after the push-out so height uses the clamped spot.
       const rp = track.project(this.position, this.sampleIndex);
       this.projection = rp;
