@@ -34,6 +34,8 @@ export class AIDriver {
   private stuckTimer = 0;
   private recoveryTimer = 0;
   private throttleSmoothing = 0;
+  /** Simulation clock for deterministic wobble (no wall-clock time). */
+  private elapsed = 0;
 
   constructor(car: Car, track: Track, difficulty: Difficulty, seed: number) {
     this.car = car;
@@ -144,7 +146,8 @@ export class AIDriver {
     }
 
     // Small lane wobble so the pack does not look robotic.
-    steer = clamp(steer + Math.sin(performance.now() * 0.0008 + this.wobbleSeed) * 0.04, -1, 1);
+    this.elapsed += dt;
+    steer = clamp(steer + Math.sin(this.elapsed * 0.0008 + this.wobbleSeed) * 0.04, -1, 1);
 
     return { throttle, brake, steer, handbrake, boost };
   }
