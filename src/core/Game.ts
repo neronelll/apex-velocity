@@ -192,6 +192,8 @@ export class Game {
       canvas.height = window.innerHeight;
     }
     this.rig = new CameraRig(window.innerWidth / window.innerHeight);
+    // Restore the player's chosen view (10.01).
+    if (this.save.data.settings.cameraMode) this.rig.setMode(this.save.data.settings.cameraMode);
     this.scene.add(this.rig.camera);
 
     // Image-based light for glossy paint, chrome and glass (no asset files).
@@ -300,6 +302,8 @@ export class Game {
     document.getElementById('touch-camera')?.addEventListener('click', () => {
       if (this.state !== 'racing' && this.state !== 'countdown' && this.state !== 'finished') return;
       const mode = this.rig.cycle();
+      this.save.data.settings.cameraMode = mode;
+      this.save.save();
       this.hud.flash(mode.toUpperCase());
     });
     document.getElementById('touch-reset')?.addEventListener('click', () => {
@@ -725,7 +729,6 @@ export class Game {
       this.racers = this.race.racers;
       this.hud.setTrack(this.race);
       this.hud.setTrackForMinimap(this.race);
-      this.rig.setMode('chase');
       return;
     }
 
@@ -784,7 +787,6 @@ export class Game {
     this.racers = this.race.racers;
     this.hud.setTrack(this.race);
     this.hud.setTrackForMinimap(this.race);
-    this.rig.setMode('chase');
     // Dev-only photo helper: ?photo=1 parks the pack side-by-side on the
     // start straight and aims the camera for a legible screenshot.
     try {
@@ -933,7 +935,6 @@ export class Game {
     this.audio.idle();
     this.ui.hideAll();
     this.buildShowcase(this.ui.selection.trackId);
-    this.rig.setMode('chase');
     this.ui.show('title');
   }
 
@@ -958,6 +959,8 @@ export class Game {
     if (this.state !== 'racing' && this.state !== 'finished') return;
     if (e.code === 'KeyC') {
       const mode = this.rig.cycle();
+      this.save.data.settings.cameraMode = mode;
+      this.save.save();
       this.hud.flash(mode.toUpperCase());
     } else if (e.code === 'KeyR' && this.playerCar && this.track) {
       this.playerCar.resetToTrack(this.track);

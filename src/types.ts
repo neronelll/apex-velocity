@@ -186,6 +186,8 @@ export interface GameSettings {
   ghost: boolean;
   speedFx: boolean;
   showFps: boolean;
+  /** Selected driving camera view (10.01); survives restarts. */
+  cameraMode?: 'chase' | 'far' | 'hood' | 'side';
 }
 
 export interface PlayerStats {
