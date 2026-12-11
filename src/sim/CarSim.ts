@@ -474,12 +474,20 @@ export class CarSim implements Vehicle {
         const dx = cx - projC.center.x;
         const dz = cz - projC.center.z;
         const cornerLat = dx * projC.right.x + dz * projC.right.z;
-        const frame = track.frameAt(projC.along);
-        const surfaceY = frame.pos.y + track.sectionHeight(cornerLat, frame.bank) + 0.02;
+        // Corner surface follows the corner's own along-distance (09.02):
+        // on crests the centre frame sits up to a wheelbase away and its
+        // height differs by pitch*sl, which read as floating/sunk wheels.
+        const cornerProj = track.project(new THREE.Vector3(cx, this.position.y, cz), projC.index);
+        const frame = track.frameAt(cornerProj.along);
+        const cornerLat2 = cornerProj.lateral;
+        const surfaceY = frame.pos.y + track.sectionHeight(cornerLat2, frame.bank) + 0.02;
         // Chassis corner offset induced by the visual body pitch/roll:
         // pitch lifts the front (+sl), roll lifts the right (+sw).
         const cornerY = this.position.y + sl * tanPitch + sw * tanRoll;
-        const lift = clamp(surfaceY - cornerY, -0.2, 0.25);
+        // Travel is visual suspension only: widen the clamp so the
+        // wheel follows steep crest geometry instead of saturating
+        // (09.02). Physics surface comes from meshHeight above.
+        const lift = clamp(surfaceY - cornerY, -0.45, 0.45);
         this.wheelTravel[i] = lift;
         this.kerbLift = Math.max(this.kerbLift, lift);
       }

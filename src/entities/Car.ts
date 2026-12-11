@@ -300,7 +300,9 @@ export class Car implements Vehicle {
         base = pivot.position.y;
         pivot.userData.travelBaseY = base;
       }
-      pivot.position.y = base + clamp(travels[i] ?? 0, -0.02, 0.18);
+      // Visual travel follows steep crest geometry (09.02) but stays
+      // clear of sinking through the road or rising into the arch.
+      pivot.position.y = base + clamp(travels[i] ?? 0, -0.12, 0.28);
     }
   }
 

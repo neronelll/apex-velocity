@@ -15,6 +15,8 @@ import {
 interface RibbonOptions {
   inner: number;
   outer: number;
+  /** Full lateral column list (overrides inner/outer strip when set). */
+  columns?: number[];
   yInner?: number;
   yOuter?: number;
   followBank?: boolean;
@@ -53,6 +55,7 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
   const {
     inner,
     outer,
+    columns,
     yInner = 0,
     yOuter = 0,
     followBank = true,
@@ -66,6 +69,8 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
   const samples = track.samples;
   const n = samples.length;
   const smooth = track.curve && step <= 2;
+  const cols = columns && columns.length >= 2 ? columns.slice() : [inner, outer];
+  const perRow = cols.length;
   const positions: number[] = [];
   const uvs: number[] = [];
   const colors: number[] = [];
@@ -75,9 +80,12 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
   let vAccum = 0;
   const rows: number[] = [];
 
-  // Frame path: cross-section swept along interpolated samples (half
-  // sample steps), heights from sectionHeight — identical to physics.
-  // followBank still gates the bank term for caps/flat ground ribbons.
+  const yAt = (lat: number, bank: number): number => {
+    if (customY) return customY(lat, bank);
+    const y = track.sectionHeight(lat, bank);
+    return y + (lat <= cols[0] ? yInner : lat >= cols[perRow - 1] ? yOuter : 0);
+  };
+
   if (smooth) {
     const dists: number[] = [];
     for (let k = 0; k < n * 2; k++) dists.push((k * track.length) / (n * 2));
@@ -86,45 +94,61 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
     for (let r = 0; r < dists.length; r++) {
       const fr = track.frameAt(dists[r]);
       const bank = followBank ? fr.bank : 0;
-      const a = fr.pos.clone().addScaledVector(fr.right, inner);
-      a.y += (customY ? customY(inner, bank) : track.sectionHeight(inner, bank)) + yInner;
-      const b = fr.pos.clone().addScaledVector(fr.right, outer);
-      b.y += (customY ? customY(outer, bank) : track.sectionHeight(outer, bank)) + yOuter;
-      if (prevA) vAccum += prevA.distanceTo(a);
-      prevA = a;
-      positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
-      uvs.push(0, vAccum / vScale, uScale, vAccum / vScale);
-      if (hasColor) {
-        tmpColor.copy(color!(Math.round(dists[r] / 1.6)) ?? new THREE.Color(1, 1, 1));
-        colors.push(tmpColor.r, tmpColor.g, tmpColor.b, tmpColor.r, tmpColor.g, tmpColor.b);
+      let first: THREE.Vector3 | null = null;
+      for (let c = 0; c < perRow; c++) {
+        const lat = cols[c];
+        const pt = fr.pos.clone().addScaledVector(fr.right, lat);
+        pt.y += yAt(lat, bank);
+        if (c === 0) first = pt;
+        positions.push(pt.x, pt.y, pt.z);
+        uvs.push((c / (perRow - 1)) * uScale, vAccum / vScale);
+        if (hasColor) {
+          tmpColor.copy(color!(Math.round(dists[r] / 1.6)) ?? new THREE.Color(1, 1, 1));
+          colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
+        }
       }
+      if (prevA && first) vAccum += prevA.distanceTo(first);
+      prevA = first;
       rows.push(r);
     }
   } else {
     for (let k = 0; k <= n; k += step) {
       const i = k % n;
-      const s = samples[i];
+      const smp = samples[i];
+      let first: THREE.Vector3 | null = null;
+      for (let c = 0; c < perRow; c++) {
+        const lat = cols[c];
+        const pt = edgePoint(smp, lat, 0, followBank);
+        if (customY) {
+          pt.y = smp.pos.y + customY(lat, followBank ? smp.bank : 0);
+        } else {
+          pt.y += yAt(lat, followBank ? smp.bank : 0);
+        }
+        if (c === 0) first = pt;
+        positions.push(pt.x, pt.y, pt.z);
+        uvs.push((c / (perRow - 1)) * uScale, vAccum / vScale);
+        if (hasColor) {
+          tmpColor.copy(color!(i) ?? new THREE.Color(1, 1, 1));
+          colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
+        }
+      }
       if (k > 0) {
         const prev = samples[(k - step) % n];
-        vAccum += prev.pos.distanceTo(s.pos);
+        vAccum += prev.pos.distanceTo(smp.pos);
       }
-      const a = edgePoint(s, inner, yInner, followBank);
-      const b = edgePoint(s, outer, yOuter, followBank);
-      positions.push(a.x, a.y, a.z, b.x, b.y, b.z);
-      uvs.push(0, vAccum / vScale, uScale, vAccum / vScale);
-      if (hasColor) {
-        tmpColor.copy(color!(i) ?? new THREE.Color(1, 1, 1));
-        colors.push(tmpColor.r, tmpColor.g, tmpColor.b, tmpColor.r, tmpColor.g, tmpColor.b);
-      }
+      void first;
       rows.push(k);
     }
   }
 
   const rowCount = rows.length;
   for (let r = 0; r < rowCount - 1; r++) {
-    const base = r * 2;
-    if (inner < outer) indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-    else indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    const base = r * perRow;
+    const next = (r + 1) * perRow;
+    for (let c = 0; c < perRow - 1; c++) {
+      if (cols[c] < cols[c + 1]) indices.push(base + c, next + c, base + c + 1, base + c + 1, next + c, next + c + 1);
+      else indices.push(base + c, base + c + 1, next + c, base + c + 1, next + c + 1, next + c);
+    }
   }
 
   const geo = new THREE.BufferGeometry();
@@ -278,6 +302,7 @@ export function buildCircuit(track: Track): THREE.Group {
     });
     const kerbMesh = new THREE.Mesh(kerb.geometry, kerbMat);
     kerbMesh.receiveShadow = true;
+    kerbMesh.name = 'kerb';
     group.add(kerbMesh);
   }
 
@@ -303,6 +328,7 @@ export function buildCircuit(track: Track): THREE.Group {
     });
     const vergeMesh = new THREE.Mesh(verge.geometry, vergeMat);
     vergeMesh.receiveShadow = true;
+    vergeMesh.name = 'verge';
     group.add(vergeMesh);
   }
 
@@ -315,19 +341,39 @@ export function buildCircuit(track: Track): THREE.Group {
   const groundTex = groundTexture(theme.ground, theme.groundAlt);
   const apronY = (lat: number, bank: number): number => {
     const abs = Math.abs(lat);
-    if (abs <= track.halfWidth + Track.KERB_W + Track.VERGE_W) {
-      // Under the track prism: always below the road, never visible.
+    const prismEdge = track.halfWidth + Track.KERB_W + Track.VERGE_W;
+    if (abs <= track.halfWidth) {
+      // Under the road: always below the asphalt, never visible.
       return track.sectionHeight(lat, bank) - 0.62;
+    }
+    if (abs <= prismEdge) {
+      // Under kerb/verge: just below the section, meeting the verge
+      // outer edge flush so no seam floats or sinks at the prism edge.
+      const t = (abs - track.halfWidth) / Math.max(0.001, prismEdge - track.halfWidth);
+      return track.sectionHeight(lat, bank) - (0.62 + (0.02 - 0.62) * t);
     }
     // Outside the prism: blend to the flat ground level.
     const edge = track.halfWidth + Track.KERB_W + Track.VERGE_W;
     const t = Math.min(1, (abs - edge) / 40);
-    const under = track.sectionHeight(edge * Math.sign(lat), bank) - 0.62;
+    const under = track.sectionHeight(edge * Math.sign(lat), bank) - 0.02;
     return under + (-0.62 - under) * t;
   };
+  const apronExtent = theme.decor === 'coast' ? 23 : 110;
+  const apronCols: number[] = [];
+  {
+    const edge = track.halfWidth + Track.KERB_W + Track.VERGE_W;
+    const steps = 24;
+    for (let i = 0; i <= steps; i++) apronCols.push(-apronExtent + (2 * apronExtent * i) / steps);
+    // Force exact section-profile breakpoints so chords hug the prism.
+    for (const bp of [-edge, -track.halfWidth - Track.KERB_W, -track.halfWidth, track.halfWidth, track.halfWidth + Track.KERB_W, edge]) {
+      if (Math.abs(bp) < apronExtent) apronCols.push(bp);
+    }
+    apronCols.sort((a, b) => a - b);
+  }
   const apron = buildRibbon(track, {
-    inner: theme.decor === 'coast' ? -23 : -110,
-    outer: theme.decor === 'coast' ? 23 : 110,
+    inner: -apronExtent,
+    outer: apronExtent,
+    columns: apronCols,
     yInner: 0,
     yOuter: 0,
     followBank: true,
@@ -344,6 +390,7 @@ export function buildCircuit(track: Track): THREE.Group {
   });
   const apronMesh = new THREE.Mesh(apron.geometry, groundMat);
   apronMesh.receiveShadow = true;
+  apronMesh.name = 'apron';
   group.add(apronMesh);
 
   if (theme.decor === 'coast') {
@@ -352,9 +399,11 @@ export function buildCircuit(track: Track): THREE.Group {
       const wall = buildRibbon(track, {
         inner: side*23, outer: side*23.4, yInner: 0, yOuter: -13, customY: apronY
       });
-      group.add(new THREE.Mesh(wall.geometry, new THREE.MeshLambertMaterial({
+      const skirtMesh = new THREE.Mesh(wall.geometry, new THREE.MeshLambertMaterial({
         color:0x9a815f,side:THREE.DoubleSide
-      })));
+      }));
+      skirtMesh.name = 'skirt';
+      group.add(skirtMesh);
     }
   }
 
