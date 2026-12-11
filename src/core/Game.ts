@@ -23,7 +23,7 @@ import { resolveCarContacts } from '../sim/Contact';
 import { raceReward } from '../sim/RaceReward';
 import { RacePayout, type PayoutSaveData } from '../sim/RacePayout';
 import { AIDriver } from '../entities/AIDriver';
-import { ParticleSystem, PARTICLE_COLORS } from '../systems/Particles';
+import { ParticleSystem, PARTICLE_COLORS, PARTICLE_BUDGET_PER_CAR, PARTICLE_BUDGET_PLAYER, sprayActive } from '../systems/Particles';
 import { CameraRig } from '../systems/CameraRig';
 import { RaceManager, type Racer } from '../systems/RaceManager';
 import { Progress } from '../systems/Progress';
@@ -31,7 +31,7 @@ import { Achievements } from '../systems/Achievements';
 import { StartGate, trace } from '../systems/StartupTrace';
 import { FrameStats } from '../systems/FrameStats';
 import { SessionCounter } from './GameState';
-import { SkidMarks } from '../systems/SkidMarks';
+import { SkidMarks, skidActive } from '../systems/SkidMarks';
 import { GhostCar, GhostRecorder } from '../systems/Ghost';
 import { HUD } from '../ui/HUD';
 import { UIManager } from '../ui/UIManager';
@@ -48,6 +48,8 @@ interface CarFx {
   smokeAccum: number;
   sparkAccum: number;
   lastImpact: number;
+  /** 10.02: spray throttle, per car; wet roads only. */
+  sprayAccum: number;
 }
 
 function disposeMeshes(root: THREE.Object3D): void {
@@ -656,7 +658,7 @@ export class Game {
     if (this.profileMode === 'empty') this.scene.remove(player.group);
     this.playerCar = player;
     this.cars.push(player);
-    this.fx.set(player, { smokeAccum: 0, sparkAccum: 0, lastImpact: 0 });
+    this.fx.set(player, { smokeAccum: 0, sparkAccum: 0, lastImpact: 0, sprayAccum: 0 });
 
     if (config.timeTrial) this.setupGhost();
 
@@ -766,7 +768,7 @@ export class Game {
       slot++;
 
       const ai = new AIDriver(car, track, config.difficulty, deriveSeed(this.raceSeed, 'ai') + i + 1);
-      this.fx.set(car, { smokeAccum: 0, sparkAccum: 0, lastImpact: 0 });
+      this.fx.set(car, { smokeAccum: 0, sparkAccum: 0, lastImpact: 0, sprayAccum: 0 });
       this.race.addRacer({
         id: i + 1,
         car,
@@ -1170,7 +1172,13 @@ export class Game {
     this.wasBoostActive = player.telemetry.boostActive;
 
     // ---------------- effects ----------------
-    if (this.renderer && racing) { this.spawnEffects(Math.min(dt,.05)); this.updateSkids(); }
+    if (this.renderer) {
+      // 10.02: only the decorative emit is gated by the fx setting.
+      // The skid trail keeps writing while fx is off — it is a tyre
+      // mark cue, not a decoration.
+      if (racing && this.effectsOn) this.spawnEffects(Math.min(dt,.05));
+      if (racing) this.updateSkids();
+    }
 
     // ---------------- audio ----------------
     const t = player.telemetry;
@@ -1312,6 +1320,10 @@ export class Game {
   private updateSkids(): void {
     const skids = this.skidMarks;
     if (!skids) return;
+    // 10.02: skid marks are a driving cue (they show the slide line),
+    // so they persist with speed effects off; the call site keeps
+    // them running. Mesh visibility mirrors the fx setting so an
+    // already-built race toggles instantly.
     for (const car of this.cars) {
       let st = this.skidState.get(car);
       if (!st) {
@@ -1336,7 +1348,7 @@ export class Game {
       }
 
       const speed = car.velocity.length();
-      if (car.telemetry.slip > 0.24 && speed > 5) {
+      if (skidActive(car.telemetry.slip, speed)) {
         skids.addSegment(st.l, left, 0.24);
         skids.addSegment(st.r, rightP, 0.24);
       }
@@ -1370,6 +1382,8 @@ export class Game {
           color: PARTICLE_COLORS.spark,
           gravity: 14,
           drag: 1.2,
+          // 10.02: unbudgeted emitter (-1), but the pool ring caps it.
+          emitter: -1,
         });
       }
     }
@@ -1379,6 +1393,11 @@ export class Game {
     const particles = this.particles;
     if (!particles) return;
 
+    // The track weather is the "spray" switch (10.02).
+    const wet = !!this.track?.spec.theme.wet;
+    const carIndex = new Map<Car, number>();
+    this.cars.forEach((c, i) => carIndex.set(c, i));
+
     for (const car of this.cars) {
       const state = this.fx.get(car);
       if (!state) continue;
@@ -1386,6 +1405,12 @@ export class Game {
       if (this.quality === 0 && car !== this.playerCar) continue;
       const t = car.telemetry;
       const speed = car.velocity.length();
+      // 10.02: per-car budget. The emitter id is the car's grid
+      // index; the player gets the bigger share. The pool itself
+      // is a hard ring, so eight cars can never flood it.
+      const emitter = carIndex.get(car) ?? 0;
+      const budget = car === this.playerCar ? PARTICLE_BUDGET_PLAYER : PARTICLE_BUDGET_PER_CAR;
+      const mayEmit = () => particles.canEmit(emitter, budget);
 
       // Rear wheel world positions.
       const forward = car.forward(this.tmpVec).clone();
@@ -1395,10 +1420,11 @@ export class Game {
 
       state.smokeAccum += dt;
       state.sparkAccum += dt;
+      state.sprayAccum += dt;
 
       const slipping = t.slip > 0.22 && speed > 9;
       const onGrass = t.surface === 'grass' && speed > 8;
-      if ((slipping || onGrass) && state.smokeAccum > 0.028) {
+      if ((slipping || onGrass) && state.smokeAccum > 0.028 && mayEmit()) {
         state.smokeAccum = 0;
         const intensity = clamp(t.slip * 1.8, 0.25, 1);
         const base = car.position.clone().addScaledVector(forward, -rearOffset);
@@ -1419,12 +1445,13 @@ export class Game {
             alpha: 0.5 * intensity,
             gravity: -0.4,
             drag: 1.5,
+            emitter,
           });
         }
       }
 
       // Nitro flames.
-      if (t.boostActive && state.sparkAccum > 0.016) {
+      if (t.boostActive && state.sparkAccum > 0.016 && mayEmit()) {
         state.sparkAccum = 0;
         const base = car.position.clone().addScaledVector(forward, -car.spec.shape.length * 1.42);
         for (const side of [-1, 1]) {
@@ -1442,12 +1469,39 @@ export class Game {
             color: PARTICLE_COLORS.nitro,
             alpha: 0.95,
             drag: 2,
+            emitter,
+          });
+        }
+      }
+
+      // Wet-road spray behind the rear wheels (10.02):
+      // tied to speed on a wet track.
+      if (sprayActive(wet, speed) && state.sprayAccum > 0.02 && mayEmit()) {
+        state.sprayAccum = 0;
+        const base = car.position.clone().addScaledVector(forward, -rearOffset);
+        for (const side of [-1, 1]) {
+          const p = base.clone().addScaledVector(right, side * halfW);
+          particles.emit({
+            x: p.x + this.fxRng.range(-0.25, 0.25),
+            y: p.y + 0.12,
+            z: p.z + this.fxRng.range(-0.25, 0.25),
+            vx: -forward.x * (2 + speed * 0.14) + this.fxRng.range(-1.4, 1.4),
+            vy: this.fxRng.range(1.2, 3.2),
+            vz: -forward.z * (2 + speed * 0.14) + this.fxRng.range(-1.4, 1.4),
+            size: 0.32,
+            grow: 1.1,
+            life: this.fxRng.range(0.35, 0.6),
+            color: PARTICLE_COLORS.spray,
+            alpha: 0.42,
+            gravity: 5.5,
+            drag: 1.1,
+            emitter,
           });
         }
       }
 
       // Dust / sparks on impact.
-      if (t.impact > 0.1 && state.sparkAccum > 0.05) {
+      if (t.impact > 0.1 && state.sparkAccum > 0.05 && mayEmit()) {
         state.sparkAccum = 0;
         for (let k = 0; k < 5; k++) {
           particles.emit({
@@ -1462,6 +1516,7 @@ export class Game {
             color: PARTICLE_COLORS.spark,
             gravity: 16,
             drag: 1,
+            emitter,
           });
         }
       }

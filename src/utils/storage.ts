@@ -90,6 +90,7 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
   if (settings.assistProfile !== 'comfort' && settings.assistProfile !== 'sport' && settings.assistProfile !== 'pure') delete settings.assistProfile;
   if (settings.brakeAssist !== 'off' && settings.brakeAssist !== 'low' && settings.brakeAssist !== 'high') settings.brakeAssist = 'high';
   if (settings.cameraMode !== undefined && settings.cameraMode !== 'chase' && settings.cameraMode !== 'far' && settings.cameraMode !== 'hood' && settings.cameraMode !== 'side') settings.cameraMode = 'chase';
+  if (typeof settings.speedFx !== 'boolean') settings.speedFx = true;
   const stats = { ...emptyStats(), ...(parsed.stats ?? {}) };
   stats.tracksWon = Array.isArray(stats.tracksWon) ? stats.tracksWon.filter((t) => typeof t === 'string') : [];
   return {

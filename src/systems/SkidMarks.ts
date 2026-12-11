@@ -4,6 +4,14 @@ import * as THREE from 'three';
 
 const CAPACITY = 2200; // quads
 
+/**
+ * A skid cue is driving information (the slide line), not decoration
+ * (10.02): it is written whenever the tyres slide, speedFx or not.
+ */
+export function skidActive(slip: number, speedMs: number): boolean {
+  return slip > 0.24 && speedMs > 5;
+}
+
 export class SkidMarks {
   readonly mesh: THREE.Mesh;
   private positions: Float32Array;

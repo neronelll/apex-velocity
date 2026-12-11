@@ -1,9 +1,22 @@
-/** GPU point particles for tyre smoke, dust, sparks and nitro flames. */
+/** GPU point particles for tyre smoke, spray, dust, sparks and nitro flames. */
 
 import * as THREE from 'three';
 import { smokeTexture } from '../world/Textures';
 
-const MAX = 900;
+/**
+ * Hard pool size. The pool is a ring buffer: emitting past the end
+ * overwrites the oldest slot, so the count of live particles can
+ * never exceed this number no matter how many cars emit at once.
+ */
+export const PARTICLE_MAX = 900;
+/**
+ * Per-car budget inside the shared pool. Eight cars drifting and
+ * boosting at once therefore saturate the ring at 8 x 90 = 720 of
+ * 900 slots and never push the stream past it (10.02). The player
+ * car gets a larger share because its cues matter most.
+ */
+export const PARTICLE_BUDGET_PER_CAR = 90;
+export const PARTICLE_BUDGET_PLAYER = 180;
 
 const VERT = /* glsl */ `
   attribute float aSize;
@@ -45,18 +58,29 @@ export class ParticleSystem {
   private drag: Float32Array;
   private cursor = 0;
   private geometry: THREE.BufferGeometry;
+  /** Live (not yet expired) particles, maintained incrementally. */
+  private live = 0;
+  /** Total particles ever emitted; monotonic, for tests/diagnostics. */
+  emittedTotal = 0;
+  /** Particles refused by resolveBudget; monotonic, for tests/diagnostics. */
+  droppedTotal = 0;
+  /** Per-emitter live counts, keyed by the Game emitter id (10.02). */
+  private byEmitter = new Map<number, number>();
+  /** Slot -> emitter id, -1 when the slot holds no counted particle. */
+  private slotEmitter: Int32Array;
 
   constructor() {
-    this.positions = new Float32Array(MAX * 3);
-    this.colors = new Float32Array(MAX * 3);
-    this.sizes = new Float32Array(MAX);
-    this.alphas = new Float32Array(MAX);
-    this.vel = new Float32Array(MAX * 3);
-    this.life = new Float32Array(MAX);
-    this.maxLife = new Float32Array(MAX);
-    this.growth = new Float32Array(MAX);
-    this.gravity = new Float32Array(MAX);
-    this.drag = new Float32Array(MAX);
+    this.positions = new Float32Array(PARTICLE_MAX * 3);
+    this.colors = new Float32Array(PARTICLE_MAX * 3);
+    this.sizes = new Float32Array(PARTICLE_MAX);
+    this.alphas = new Float32Array(PARTICLE_MAX);
+    this.vel = new Float32Array(PARTICLE_MAX * 3);
+    this.life = new Float32Array(PARTICLE_MAX);
+    this.maxLife = new Float32Array(PARTICLE_MAX);
+    this.growth = new Float32Array(PARTICLE_MAX);
+    this.gravity = new Float32Array(PARTICLE_MAX);
+    this.drag = new Float32Array(PARTICLE_MAX);
+    this.slotEmitter = new Int32Array(PARTICLE_MAX).fill(-1);
 
     this.geometry = new THREE.BufferGeometry();
     this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
@@ -92,9 +116,20 @@ export class ParticleSystem {
     gravity?: number;
     drag?: number;
     alpha?: number;
+    /** Emitter id for the per-car budget (10.02); -1 = unbudgeted. */
+    emitter?: number;
   }): void {
     const i = this.cursor;
-    this.cursor = (this.cursor + 1) % MAX;
+    this.cursor = (this.cursor + 1) % PARTICLE_MAX;
+    const prevEmitter = this.slotEmitter[i];
+    if (this.life[i] > 0) {
+      this.live--;
+      if (prevEmitter >= 0) this.decEmitter(prevEmitter);
+    }
+    this.slotEmitter[i] = opts.emitter ?? -1;
+    if (this.slotEmitter[i] >= 0) this.byEmitter.set(this.slotEmitter[i], (this.byEmitter.get(this.slotEmitter[i]) ?? 0) + 1);
+    this.live++;
+    this.emittedTotal++;
     this.positions[i * 3] = opts.x;
     this.positions[i * 3 + 1] = opts.y;
     this.positions[i * 3 + 2] = opts.z;
@@ -114,12 +149,22 @@ export class ParticleSystem {
   }
 
   update(dt: number): void {
-    for (let i = 0; i < MAX; i++) {
+    for (let i = 0; i < PARTICLE_MAX; i++) {
       if (this.life[i] <= 0) {
         if (this.alphas[i] !== 0) this.alphas[i] = 0;
         continue;
       }
       this.life[i] -= dt;
+      if (this.life[i] <= 0) {
+        this.live = Math.max(0, this.live - 1);
+        const em = this.slotEmitter[i];
+        if (em >= 0) {
+          this.decEmitter(em);
+          this.slotEmitter[i] = -1;
+        }
+        this.alphas[i] = 0;
+        continue;
+      }
       const t = Math.max(0, this.life[i] / this.maxLife[i]);
       const i3 = i * 3;
       this.positions[i3] += this.vel[i3] * dt;
@@ -140,17 +185,49 @@ export class ParticleSystem {
   }
 
   clear(): void {
-    for (let i = 0; i < MAX; i++) {
+    for (let i = 0; i < PARTICLE_MAX; i++) {
       this.life[i] = 0;
       this.alphas[i] = 0;
     }
+    this.slotEmitter.fill(-1);
+    this.byEmitter.clear();
+    this.live = 0;
     this.geometry.attributes.aAlpha.needsUpdate = true;
+  }
+
+  /** Live particle count; never above PARTICLE_MAX by construction. */
+  activeCount(): number {
+    return this.live;
+  }
+
+  /** Live particles owned by one emitter id (per-car budget check). */
+  countFor(e: number): number {
+    return this.byEmitter.get(e) ?? 0;
+  }
+
+  /**
+   * Budget gate (10.02): true when this emitter may still emit.
+   * Counts only live particles, so an expired burst frees its share.
+   */
+  canEmit(e: number, budget: number): boolean {
+    return this.countFor(e) < budget;
+  }
+
+  private decEmitter(e: number): void {
+    const n = (this.byEmitter.get(e) ?? 0) - 1;
+    if (n <= 0) this.byEmitter.delete(e);
+    else this.byEmitter.set(e, n);
   }
 
   dispose(): void {
     this.geometry.dispose();
     (this.points.material as THREE.Material).dispose();
   }
+}
+
+/** Wet spray shows only on a wet track above walking pace (10.02). */
+export function sprayActive(wet: boolean, speedMs: number): boolean {
+  return wet && speedMs > 12;
 }
 
 /** Convenience presets. */
@@ -160,4 +237,6 @@ export const PARTICLE_COLORS = {
   spark: new THREE.Color(1.0, 0.72, 0.28),
   nitro: new THREE.Color(0.35, 0.85, 1.0),
   grass: new THREE.Color(0.42, 0.55, 0.3),
+  /** Wheel spray thrown up on a wet road (10.02). */
+  spray: new THREE.Color(0.68, 0.78, 0.9),
 };
