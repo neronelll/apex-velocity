@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type { CarInput, CarSpec } from '../types';
 import type { Track } from '../world/Track';
 import { createCarModel, type CarModel } from './CarModel';
+import { wrapAngle } from '../utils/math';
 import { CarSim } from '../sim/CarSim';
 import { ZERO_INPUT, type CarTelemetry, type Vehicle } from '../sim/Vehicle';
 
@@ -188,20 +189,31 @@ export class Car implements Vehicle {
     }
   }
 
-  /** Apply the simulated state to the visual group. */
-  syncTransform(): void {
+  /**
+   * Apply the rendered pose to the visual group.
+   * alpha 0..1 blends the last two fixed steps; 1 shows the latest step.
+   */
+  syncTransform(alpha = 1): void {
     const g = this.model.group;
-    g.position.copy(this.sim.position);
-    g.position.y += this.sim.heave;
+    const sim = this.sim;
+    const t = Math.min(1, Math.max(0, alpha));
+    const prev = sim.prevPosition;
+    const cur = sim.position;
+    g.position.set(
+      prev.x + (cur.x - prev.x) * t,
+      prev.y + (cur.y - prev.y) * t + sim.heave,
+      prev.z + (cur.z - prev.z) * t,
+    );
+    const yaw = sim.prevYaw + wrapAngle(sim.yaw - sim.prevYaw) * t;
     g.rotation.set(0, 0, 0);
-    g.rotateY(this.sim.yaw);
-    g.rotateX(this.sim.pitch);
-    g.rotateZ(this.sim.roll);
+    g.rotateY(yaw);
+    g.rotateX(sim.pitch);
+    g.rotateZ(sim.roll);
   }
 
   /** Used when the game is paused or the car has no input. */
   updateVisualOnly(dt: number): void {
-    this.syncTransform();
+    this.syncTransform(1);
   }
 
   /** Idle input helper for countdown states. */

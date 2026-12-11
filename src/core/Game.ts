@@ -13,6 +13,7 @@ import { Track } from '../world/Track';
 import { buildCircuit, buildStartArch } from '../world/TrackBuilder';
 import { Environment } from '../world/Environment';
 import { Car } from '../entities/Car';
+import { FixedStepClock, FIXED_STEP } from '../sim/FixedStep';
 import { AIDriver } from '../entities/AIDriver';
 import { ParticleSystem, PARTICLE_COLORS } from '../systems/Particles';
 import { CameraRig } from '../systems/CameraRig';
@@ -107,6 +108,7 @@ export class Game {
   private fx = new Map<Car, CarFx>();
 
   private clock = new THREE.Clock();
+  private fixed = new FixedStepClock();
   private countdown = 0;
   private lastBeep = -1;
   private finishTimer = 0;
@@ -260,6 +262,8 @@ export class Game {
     (window as unknown as { __game?: Game }).__game = this;
     (window as unknown as { __apexFrameStats?: () => unknown }).__apexFrameStats = () =>
       this.frameStats.summary(this.renderer ? 'webgl' : 'fallback-2d');
+    (window as unknown as { __apexFixedStep?: () => unknown }).__apexFixedStep = () =>
+      this.fixed.summary();
 
     if (this.renderer) this.renderer.setAnimationLoop(() => this.frame());
     else {
@@ -511,6 +515,7 @@ export class Game {
           }
           trace.raceMark('first-frame');
           this.clock.getDelta();
+          this.fixed.reset();
           this.state = 'countdown';
           this.countdown = 3;
           this.lastBeep = 3;
@@ -817,6 +822,7 @@ export class Game {
   resume(): void {
     if (this.state !== 'paused') return;
     this.clock.getDelta();
+    this.fixed.reset();
     this.state = this.stateBeforePause;
     this.ui.hideAll();
     if (this.state === 'countdown') this.ui.showCountdown();
@@ -991,9 +997,10 @@ export class Game {
     const racing = this.state === 'racing';
     const gearBefore = player.telemetry.gear;
     let playerInput = Car.idle;
-    // Keep physics steps small when rendering stalls. Never replay a hidden tab's backlog.
-    const steps = Math.max(1, Math.ceil(dt * 60 - 1e-6));
-    const step = dt / steps;
+    // One tick of 1/60 s. Slow frames add steps up to a cap; what is left of
+    // a very long frame is dropped and counted, never replayed.
+    const steps = this.fixed.advance(dt);
+    const step = FIXED_STEP;
     for (let n = 0; n < steps && this.state !== 'countdown'; n++) {
       if (racing) {
         playerInput = this.driving.sample(this.input.sample(step), player, track, this.save.data.settings, step);
@@ -1013,6 +1020,10 @@ export class Game {
       race.update(step);
       if (this.state !== 'racing') break;
     }
+
+    // Blend the drawn pose between the last two fixed steps.
+    const alpha = this.fixed.alpha;
+    for (const car of this.cars) car.syncTransform(alpha);
 
     if (this.state === 'racing' && playerInput.throttle > 0.1 && player.telemetry.gear !== gearBefore) {
       this.audio.shift();

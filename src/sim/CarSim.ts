@@ -23,6 +23,9 @@ export class CarSim implements Vehicle {
 
   projection: Projection | null = null;
   sampleIndex = 0;
+  /** Pose at the start of the last step, used to blend the rendered pose. */
+  readonly prevPosition = new THREE.Vector3();
+  prevYaw = 0;
   boost = 0.35;
   /** 0..1 amount of slipstream from a car ahead, set by the race loop. */
   draft = 0;
@@ -114,6 +117,8 @@ export class CarSim implements Vehicle {
     this.yaw = track.yawAt(index);
     this.velocity.set(0, 0, 0);
     this.sampleIndex = index;
+    this.prevPosition.copy(this.position);
+    this.prevYaw = this.yaw;
     this.projection = track.project(this.position, index);
     this.position.y = track.meshHeight(this.projection);
   }
@@ -136,6 +141,8 @@ export class CarSim implements Vehicle {
     this.position.copy(pos);
     this.yaw = track.yawAt(this.projection.index);
     this.velocity.set(0, 0, 0);
+    this.prevPosition.copy(this.position);
+    this.prevYaw = this.yaw;
   }
 
   /** Advance the simulation by one step. */
@@ -145,6 +152,8 @@ export class CarSim implements Vehicle {
 
   /** Advance the simulation by one step. */
   step(dt: number, input: CarInput, track: Track, allowBoost = true): void {
+    this.prevPosition.copy(this.position);
+    this.prevYaw = this.yaw;
     const spec = this.spec;
     const proj = track.project(this.position, this.sampleIndex);
     this.projection = proj;
