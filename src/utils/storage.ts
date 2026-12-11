@@ -9,6 +9,7 @@ function freshDefaults(): SaveData {
     bestLaps: {}, bestPositions: {}, lastCar: 'vipr', lastTrack: 'costa-aurora',
     difficulty: 'pro', laps: 3, volume: 0.7, fxEnabled: true, races: 0, wins: 0,
     money: 500, upgrades: {}, career: null, paints: {}, achievements: [],
+    paidRaceIds: [],
     stats: emptyStats(), settings: defaultSettings(),
   };
 }
@@ -81,6 +82,7 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
     career: sanitizeCareer(parsed.career),
     paints: sanitizePaints(parsed.paints),
     achievements: Array.isArray(parsed.achievements) ? parsed.achievements.filter((a) => typeof a === 'string') : [],
+    paidRaceIds: Array.isArray(parsed.paidRaceIds) ? parsed.paidRaceIds.filter((id) => typeof id === 'string') : [],
     stats: sanitizeStats(stats),
     settings,
   };
@@ -163,6 +165,8 @@ export interface SaveData {
   races: number;
   wins: number;
   money: number;
+  /** Atomic payout ledger: race ids already paid (03.04). */
+  paidRaceIds: string[];
   upgrades: Record<string, CarUpgrades>;
   career: CareerState | null;
   paints: Record<string, number>;
@@ -202,6 +206,7 @@ const DEFAULTS: SaveData = {
   races: 0,
   wins: 0,
   money: 500,
+  paidRaceIds: [],
   upgrades: {},
   career: null,
   paints: {},

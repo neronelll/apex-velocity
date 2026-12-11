@@ -19,6 +19,7 @@ import { RaceEventBus, type RaceEvent } from '../sim/RaceEvents';
 import { RaceEventFeed } from '../sim/RaceEventFeed';
 import { resolveCarContacts } from '../sim/Contact';
 import { raceReward } from '../sim/RaceReward';
+import { RacePayout, type PayoutSaveData } from '../sim/RacePayout';
 import { AIDriver } from '../entities/AIDriver';
 import { ParticleSystem, PARTICLE_COLORS } from '../systems/Particles';
 import { CameraRig } from '../systems/CameraRig';
@@ -121,6 +122,25 @@ export class Game {
   /** Race events: queued by the sub-steps, drained once per frame. */
   private events = new RaceEventBus();
   private eventFeed = new RaceEventFeed(this.events);
+  private payout = new RacePayout({
+    load: () => ({
+      money: this.save.data.money,
+      races: this.save.data.races,
+      wins: this.save.data.wins,
+      earned: this.save.data.stats.earned,
+      paidRaceIds: this.save.data.paidRaceIds,
+      career: this.save.data.career ? structuredClone(this.save.data.career) : null,
+    }),
+    persist: (data: PayoutSaveData) => {
+      this.save.data.money = data.money;
+      this.save.data.races = data.races;
+      this.save.data.wins = data.wins;
+      this.save.data.stats.earned = data.earned;
+      this.save.data.paidRaceIds = data.paidRaceIds;
+      this.save.data.career = data.career;
+      this.save.save();
+    },
+  });
   private eventLog: RaceEvent[] = [];
   private countdown = 0;
   private lastBeep = -1;
@@ -1131,7 +1151,6 @@ export class Game {
           }
 
           this.save.setBestPosition(trackId, playerRacerState.position);
-          this.save.recordRace(playerRacerState.position === 1);
 
           const reward = raceReward({
             position: playerRacerState.position,
@@ -1139,11 +1158,26 @@ export class Game {
             careerRace,
           });
           const earned = reward.money;
-          this.progress.addMoney(earned);
+          const stageCountAll = careerRace ? CHAMPIONSHIP.stages.length : undefined;
+          const orderForCareer = careerRace
+            ? race.standings().map((r) => ({ name: r.name, isPlayer: r.isPlayer }))
+            : undefined;
+          const payout = this.payout.settle({
+            raceId: `race:${this.raceSession}`,
+            position: playerRacerState.position,
+            money: earned,
+            trackId,
+            stage: careerRace && orderForCareer
+              ? { trackId, order: orderForCareer, playerTime: playerRacerState.finishTime }
+              : undefined,
+            stageCount: stageCountAll,
+          });
+          // A repeat (results re-entered) still shows the same earned text,
+          // but the money and the counters are only applied once.
           this.eventFeed.reward(reward, 0, playerRacerState.position);
 
           const cfg = this.raceConfig;
-          if (cfg) {
+          if (cfg && payout.applied) {
             const up = this.progress.upgradesFor(cfg.carId);
             const stock = up.engine + up.tires + up.brakes + up.nitro === 0;
             this.achievements.recordRaceResult({
@@ -1160,12 +1194,9 @@ export class Game {
               isRecord: newBest,
             });
           }
-          let points = 0;
-          if (careerRace) {
-            const order = race.standings().map((r) => ({ name: r.name, isPlayer: r.isPlayer }));
-            const outcome = this.progress.recordStage(trackId, order, playerRacerState.finishTime);
-            points = outcome.points;
-            if (this.progress.career?.won) this.achievements.check({ type: 'career-win' });
+          let points = payout.points;
+          if (careerRace && payout.applied && payout.outcome?.won) {
+            this.achievements.check({ type: 'career-win' });
           }
 
           this.ui.setMoney(this.progress.money);
