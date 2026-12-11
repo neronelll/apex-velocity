@@ -363,3 +363,11 @@
 - Риск: визуальная проверка не выполнялась.
 - Откат: git revert коммита сессии.
 - Следующий ID — по реестру (next).
+
+## 2026-12-11 · 07.04 принята
+
+- Стандартный маршрут src/world/Route.ts (ROUTE_VERSION=1): сплайн, профиль высот/виражей/кривизны, границы, ворота, 8 стартовых мест, 13 точек восстановления, зоны ИИ по кривизне, нормированная карта. buildRouteData собирает из живого Track; validateRouteData находит seam-break, self-intersection, wrong-normal, grid-overlap, blind-respawn, bad-boundary, incompatible-version. CLI tools/route-cli.ts.
+- Проверки: tests/route.test.ts — 7 тестов; typecheck 0, 249 тестов в 42 файлах, build 0. Отчёт docs/qa/07.04/report.md.
+- Риск: визуальная проверка не выполнялась.
+- Откат: git revert коммита сессии.
+- Следующий ID — по реестру (next).
