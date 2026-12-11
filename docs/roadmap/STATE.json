@@ -95,6 +95,11 @@
       "status": "done",
       "note": "docs/qa/03.02/report.md; 6 тестов в tests/race-route.test.ts; защита от прыжка прогресса и isOnRoute; typecheck 0, 142 теста, build 0",
       "at": "2026-12-11T15:27:20.068Z"
+    },
+    "03.03": {
+      "status": "done",
+      "note": "docs/qa/03.03/report.md; 8 тестов в tests/save-schema.test.ts; schemaVersion 2, миграция v1 с резервом, защита будущей схемы; typecheck 0, 150 тестов, build 0",
+      "at": "2026-12-11T15:30:40.220Z"
     }
   }
 }
