@@ -1,7 +1,6 @@
-import * as fs from 'node:fs';
 import { runMassRun } from './mass-run';
 
-const grids = Number(process.argv[2] ?? '20');
+const grids = 20;
 const t0 = Date.now();
 const { cells, runs } = runMassRun(grids);
 const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
@@ -36,6 +35,6 @@ const out = {
   cells,
   totals: { started: totStarted, finished: totFinished, stuck: totStuck, recoveries: totRec, contacts: totContacts, overtakes: totOvertakes },
 };
-fs.mkdirSync('docs/qa/06.06', { recursive: true });
-fs.writeFileSync('docs/qa/06.06/mass-run.json', JSON.stringify(out, null, 2));
-console.log('wrote docs/qa/06.06/mass-run.json');
+// The CLI prints JSON to stdout; redirect to the report file:
+//   npx vite-node tools/mass-run-cli.ts > docs/qa/06.06/mass-run.json
+console.log(JSON.stringify(out, null, 2));

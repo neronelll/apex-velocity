@@ -59,7 +59,7 @@ export interface CellReport {
 
 function runRace(trackId: string, difficulty: Difficulty, seed: number): MassRunResult {
   const track = new Track(getTrack(trackId));
-  const gridSeed = deriveSeed(seed, 'mass-grid');
+  const gridSeed = deriveSeed(seed, 'grid');
   let s = gridSeed >>> 0;
   const rnd = (): number => {
     s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
