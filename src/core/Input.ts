@@ -25,6 +25,31 @@ export type ActionKey = 'up' | 'down' | 'left' | 'right' | 'drift' | 'boost';
 
 export type TouchLayout = 'standard' | 'mirrored';
 
+/** Steering feel profiles by source (04.02). */
+export interface SteeringCurve {
+  /** Input magnitude at which the output first leaves zero. */
+  deadzone: number;
+  /** Exponent applied after the deadzone (`<1` = fine control near centre). */
+  exponent: number;
+  /** Peak output for a full deflection. */
+  peak: number;
+}
+
+export const STEERING_CURVES: Record<'keyboard' | 'touch' | 'gamepad', SteeringCurve> = {
+  keyboard: { deadzone: 0, exponent: 1, peak: 1 },
+  touch: { deadzone: 0.06, exponent: 0.72, peak: 0.92 },
+  gamepad: { deadzone: 0.12, exponent: 0.85, peak: 1 },
+};
+
+/** Map an analog deflection through a source curve, signed. */
+export function shapeSteering(value: number, curve: SteeringCurve): number {
+  const magnitude = Math.abs(value);
+  if (magnitude <= curve.deadzone || magnitude === 0) return 0;
+  const scaled = (magnitude - curve.deadzone) / (1 - curve.deadzone);
+  const shaped = Math.pow(clamp(scaled, 0, 1), curve.exponent) * curve.peak;
+  return clamp(Math.sign(value) * shaped, -1, 1);
+}
+
 export class Input {
   private keys = new Set<string>();
   private touch = new Map<number, string>();
@@ -164,9 +189,18 @@ export class Input {
     const pad = this.readGamepad();
 
     let steerTarget = 0;
+    let steerSource: 'keyboard' | 'touch' | 'gamepad' = 'keyboard';
     if (this.isDown('left')) steerTarget -= 1;
     if (this.isDown('right')) steerTarget += 1;
-    if (Math.abs(pad.steer) > 0.12) steerTarget = clamp(pad.steer, -1, 1);
+    const touchSteer = (this.isTouchDown('right') ? 1 : 0) - (this.isTouchDown('left') ? 1 : 0);
+    if (touchSteer !== 0) steerSource = 'touch';
+    if (Math.abs(pad.steer) > 0.12) {
+      steerTarget = clamp(pad.steer, -1, 1);
+      steerSource = 'gamepad';
+    }
+    // Source curves (04.02): touch/gamepad get a deadzone and a softer
+    // centre so small deflections stay controllable; keyboard stays linear.
+    steerTarget = shapeSteering(steerTarget, STEERING_CURVES[steerSource]);
 
     // Steering weight: return to centre faster than it turns in.
     const rate = Math.abs(steerTarget) < .01 ? 15 : this.steerValue * steerTarget < 0 ? 13 : 7;

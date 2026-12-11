@@ -7,6 +7,12 @@ export class Driving {
   private pressure = 0;
   reset(): void { this.pressure = 0; }
 
+  /** Speed-sensitive steering scale (04.02): less lock at speed for stability. */
+  static speedSteerScale(speedMs: number, topSpeedMs: number): number {
+    const ratio = clamp(speedMs / Math.max(1, topSpeedMs), 0, 1);
+    return 1 - 0.22 * ratio;
+  }
+
   sample(raw: CarInput, car: Vehicle, track: Track, settings: GameSettings, dt: number): CarInput {
     const speed = car.speedKmh / 3.6;
     const wet = track.spec.theme.wet;
@@ -17,14 +23,23 @@ export class Driving {
     const aligned = Math.cos(heading) > .55;
     const manualBrake = raw.brake > .02;
     let steer = raw.steer;
+    // Opposing input explicitly cancels assist: a driver steering against
+    // the road correction wins outright (04.02).
+    const driverSteer = raw.steer;
     if (settings.steeringAssist && aligned && !raw.handbrake && speed > 2) {
       // Preview a point on the road. Fade guidance as the driver takes the wheel.
       const look = 7 + speed * .42;
       const goal = track.sampleAt(index + Math.round(look / step)).pos;
       const error = Math.atan2(goal.x-car.position.x,goal.z-car.position.z)-car.yaw;
       const correction = clamp(Math.sin(error)*1.25, -.28, .28);
-      steer = clamp(steer * (1-.42*clamp(speed/55,0,1)) + correction*(1-Math.abs(steer)), -1, 1);
+      const opposed = driverSteer * correction < 0 && Math.abs(driverSteer) > 0.02;
+      steer = opposed
+        ? clamp(driverSteer, -1, 1)
+        : clamp(steer * (1-.42*clamp(speed/55,0,1)) + correction*(1-Math.abs(steer)), -1, 1);
     }
+    // Speed-sensitive scale in the driving layer (in addition to the
+    // bicycle-model understeer in CarSim), so high-speed lock stays calm.
+    steer = clamp(steer * Driving.speedSteerScale(speed, car.spec.topSpeed), -1, 1);
     let limit = Infinity;
     if (settings.brakeAssist !== 'off' && aligned && !raw.handbrake && !manualBrake) {
       const high = settings.brakeAssist === 'high';

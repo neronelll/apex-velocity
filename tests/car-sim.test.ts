@@ -18,11 +18,12 @@ describe('headless car simulation', () => {
   });
 
   it('keeps the reference trajectories of the current physics', () => {
-    // Re-seeded in 02.04: the AI stream now derives from the race seed.
+    // Re-seeded in 04.02: driving-layer speed-sensitive steering scale
+    // changed the assisted trajectory (all scenarios still finish).
     const expected: Record<string, string> = {
-      'costa-dry': '95435f17',
-      'tokyo-wet': 'bcebf696',
-      'neon-night': 'f7d13e7f',
+      'costa-dry': 'c2d518d3',
+      'tokyo-wet': 'a6e33634',
+      'neon-night': '7f7af3fd',
     };
     for (const result of runAll()) {
       expect(result.checksum).toBe(expected[result.id]);
