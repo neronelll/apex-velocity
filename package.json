@@ -10,7 +10,8 @@
     "preview": "vite preview --host 0.0.0.0 --port 3000",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "scenarios": "vite-node tools/scenarios-cli.ts"
+    "scenarios": "vite-node tools/scenarios-cli.ts",
+    "passport": "vite-node tools/physics-passport-cli.ts"
   },
   "dependencies": {
     "three": "^0.169.0"
