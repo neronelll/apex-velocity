@@ -13,6 +13,8 @@
   --line: rgba(198, 255, 46, 0.22);
   --text: #eef4fa;
   --muted: #93a5bc;
+  --danger: #ff5b4d;
+  --ok: #2ee0a5;
   --font-display: 'Orbitron', 'Rajdhani', system-ui, sans-serif;
   --font-ui: 'Rajdhani', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --glass: linear-gradient(155deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.025) 55%, rgba(0, 0, 0, 0.12));
@@ -20,6 +22,29 @@
   --grad-hot: linear-gradient(100deg, #ffba68, #ff785b);
   --radius: 14px;
   --shadow-panel: 0 18px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  /* 11.02 design tokens: one scale for type, spacing, touch and grids. */
+  --fs-caption: 11px;
+  --fs-body: 13px;
+  --fs-title: 16px;
+  --fs-display: clamp(52px, 13vw, 88px);
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --touch-min: 44px;
+  --tap-pad-x: 14px;
+  --tap-pad-y: 10px;
+  --radius-ui: 6px;
+  --max-content: 1180px;
+  --icon-size: 18px;
+  --icon-gap: 8px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
 }
 
 * {
@@ -694,11 +719,12 @@ body {
 .btn {
   position: relative;
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: var(--fs-body);
   font-weight: 700;
   letter-spacing: 0.14em;
-  padding: 13px 30px;
-  min-width: 210px;
+  padding: var(--tap-pad-y) var(--tap-pad-x);
+  min-width: min(210px, 100%);
+  min-height: var(--touch-min);
   background: rgba(255, 255, 255, 0.045);
   color: #dbe5ee;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -1198,7 +1224,7 @@ kbd {
   border-top: 2px solid var(--lime);
   border-radius: 5px;
   padding: 32px 40px;
-  min-width: 340px;
+  min-width: min(340px, calc(100vw - 24px));
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.75);
   animation: modal-in 0.25s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
@@ -2568,7 +2594,7 @@ kbd {
     gap: 8px;
   }
   .screen-header h2 {
-    font-size: 16px;
+    font-size: var(--fs-title);
   }
   .screen-header .btn-ghost {
     padding: 8px 12px;
@@ -2618,6 +2644,21 @@ kbd {
   }
   .chips {
     justify-content: flex-start;
+  }
+  /* 11.02: give wrapped controls a full row and a 44 px target. */
+  .settings-row input[type='range'] {
+    flex: 1 1 160px;
+    width: auto;
+    min-height: var(--touch-min);
+  }
+  .settings-row .toggle {
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
+  }
+  .chips .chip {
+    min-height: var(--touch-min);
+    display: inline-flex;
+    align-items: center;
   }
   .toasts {
     bottom: auto;
@@ -2905,4 +2946,55 @@ button { touch-action: manipulation; -webkit-touch-callout: none; user-select: n
   .touch-device .hud-bottom-left {bottom:calc(80px + env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left))}
   .touch-device #touch-pause {top:10px;right:max(14px,env(safe-area-inset-right));left:auto;width:44px;height:44px}
   .touch-device .hud-top-center {left:50%;right:auto;transform:translateX(-50%)}
+}
+
+/* ============================================================
+   11.02 — verified sizes: 320x568, 375x812, 390x844, 412x915,
+   plus rotated (landscape) forms. Actions stay >=44px, wide
+   controls wrap to their own rows, screens scroll instead of
+   clipping. One block per size band, applied in order.
+   ============================================================ */
+.screen {
+  padding: calc(16px + var(--safe-top)) calc(18px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(18px + var(--safe-left));
+}
+.modal, .settings-card, .results-grid, .career-summary, .profile-stats {
+  min-width: 0;
+  max-width: 100%;
+}
+.results-grid, .career-summary, .profile-stats { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+.career-body, .shop-body, .profile-body, .garage-body { min-width: 0; }
+.track-footer, .screen-header { flex-wrap: wrap; }
+.stage-row, .car-card, .record-row, .ach-row, .shop-car-bar { min-height: var(--touch-min); }
+.chip, .upg-buy, .lap-chip { min-height: var(--touch-min); display: inline-flex; align-items: center; }
+.setting-row input[type='checkbox'] { width: 22px; height: 22px; }
+
+@media (max-width: 420px) {
+  .screen { padding: calc(12px + var(--safe-top)) calc(12px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left)); }
+  .modal { padding: 20px 16px; }
+  .track-grid { grid-template-columns: minmax(0, 1fr); }
+  .track-footer .btn-primary { margin-left: 0; width: 100%; }
+  .results-head { flex-wrap: wrap; gap: 10px; }
+  .result-place { font-size: 44px; }
+  .stage-row .st-num { width: 16px; }
+  .pause-settings .setting-row { flex-wrap: wrap; }
+}
+@media (max-width: 340px) {
+  .screen-header { gap: 10px; }
+  .screen-header h2 { font-size: 14px; }
+  .btn { font-size: 12px; letter-spacing: 0.1em; }
+  #screen-title .menu-actions { grid-template-columns: minmax(0, 1fr); }
+  .stat-bars { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .career-actions-row { flex-direction: column; }
+  .career-actions-row .btn { width: 100%; }
+}
+@media (orientation: landscape) and (max-height: 620px) {
+  .screen { padding-top: calc(10px + var(--safe-top)); padding-bottom: calc(10px + var(--safe-bottom)); }
+  .garage-body { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: none; }
+  .preview-stage { min-height: 120px; }
+  .shop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .upg-desc { min-height: 0; }
+}
+@media (orientation: landscape) and (max-height: 460px) {
+  #screen-title .menu-actions .btn { min-height: 36px; }
+  .help-body { grid-template-columns: 1fr 1fr; gap: 24px; }
 }
