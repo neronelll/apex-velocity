@@ -15,6 +15,7 @@ import { Environment } from '../world/Environment';
 import { Car } from '../entities/Car';
 import { FixedStepClock, FIXED_STEP } from '../sim/FixedStep';
 import { deriveSeed, rngFor } from '../sim/Streams';
+import { RaceEventBus, type RaceEvent } from '../sim/RaceEvents';
 import { AIDriver } from '../entities/AIDriver';
 import { ParticleSystem, PARTICLE_COLORS } from '../systems/Particles';
 import { CameraRig } from '../systems/CameraRig';
@@ -114,6 +115,9 @@ export class Game {
   private raceSeed = 20261211;
   /** Own stream for particles: never read by race logic. */
   private fxRng = rngFor(0x5eed, 'visual');
+  /** Race events: queued by the sub-steps, drained once per frame. */
+  private events = new RaceEventBus();
+  private eventLog: RaceEvent[] = [];
   private countdown = 0;
   private lastBeep = -1;
   private finishTimer = 0;
@@ -269,6 +273,7 @@ export class Game {
       this.frameStats.summary(this.renderer ? 'webgl' : 'fallback-2d');
     (window as unknown as { __apexFixedStep?: () => unknown }).__apexFixedStep = () =>
       this.fixed.summary();
+    (window as unknown as { __apexEvents?: () => unknown }).__apexEvents = () => this.eventLog.slice(-20);
 
     if (this.renderer) this.renderer.setAnimationLoop(() => this.frame());
     else {
@@ -488,6 +493,12 @@ export class Game {
   startRace(config: RaceConfig): void {
     if (!this.startGate.begin(this.state)) return;
     this.raceSession = this.sessions.next();
+    this.events.clear();
+    this.events.setRace(this.raceSession);
+    this.events.subscribe((event) => {
+      this.eventLog.push(event);
+      if (this.eventLog.length > 40) this.eventLog.shift();
+    });
     trace.beginRace();
     this.state = 'loading';
     this.photoMode = false;
@@ -601,6 +612,7 @@ export class Game {
       track,
       laps: config.laps,
       difficulty: config.difficulty,
+      events: this.events,
       onPlayerFinish: () => {
         this.state = 'finished';
         this.setRaceControls(false);
@@ -1007,6 +1019,7 @@ export class Game {
     const steps = this.fixed.advance(dt);
     const step = FIXED_STEP;
     for (let n = 0; n < steps && this.state !== 'countdown'; n++) {
+      this.events.tick += 1;
       if (racing) {
         playerInput = this.driving.sample(this.input.sample(step), player, track, this.save.data.settings, step);
         updateDrafts(this.cars, step);
@@ -1023,8 +1036,15 @@ export class Game {
         this.ghostRec.update(step, player.position.x, player.position.y, player.position.z, player.yaw);
       }
       race.update(step);
+      for (const racer of this.racers) {
+        const banked = racer.car.telemetry.driftBanked;
+        if (banked > 0) this.events.publish({ type: 'drift', racerId: racer.id, points: Math.round(banked) });
+      }
       if (this.state !== 'racing') break;
     }
+
+    // All sub-step events reach their consumers once, before the UI updates.
+    this.events.flush();
 
     // Blend the drawn pose between the last two fixed steps.
     const alpha = this.fixed.alpha;
@@ -1117,6 +1137,12 @@ export class Game {
           const stageBonus = careerRace ? CAREER_STAGE_BONUS : 0;
           const earned = prize + lapBonus + stageBonus;
           this.progress.addMoney(earned);
+          this.events.publish({
+            type: 'reward',
+            money: earned,
+            points: 0,
+            position: playerRacerState.position,
+          });
 
           const cfg = this.raceConfig;
           if (cfg) {
@@ -1231,6 +1257,12 @@ export class Game {
             const strength = Math.min(0.5, Math.abs(sep) / 22);
             if (strength > 0.05) {
               this.lapClean = false;
+              this.events.publish({
+                type: 'collision',
+                a: this.cars.indexOf(a) + 1,
+                b: this.cars.indexOf(b) + 1,
+                impact: Math.round(strength * 100) / 100,
+              });
               this.rig.addShake(strength * 0.5);
               this.audio.crash(strength);
               if (this.particles && this.effectsOn) {

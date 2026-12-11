@@ -4,6 +4,7 @@ import type { Vehicle } from '../sim/Vehicle';
 import type { AIDriver } from '../entities/AIDriver';
 import type { Track } from '../world/Track';
 import type { Difficulty, RacerState } from '../types';
+import type { RaceEventBus } from '../sim/RaceEvents';
 
 export interface Racer {
   id: number;
@@ -41,6 +42,8 @@ export interface RaceOptions {
   onPlayerFinish?: () => void;
   onLapComplete?: (racer: Racer) => void;
   onLapStart?: (racer: Racer) => void;
+  /** Optional event stream: start, sector, lap and finish go there. */
+  events?: RaceEventBus;
 }
 
 export class RaceManager {
@@ -53,6 +56,7 @@ export class RaceManager {
   private onPlayerFinish?: () => void;
   private onLapComplete?: (racer: Racer) => void;
   private onLapStart?: (racer: Racer) => void;
+  private events?: RaceEventBus;
   private raceOverTimer = 0;
 
   constructor(opts: RaceOptions) {
@@ -62,6 +66,7 @@ export class RaceManager {
     this.onPlayerFinish = opts.onPlayerFinish;
     this.onLapComplete = opts.onLapComplete;
     this.onLapStart = opts.onLapStart;
+    this.events = opts.events;
   }
 
   addRacer(racer: Omit<Racer, 'position' | 'progress' | 'lapStarted' | 'prevAlong' | 'wrongWayTimer' | 'sectorTimes' | 'bestSectors' | 'sectorStart' | 'sector'>): Racer {
@@ -88,6 +93,7 @@ export class RaceManager {
 
   start(): void {
     this.state = 'racing';
+    this.events?.publish({ type: 'start', trackId: this.track.spec.id, laps: this.laps });
     for (const r of this.racers) {
       r.prevAlong = r.car.projection?.along ?? 0;
       // Grid slots sit just behind the timing line.
@@ -153,12 +159,14 @@ export class RaceManager {
           if (!r.bestLap || r.lastLap < r.bestLap) r.bestLap = r.lastLap;
 
           r.lap++;
+          this.events?.publish({ type: 'lap', racerId: r.id, lap: r.lap, ms: Math.round(r.lastLap) });
           this.onLapComplete?.(r);
           if (r.lap > this.laps) {
             r.finished = true;
             r.finishTime = finish;
             r.lap = this.laps;
             r.progress = lapBase + len;
+            this.events?.publish({ type: 'finish', racerId: r.id, position: r.position, ms: Math.round(r.finishTime) });
             if (r.isPlayer) this.onPlayerFinish?.();
           } else {
             r.lapStart = r.sectorStart = finish;
@@ -194,6 +202,7 @@ export class RaceManager {
     racer.sectorTimes[racer.sector] = elapsed;
     const best = racer.bestSectors[racer.sector];
     if (!best || elapsed < best) racer.bestSectors[racer.sector] = elapsed;
+    this.events?.publish({ type: 'sector', racerId: racer.id, lap: racer.lap, sector: racer.sector + 1, ms: Math.round(elapsed) });
     racer.sectorStart = time;
   }
 
