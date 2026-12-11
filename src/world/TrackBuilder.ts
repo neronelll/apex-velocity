@@ -235,20 +235,41 @@ export function buildCircuit(track: Track): THREE.Group {
     outer: track.halfWidth,
     yInner: 0,
     yOuter: 0,
-    vScale: 8,
+    vScale: 16,
     step: 1,
   });
   const roadTex = asphaltTexture(theme.road);
+  // 09.05: a second, rotated tiling of the same asphalt breaks the visible
+  // repeat grid in the main (chase) camera. lightMap samples uv1 (uv2 in
+  // newer three) at a different scale/offset/rotation and multiplies the map.
+  const roadTex2 = roadTex.clone();
+  roadTex2.repeat.set(0.37, 0.37);
+  roadTex2.center.set(0.5, 0.5);
+  roadTex2.rotation = 0.83;
+  roadTex2.offset.set(0.31, 0.57);
+  roadTex2.needsUpdate = true;
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
     bumpMap: roadTex,
     bumpScale: theme.wet ? 0.065 : 0.12,
-    color: 0xffffff,
     roughness: theme.wet ? 0.32 : 0.84,
     metalness: theme.wet ? 0.28 : 0.03,
-    envMapIntensity: theme.wet ? 1.15 : 0.48,
+    envMapIntensity: theme.wet ? 1.25 : 0.62,
+    color: theme.wet ? 0xffffff : 0xd8d8d8,
+    lightMap: roadTex2,
+    lightMapIntensity: theme.wet ? 0.55 : 0.38,
     side: THREE.DoubleSide,
   });
+  // uv1 = rotated/scaled road UVs for the lightMap channel.
+  {
+    const uvA = road.geometry.getAttribute('uv');
+    const uv2 = new Float32Array(uvA.count * 2);
+    for (let i = 0; i < uvA.count; i++) {
+      uv2[i * 2] = uvA.getX(i) * 2.7 + 0.31;
+      uv2[i * 2 + 1] = uvA.getY(i) * 2.7 - uvA.getX(i) * 1.1 + 0.57;
+    }
+    road.geometry.setAttribute('uv1', new THREE.BufferAttribute(uv2, 2));
+  }
   const roadMesh = new THREE.Mesh(road.geometry, roadMat);
   roadMesh.receiveShadow = true;
   roadMesh.name = 'road';
@@ -260,7 +281,7 @@ export function buildCircuit(track: Track): THREE.Group {
     outer: track.halfWidth - 0.35,
     yInner: 0.045,
     yOuter: 0.045,
-    vScale: 9,
+    vScale: 16,
     step: 1,
   });
   const markingsTex = markingsTexture('#f2f4f6', theme.kerbA === 0xffffff ? '#e8b23a' : '#f2f4f6');
@@ -296,6 +317,7 @@ export function buildCircuit(track: Track): THREE.Group {
     });
     const kerbMat = new THREE.MeshStandardMaterial({
       map: concreteTexture(theme.kerbA, 23),
+      color: 0xcfcfcf,
       vertexColors: true,
       roughness: 0.85,
       side: THREE.DoubleSide,
@@ -322,7 +344,7 @@ export function buildCircuit(track: Track): THREE.Group {
     });
     const vergeMat = new THREE.MeshStandardMaterial({
       map: vergeTex,
-      color: new THREE.Color(theme.groundAlt),
+      color: new THREE.Color(theme.groundAlt).multiplyScalar(0.78),
       roughness: 1,
       side: THREE.DoubleSide,
     });
@@ -384,7 +406,7 @@ export function buildCircuit(track: Track): THREE.Group {
   });
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
-    color: new THREE.Color(theme.ground),
+    color: new THREE.Color(theme.ground).multiplyScalar(0.82),
     roughness: 1,
     side: THREE.DoubleSide,
   });
