@@ -96,7 +96,35 @@ function roundedBox(
     pos.setXYZ(i, v.x, v.y + hy, v.z);
   }
   geo.computeVertexNormals();
+  smoothWeldNormals(geo);
   return geo;
+}
+
+/**
+ * Weld normals in a rounded box: BoxGeometry duplicates corner
+ * vertices per face, so computeVertexNormals leaves a hard crease
+ * along every rounded edge (08.02 flicker seam). Average the normals
+ * of coincident vertices so the falloff shades smoothly.
+ */
+function smoothWeldNormals(geo: THREE.BufferGeometry): void {
+  const pos = geo.getAttribute('position');
+  const nor = geo.getAttribute('normal');
+  if (!pos || !nor) return;
+  const sums = new Map<string, [number, number, number]>();
+  const keys: string[] = new Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const k = `${pos.getX(i).toFixed(5)},${pos.getY(i).toFixed(5)},${pos.getZ(i).toFixed(5)}`;
+    keys[i] = k;
+    const cur = sums.get(k);
+    const n: [number, number, number] = [nor.getX(i), nor.getY(i), nor.getZ(i)];
+    if (cur) { cur[0] += n[0]; cur[1] += n[1]; cur[2] += n[2]; }
+    else sums.set(k, n);
+  }
+  for (let i = 0; i < pos.count; i++) {
+    const s = sums.get(keys[i])!;
+    const len = Math.hypot(s[0], s[1], s[2]) || 1;
+    nor.setXYZ(i, s[0] / len, s[1] / len, s[2] / len);
+  }
 }
 
 /** Pick a stable plate number from the car id so every car keeps its plate. */
