@@ -8,7 +8,7 @@ import { Input } from './Input';
 import { AudioEngine } from './Audio';
 import { SaveStore } from '../utils/storage';
 import { CARS, RIVAL_COLORS, RIVAL_NAMES, getCar } from '../data/cars';
-import { getTrack } from '../data/tracks';
+import { getTrack, TRACK_CATALOGUE_VERSION } from '../data/tracks';
 import { Track } from '../world/Track';
 import { buildCircuit, buildStartArch } from '../world/TrackBuilder';
 import { Environment } from '../world/Environment';
@@ -564,7 +564,7 @@ export class Game {
           this.wasBoostActive = false;
           this.finishTimer = 0;
           this.resultsShown = false;
-          this.bestBeforeRace = this.save.getBestLap(config.trackId);
+          this.bestBeforeRace = this.save.getBestLap(config.trackId, getCar(config.carId).className, this.rulesProfileFor(config));
           this.hud.show();
           if (this.profileMode === 'nohud') document.getElementById('hud')?.classList.add('hidden');
           if (this.profileMode === 'nofx') { this.fxEnabled = false; this.setQuality(0); }
@@ -655,10 +655,10 @@ export class Game {
       onLapComplete: (racer) => {
         if (!racer.isPlayer) return;
         if (racer.lastLap > 0) {
-          const isBest = this.save.setBestLap(config.trackId, racer.lastLap);
+          const isBest = this.save.setBestLap(config.trackId, racer.lastLap, getCar(config.carId).className, this.rulesProfileFor(config));
           if (isBest) {
             const ghost = this.ghostRec.finish(racer.lastLap, config.carId);
-            if (ghost) this.save.setGhost(config.trackId, ghost);
+            if (ghost) this.save.setGhost(config.trackId, ghost, getCar(config.carId).className, this.rulesProfileFor(config));
             this.audio.record();
             this.ui.toast('NEW BEST LAP', formatShortTime(racer.lastLap), '⏱');
             this.hud.feed(`NEW BEST LAP  ${formatShortTime(racer.lastLap)}`, 'good');
@@ -787,6 +787,19 @@ export class Game {
   }
 
   /** Load the stored best-lap ghost for the current circuit. */
+  private rulesProfileFor(config: RaceConfig | null | undefined): string {
+    if (!config) return 'standard';
+    const parts: string[] = [];
+    if (config.career) parts.push('career');
+    if (config.timeTrial) parts.push('timetrial');
+    parts.push(config.difficulty ?? 'pro');
+    const s = this.save.data.settings;
+    if (s.autoGas) parts.push('autogas');
+    if (s.steeringAssist) parts.push('steerassist');
+    if (s.brakeAssist !== 'off') parts.push(`brake-${s.brakeAssist}`);
+    return parts.join('+');
+  }
+
   private setupGhost(): void {
     if (this.ghostCar) {
       this.scene.remove(this.ghostCar.car.group);
@@ -795,7 +808,7 @@ export class Game {
     }
     if (!this.save.data.settings.ghost) return;
     const trackId = this.raceConfig?.trackId ?? this.ui.selection.trackId;
-    const data = this.save.getGhost(trackId);
+    const data = this.save.getGhost(trackId, getCar(this.raceConfig?.carId ?? this.ui.selection.carId).className, this.rulesProfileFor(this.raceConfig));
     if (!data) return;
     this.ghostCar = new GhostCar(getCar(data.carId), data);
     this.scene.add(this.ghostCar.car.group);
@@ -1194,6 +1207,7 @@ export class Game {
               difficulty: cfg.difficulty,
               stock,
               isRecord: newBest,
+              catalogueVersion: cfg.catalogueVersion ?? TRACK_CATALOGUE_VERSION,
             });
           }
           let points = payout.points;

@@ -12,6 +12,8 @@ export type AchievementEvent =
       bestDrift: number;
       stock: boolean;
       isRecord: boolean;
+      /** Versioned catalogue the race series was started under (03.06). */
+      catalogueVersion?: number;
     }
   | { type: 'purchase'; level: number }
   | { type: 'money'; total: number }

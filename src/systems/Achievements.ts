@@ -3,6 +3,7 @@
 import type { AchievementEvent } from './AchievementEvents';
 import type { SaveStore } from '../utils/storage';
 import type { Difficulty } from '../types';
+import { catalogueTrackIds } from '../data/tracks';
 
 export interface AchievementDef {
   id: string;
@@ -15,7 +16,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: 'first-race', name: 'LIGHTS OUT', description: 'Finish your first race.', icon: '◐' },
   { id: 'first-win', name: 'TASTE OF GOLD', description: 'Win a race.', icon: '★' },
   { id: 'podium-5', name: 'REGULAR', description: 'Finish on the podium five times.', icon: '▲' },
-  { id: 'grand-slam', name: 'GRAND SLAM', description: 'Win on all six circuits.', icon: '✦' },
+  { id: 'grand-slam', name: 'GRAND SLAM', description: 'Win on every circuit in the current catalogue.', icon: '✦' },
   { id: 'champion', name: 'APEX CHAMPION', description: 'Win the APEX CUP championship.', icon: '♛' },
   { id: 'first-upgrade', name: 'WRENCH TIME', description: 'Buy your first upgrade.', icon: '⚙' },
   { id: 'maxed', name: 'FULL SEND', description: 'Max out any upgrade part.', icon: '⬆' },
@@ -83,7 +84,8 @@ export class Achievements {
         if (stats.races >= 25) this.unlock('veteran-25');
         if (ev.topSpeed >= 250) this.unlock('speed-250');
         if (ev.bestDrift >= 5000) this.unlock('drift-5k');
-        if (stats.tracksWon.length >= 6) this.unlock('grand-slam');
+        const catalogue = catalogueTrackIds(ev.catalogueVersion ?? 1);
+        if (catalogue.every((id) => stats.tracksWon.includes(id))) this.unlock('grand-slam');
         if (ev.isRecord) this.unlock('record');
         if (stats.distanceKm >= 50) this.unlock('marathon');
         if (this.save.data.money >= 10000) this.unlock('rich-10k');
@@ -130,6 +132,7 @@ export class Achievements {
     difficulty: Difficulty;
     stock: boolean;
     isRecord: boolean;
+    catalogueVersion?: number;
   }): void {
     const stats = this.save.data.stats;
     stats.races += 1;
@@ -153,6 +156,7 @@ export class Achievements {
       bestDrift: opts.bestDrift,
       stock: opts.stock,
       isRecord: opts.isRecord,
+      catalogueVersion: opts.catalogueVersion,
     });
     if (opts.earned >= 0) this.check({ type: 'money', total: this.save.data.money });
   }

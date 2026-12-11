@@ -105,6 +105,12 @@ export interface TrackTheme {
   grandstand: number;
 }
 
+/** Versioned catalogue snapshot: a started series keeps its own track list. */
+export interface TrackCatalogue {
+  version: number;
+  trackIds: string[];
+}
+
 export interface TrackSpec {
   id: string;
   name: string;
@@ -160,6 +166,10 @@ export interface RaceConfig {
   career?: boolean;
   /** True for a solo time attack with a ghost car. */
   timeTrial?: boolean;
+  /** Catalogue version this race/series was started under (03.06). */
+  catalogueVersion?: number;
+  /** Rules profile for records: assists/difficulty bucket. */
+  rulesProfile?: string;
 }
 
 export type QualityMode = 'auto' | 'low' | 'medium' | 'high';

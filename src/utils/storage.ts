@@ -118,8 +118,15 @@ function sanitizeTimes(raw: unknown): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
     if (typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10 * 60 * 60 * 1000) out[k] = v;
+    // Versioned record keys (03.06): `track|class|rules` keep the same range rules.
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10 * 60 * 60 * 1000) out[k] = v;
   }
   return out;
+}
+
+/** Record key: route + car class + rules profile, so records never mix. */
+export function recordKey(trackId: string, carClass: string, rulesProfile: string): string {
+  return `${trackId}|${carClass}|${rulesProfile}`;
 }
 
 function sanitizePositions(raw: unknown): Record<string, number> {
@@ -387,12 +394,41 @@ export class SaveStore {
     }
   }
 
-  getBestLap(trackId: string): number {
+  getBestLap(trackId: string, carClass?: string, rulesProfile?: string): number {
+    if (carClass && rulesProfile) {
+      return this.data.bestLaps[recordKey(trackId, carClass, rulesProfile)] ?? 0;
+    }
     return this.data.bestLaps[trackId] ?? 0;
   }
 
-  /** Returns true when the new lap is a personal best. */
-  setBestLap(trackId: string, ms: number): boolean {
+  /**
+   * Record a lap in the versioned bucket for its route + class + rules.
+   * Backwards compatible: legacy plain track keys stay readable and are
+   * still updated so older displays keep working (03.06).
+   */
+  setBestLap(trackId: string, ms: number, carClass?: string, rulesProfile?: string): boolean {
+    if (!carClass || !rulesProfile) {
+      return this.setBestLapAt(trackId, ms);
+    }
+    const key = recordKey(trackId, carClass, rulesProfile);
+    // The scoped bucket starts empty; the legacy plain key is a display
+    // aggregate only, so a first lap in a new class/rules bucket is a best
+    // there even if another bucket already has a faster legacy time.
+    const scopedBest = this.data.bestLaps[key] ?? 0;
+    const improvedScoped = scopedBest === 0 || ms < scopedBest;
+    let improvedLegacy = false;
+    const legacyBest = this.data.bestLaps[trackId] ?? 0;
+    if (legacyBest === 0 || ms < legacyBest) {
+      this.data.bestLaps[trackId] = ms;
+      improvedLegacy = true;
+    }
+    if (improvedScoped) this.data.bestLaps[key] = ms;
+    if (improvedScoped || improvedLegacy) this.save();
+    return improvedScoped;
+  }
+
+  /** Legacy single-key best lap (route only). */
+  private setBestLapAt(trackId: string, ms: number): boolean {
     const current = this.getBestLap(trackId);
     if (current === 0 || ms < current) {
       this.data.bestLaps[trackId] = ms;
@@ -417,7 +453,15 @@ export class SaveStore {
   }
 
   // ------------------------------------------------------------- ghosts
-  getGhost(trackId: string): GhostData | null {
+  getGhost(trackId: string, carClass?: string, rulesProfile?: string): GhostData | null {
+    if (carClass && rulesProfile) {
+      const scoped = this.getGhost(recordKey(trackId, carClass, rulesProfile));
+      if (scoped) return scoped;
+    }
+    return this.getGhostAt(trackId);
+  }
+
+  private getGhostAt(trackId: string): GhostData | null {
     const fromMemory = this.ghostMemory.get(trackId);
     if (fromMemory) return validGhost(fromMemory) ? fromMemory : null;
     try {
@@ -430,7 +474,16 @@ export class SaveStore {
     }
   }
 
-  setGhost(trackId: string, ghost: GhostData): void {
+  setGhost(trackId: string, ghost: GhostData, carClass?: string, rulesProfile?: string): void {
+    if (carClass && rulesProfile) {
+      this.setGhostAt(recordKey(trackId, carClass, rulesProfile), ghost);
+      this.setGhostAt(trackId, ghost);
+      return;
+    }
+    this.setGhostAt(trackId, ghost);
+  }
+
+  private setGhostAt(trackId: string, ghost: GhostData): void {
     if (!validGhost(ghost)) return;
     this.ghostMemory.set(trackId, ghost);
     try {

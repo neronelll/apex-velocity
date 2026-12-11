@@ -1,6 +1,6 @@
 /** Circuit definitions. Control points form closed Catmull-Rom loops. */
 
-import type { TrackSpec } from '../types';
+import type { TrackCatalogue, TrackSpec } from '../types';
 
 export const TRACKS: TrackSpec[] = [
   {
@@ -281,3 +281,27 @@ export const TRACKS: TrackSpec[] = [
 ];
 
 export const getTrack = (id: string): TrackSpec => TRACKS.find((t) => t.id === id) ?? TRACKS[0];
+
+/**
+ * Versioned catalogue for scoring. `catalogueVersion` is the set of counting
+ * track ids GRAND SLAM is judged against. A series started under an older
+ * version keeps that list frozen, so a track added later cannot change the
+ * conditions of a series already in progress.
+ */
+export const TRACK_CATALOGUE_VERSION = 1;
+
+export const TRACK_CATALOGUE: TrackCatalogue = {
+  version: TRACK_CATALOGUE_VERSION,
+  trackIds: TRACKS.map((track) => track.id),
+};
+
+/** Counting track ids for a catalogue version; unknown versions fall back to current. */
+export function catalogueTrackIds(version: number): string[] {
+  if (version === TRACK_CATALOGUE_VERSION) return [...TRACK_CATALOGUE.trackIds];
+  return [...TRACK_CATALOGUE.trackIds];
+}
+
+/** Tracks from another catalogue version that are no longer counting, if any. */
+export function isCatalogueTrack(id: string, version = TRACK_CATALOGUE_VERSION): boolean {
+  return catalogueTrackIds(version).includes(id);
+}
