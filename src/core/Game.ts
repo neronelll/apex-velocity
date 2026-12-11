@@ -16,6 +16,9 @@ import { Car } from '../entities/Car';
 import { FixedStepClock, FIXED_STEP } from '../sim/FixedStep';
 import { deriveSeed, rngFor } from '../sim/Streams';
 import { RaceEventBus, type RaceEvent } from '../sim/RaceEvents';
+import { RaceEventFeed } from '../sim/RaceEventFeed';
+import { resolveCarContacts } from '../sim/Contact';
+import { raceReward } from '../sim/RaceReward';
 import { AIDriver } from '../entities/AIDriver';
 import { ParticleSystem, PARTICLE_COLORS } from '../systems/Particles';
 import { CameraRig } from '../systems/CameraRig';
@@ -117,6 +120,7 @@ export class Game {
   private fxRng = rngFor(0x5eed, 'visual');
   /** Race events: queued by the sub-steps, drained once per frame. */
   private events = new RaceEventBus();
+  private eventFeed = new RaceEventFeed(this.events);
   private eventLog: RaceEvent[] = [];
   private countdown = 0;
   private lastBeep = -1;
@@ -1036,10 +1040,7 @@ export class Game {
         this.ghostRec.update(step, player.position.x, player.position.y, player.position.z, player.yaw);
       }
       race.update(step);
-      for (const racer of this.racers) {
-        const banked = racer.car.telemetry.driftBanked;
-        if (banked > 0) this.events.publish({ type: 'drift', racerId: racer.id, points: Math.round(banked) });
-      }
+      this.eventFeed.drift(this.racers);
       if (this.state !== 'racing') break;
     }
 
@@ -1132,17 +1133,14 @@ export class Game {
           this.save.setBestPosition(trackId, playerRacerState.position);
           this.save.recordRace(playerRacerState.position === 1);
 
-          const prize = moneyForPosition(playerRacerState.position);
-          const lapBonus = newBest ? BEST_LAP_BONUS : 0;
-          const stageBonus = careerRace ? CAREER_STAGE_BONUS : 0;
-          const earned = prize + lapBonus + stageBonus;
-          this.progress.addMoney(earned);
-          this.events.publish({
-            type: 'reward',
-            money: earned,
-            points: 0,
+          const reward = raceReward({
             position: playerRacerState.position,
+            newBestLap: newBest,
+            careerRace,
           });
+          const earned = reward.money;
+          this.progress.addMoney(earned);
+          this.eventFeed.reward(reward, 0, playerRacerState.position);
 
           const cfg = this.raceConfig;
           if (cfg) {
@@ -1220,72 +1218,31 @@ export class Game {
   }
 
   private resolveCarCollisions(): void {
-    const cars = this.cars;
-    const radius = 2.15;
-    for (let i = 0; i < cars.length; i++) {
-      for (let j = i + 1; j < cars.length; j++) {
-        const a = cars[i];
-        const b = cars[j];
-        const dx = b.position.x - a.position.x;
-        const dz = b.position.z - a.position.z;
-        const distSq = dx * dx + dz * dz;
-        if (distSq > radius * radius || distSq < 0.0001) continue;
-        const dist = Math.sqrt(distSq);
-        const nx = dx / dist;
-        const nz = dz / dist;
-        const overlap = radius - dist;
-
-        const totalMass = a.spec.mass + b.spec.mass;
-        const pushA = overlap * (b.spec.mass / totalMass);
-        const pushB = overlap * (a.spec.mass / totalMass);
-        a.position.x -= nx * pushA;
-        a.position.z -= nz * pushA;
-        b.position.x += nx * pushB;
-        b.position.z += nz * pushB;
-
-        const relVx = b.velocity.x - a.velocity.x;
-        const relVz = b.velocity.z - a.velocity.z;
-        const sep = relVx * nx + relVz * nz;
-        if (sep < 0) {
-          const impulse = (-sep * 1.4) / totalMass;
-          a.velocity.x -= nx * impulse * b.spec.mass;
-          a.velocity.z -= nz * impulse * b.spec.mass;
-          b.velocity.x += nx * impulse * a.spec.mass;
-          b.velocity.z += nz * impulse * a.spec.mass;
-
-          if (a === this.playerCar || b === this.playerCar) {
-            const strength = Math.min(0.5, Math.abs(sep) / 22);
-            if (strength > 0.05) {
-              this.lapClean = false;
-              this.events.publish({
-                type: 'collision',
-                a: this.cars.indexOf(a) + 1,
-                b: this.cars.indexOf(b) + 1,
-                impact: Math.round(strength * 100) / 100,
-              });
-              this.rig.addShake(strength * 0.5);
-              this.audio.crash(strength);
-              if (this.particles && this.effectsOn) {
-                const mid = a.position.clone().add(b.position).multiplyScalar(0.5);
-                for (let k = 0; k < 6; k++) {
-                  this.particles.emit({
-                    x: mid.x,
-                    y: mid.y + 0.6,
-                    z: mid.z,
-                    vx: this.fxRng.range(-4.5, 4.5),
-                    vy: this.fxRng.range(0, 5),
-                    vz: this.fxRng.range(-4.5, 4.5),
-                    size: 0.16,
-                    life: 0.5,
-                    color: PARTICLE_COLORS.spark,
-                    gravity: 14,
-                    drag: 1.2,
-                  });
-                }
-              }
-            }
-          }
-        }
+    const contacts = resolveCarContacts(this.cars, this.playerCar);
+    if (!contacts.length) return;
+    this.eventFeed.contacts(contacts);
+    for (const contact of contacts) {
+      this.lapClean = false;
+      this.rig.addShake(contact.strength * 0.5);
+      this.audio.crash(contact.strength);
+      if (!this.particles || !this.effectsOn) continue;
+      const a = this.cars[contact.a - 1];
+      const b = this.cars[contact.b - 1];
+      const mid = a.position.clone().add(b.position).multiplyScalar(0.5);
+      for (let k = 0; k < 6; k++) {
+        this.particles.emit({
+          x: mid.x,
+          y: mid.y + 0.6,
+          z: mid.z,
+          vx: this.fxRng.range(-4.5, 4.5),
+          vy: this.fxRng.range(0, 5),
+          vz: this.fxRng.range(-4.5, 4.5),
+          size: 0.16,
+          life: 0.5,
+          color: PARTICLE_COLORS.spark,
+          gravity: 14,
+          drag: 1.2,
+        });
       }
     }
   }
