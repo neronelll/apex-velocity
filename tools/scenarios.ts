@@ -6,7 +6,8 @@
  */
 
 import * as THREE from 'three';
-import { Car } from '../src/entities/Car';
+import { CarSim } from '../src/sim/CarSim';
+import { ZERO_INPUT } from '../src/sim/Vehicle';
 import { AIDriver } from '../src/entities/AIDriver';
 import { Driving, updateDrafts } from '../src/core/Driving';
 import { RaceManager } from '../src/systems/RaceManager';
@@ -59,7 +60,7 @@ export interface ScenarioResult {
 }
 
 /** FNV-1a over the quantised car poses so two runs can be compared. */
-function checksum(cars: Car[], race: RaceManager): string {
+function checksum(cars: CarSim[], race: RaceManager): string {
   let hash = 0x811c9dc5;
   const feed = (value: number): void => {
     hash ^= value & 0xffffffff;
@@ -77,14 +78,13 @@ function checksum(cars: Car[], race: RaceManager): string {
 
 export function runScenario(scenario: Scenario): ScenarioResult {
   const track = new Track(getTrack(scenario.trackId));
-  const playerCar = new Car(getCar(scenario.carId), 'flat');
+  const playerCar = new CarSim(getCar(scenario.carId));
   const grid = track.gridSlot(PLAYER_SLOT);
   playerCar.position.copy(grid.position);
   playerCar.yaw = grid.yaw;
   playerCar.sampleIndex = grid.sampleIndex;
   playerCar.projection = track.project(grid.position, grid.sampleIndex);
   playerCar.position.y = playerCar.projection.surfaceY;
-  playerCar.syncTransform();
 
   const cars = [playerCar];
   const race = new RaceManager({ track, laps: scenario.laps, difficulty: scenario.difficulty });
@@ -100,14 +100,13 @@ export function runScenario(scenario: Scenario): ScenarioResult {
   for (let i = 0; i < 7; i++) {
     if (slot === PLAYER_SLOT) slot++;
     const spec = { ...pool[i % pool.length], bodyColor: RIVAL_COLORS[i % RIVAL_COLORS.length] };
-    const car = new Car(spec, 'flat');
+    const car = new CarSim(spec);
     const g = track.gridSlot(slot);
     car.position.copy(g.position);
     car.yaw = g.yaw;
     car.sampleIndex = g.sampleIndex;
     car.projection = track.project(g.position, g.sampleIndex);
     car.position.y = car.projection.surfaceY;
-    car.syncTransform();
     cars.push(car);
     slot++;
     const ai = new AIDriver(car, track, scenario.difficulty, i + 1);
@@ -136,8 +135,8 @@ export function runScenario(scenario: Scenario): ScenarioResult {
     const input = driving.sample(raw, p.car, track, settings, STEP);
     updateDrafts(cars, STEP);
     for (const racer of race.racers) {
-      const racerInput = racer.isPlayer ? input : racer.ai?.think(STEP, cars) ?? Car.idle;
-      racer.car.update(STEP, racer.finished ? Car.idle : racerInput, track, !racer.finished);
+      const racerInput = racer.isPlayer ? input : racer.ai?.think(STEP, cars) ?? ZERO_INPUT;
+      racer.car.update(STEP, racer.finished ? ZERO_INPUT : racerInput, track, !racer.finished);
     }
     race.update(STEP);
     steps++;

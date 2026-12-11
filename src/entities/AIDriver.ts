@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { CarInput, Difficulty } from '../types';
 import type { Track } from '../world/Track';
-import type { Car } from './Car';
+import type { Vehicle } from '../sim/Vehicle';
 import { clamp, Rng, wrapAngle } from '../utils/math';
 
 interface SkillProfile {
@@ -25,7 +25,7 @@ const PROFILES: Record<Difficulty, SkillProfile> = {
 
 export class AIDriver {
   private track: Track;
-  private car: Car;
+  private car: Vehicle;
   private profile: SkillProfile;
   private lineOffset: number;
   private wobbleSeed: number;
@@ -37,7 +37,7 @@ export class AIDriver {
   /** Simulation clock for deterministic wobble (no wall-clock time). */
   private elapsed = 0;
 
-  constructor(car: Car, track: Track, difficulty: Difficulty, seed: number) {
+  constructor(car: Vehicle, track: Track, difficulty: Difficulty, seed: number) {
     this.car = car;
     this.track = track;
     this.profile = PROFILES[difficulty];
@@ -47,7 +47,7 @@ export class AIDriver {
   }
 
   /** Compute the input for this frame. */
-  think(dt: number, racers: Car[]): CarInput {
+  think(dt: number, racers: Vehicle[]): CarInput {
     const car = this.car;
     const track = this.track;
     const proj = car.projection;

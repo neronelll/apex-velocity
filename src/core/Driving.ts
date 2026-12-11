@@ -1,4 +1,4 @@
-import type { Car } from '../entities/Car';
+import type { Vehicle } from '../sim/Vehicle';
 import type { CarInput, GameSettings } from '../types';
 import type { Track } from '../world/Track';
 import { clamp } from '../utils/math';
@@ -7,7 +7,7 @@ export class Driving {
   private pressure = 0;
   reset(): void { this.pressure = 0; }
 
-  sample(raw: CarInput, car: Car, track: Track, settings: GameSettings, dt: number): CarInput {
+  sample(raw: CarInput, car: Vehicle, track: Track, settings: GameSettings, dt: number): CarInput {
     const speed = car.speedKmh / 3.6;
     const wet = track.spec.theme.wet;
     const grip = clamp(car.spec.grip / 7.2, .78, 1.24) * (wet ? .83 : 1);
@@ -51,7 +51,7 @@ export class Driving {
   }
 }
 
-export function updateDrafts(cars: Car[],dt: number): void {
+export function updateDrafts(cars: Vehicle[],dt: number): void {
   for(const car of cars){
     let best = 0;
     for(const lead of cars){

@@ -1,13 +1,13 @@
 /** Race state: laps, timing, positions, wrong-way detection and finish order. */
 
-import type { Car } from '../entities/Car';
+import type { Vehicle } from '../sim/Vehicle';
 import type { AIDriver } from '../entities/AIDriver';
 import type { Track } from '../world/Track';
 import type { Difficulty, RacerState } from '../types';
 
 export interface Racer {
   id: number;
-  car: Car;
+  car: Vehicle;
   ai: AIDriver | null;
   name: string;
   color: number;

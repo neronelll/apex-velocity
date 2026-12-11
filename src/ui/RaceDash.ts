@@ -6,7 +6,7 @@
  * The math itself lives in systems/RaceTelemetry.ts (unit-tested).
  */
 
-import type { Car } from '../entities/Car';
+import type { Vehicle } from '../sim/Vehicle';
 import type { RaceManager, Racer } from '../systems/RaceManager';
 import {
   damageState,
@@ -137,7 +137,7 @@ export class RaceDash {
   }
 
   update(race: RaceManager, player: Racer): void {
-    const car: Car = player.car;
+    const car: Vehicle = player.car;
     const t = car.telemetry;
     const rpm01 = t.rpm01;
 

@@ -1,6 +1,6 @@
 /** HUD: speedometer, timing, standings, minimap, drift and warnings. */
 
-import type { Car } from '../entities/Car';
+import type { Vehicle } from '../sim/Vehicle';
 import type { RaceManager, Racer } from '../systems/RaceManager';
 import { Minimap } from './Minimap';
 import { RaceDash } from './RaceDash';
@@ -149,7 +149,7 @@ export class HUD {
   }
 
   update(dt: number, race: RaceManager, player: Racer): void {
-    const car: Car = player.car;
+    const car: Vehicle = player.car;
     const t = car.telemetry;
     this.hudTimer += dt;
 
