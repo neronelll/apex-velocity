@@ -208,7 +208,12 @@ export class RaceManager {
 
   private updatePositions(): void {
     const sorted = [...this.racers].sort((a, b) => {
-      if (a.finished && b.finished) return a.finishTime - b.finishTime;
+      if (a.finished && b.finished) {
+        // Winner first by crossing time; an exact dead heat keeps the
+        // grid order, which is the racer insertion order.
+        if (a.finishTime !== b.finishTime) return a.finishTime - b.finishTime;
+        return this.racers.indexOf(a) - this.racers.indexOf(b);
+      }
       if (a.finished) return -1;
       if (b.finished) return 1;
       return b.progress - a.progress;
