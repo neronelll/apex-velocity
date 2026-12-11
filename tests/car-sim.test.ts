@@ -17,11 +17,12 @@ describe('headless car simulation', () => {
     expect(results.map((r) => r.finished)).toEqual([true, true, true]);
   });
 
-  it('keeps the reference trajectories recorded before the split', () => {
+  it('keeps the reference trajectories of the current physics', () => {
+    // Re-seeded in 02.04: the AI stream now derives from the race seed.
     const expected: Record<string, string> = {
-      'costa-dry': '28cc5902',
-      'tokyo-wet': '5cdfa983',
-      'neon-night': '00648755',
+      'costa-dry': '95435f17',
+      'tokyo-wet': 'bcebf696',
+      'neon-night': 'f7d13e7f',
     };
     for (const result of runAll()) {
       expect(result.checksum).toBe(expected[result.id]);

@@ -81,6 +81,8 @@ export class CarSim implements Vehicle {
   private prevVLong = 0;
   private driftState = freshDrift();
   private wheelSpin = 0;
+  /** Simulation clock in seconds: starts at every new step, no wall clock. */
+  private simTime = 0;
   /** Physical front-wheel steering angle (rad), smoothed toward input. */
   private steerAngleState = 0;
   /** Current yaw rate (rad/s) from the bicycle model. */
@@ -154,6 +156,7 @@ export class CarSim implements Vehicle {
   step(dt: number, input: CarInput, track: Track, allowBoost = true): void {
     this.prevPosition.copy(this.position);
     this.prevYaw = this.yaw;
+    this.simTime += dt;
     const spec = this.spec;
     const proj = track.project(this.position, this.sampleIndex);
     this.projection = proj;
@@ -451,7 +454,7 @@ export class CarSim implements Vehicle {
     let rpm01 = 0.26 + within * 0.74;
     if (speedAbs < 1) rpm01 = 0.12 + input.throttle * 0.4;
     // Add a little slip noise in lower gears.
-    rpm01 += Math.sin(performance.now() * 0.02 + this.wheelSpin) * 0.008;
+    rpm01 += Math.sin(this.simTime * 20 + this.wheelSpin) * 0.008;
 
     this.telemetry.gear = gear;
     this.telemetry.rpm01 = clamp(rpm01, 0, 1);

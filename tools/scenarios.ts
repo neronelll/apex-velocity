@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { CarSim } from '../src/sim/CarSim';
 import { ZERO_INPUT } from '../src/sim/Vehicle';
+import { deriveSeed } from '../src/sim/Streams';
 import { AIDriver } from '../src/entities/AIDriver';
 import { Driving, updateDrafts } from '../src/core/Driving';
 import { RaceManager } from '../src/systems/RaceManager';
@@ -46,6 +47,8 @@ export interface ScenarioResult {
   configVersion: string;
   physicsVersion: string;
   seed: number;
+  /** Seed of the AI stream, derived from the scenario seed. */
+  aiSeed: number;
   track: { id: string; name: string; weather: string; timeOfDay: string };
   car: { id: string; name: string };
   laps: number;
@@ -109,7 +112,7 @@ export function runScenario(scenario: Scenario): ScenarioResult {
     car.position.y = car.projection.surfaceY;
     cars.push(car);
     slot++;
-    const ai = new AIDriver(car, track, scenario.difficulty, i + 1);
+    const ai = new AIDriver(car, track, scenario.difficulty, deriveSeed(scenario.seed, 'ai') + i + 1);
     race.addRacer({
       id: i + 1, car, ai, name: names[i] ?? `RIVAL ${i + 1}`, color: car.spec.bodyColor,
       isPlayer: false, lap: 1, lapTimes: [], lastLap: 0, bestLap: 0, lapStart: 0,
@@ -148,6 +151,7 @@ export function runScenario(scenario: Scenario): ScenarioResult {
     configVersion: SCENARIO_CONFIG_VERSION,
     physicsVersion: SCENARIO_PHYSICS_VERSION,
     seed: scenario.seed,
+    aiSeed: deriveSeed(scenario.seed, 'ai'),
     track: { id: track.spec.id, name: track.spec.name, weather: scenario.weather, timeOfDay: scenario.timeOfDay },
     car: { id: playerCar.spec.id, name: playerCar.spec.name },
     laps: scenario.laps,

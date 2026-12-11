@@ -14,6 +14,7 @@ import { buildCircuit, buildStartArch } from '../world/TrackBuilder';
 import { Environment } from '../world/Environment';
 import { Car } from '../entities/Car';
 import { FixedStepClock, FIXED_STEP } from '../sim/FixedStep';
+import { deriveSeed, rngFor } from '../sim/Streams';
 import { AIDriver } from '../entities/AIDriver';
 import { ParticleSystem, PARTICLE_COLORS } from '../systems/Particles';
 import { CameraRig } from '../systems/CameraRig';
@@ -109,6 +110,10 @@ export class Game {
 
   private clock = new THREE.Clock();
   private fixed = new FixedStepClock();
+  /** Race seed for the AI and grid streams. Fixed, so a race is repeatable. */
+  private raceSeed = 20261211;
+  /** Own stream for particles: never read by race logic. */
+  private fxRng = rngFor(0x5eed, 'visual');
   private countdown = 0;
   private lastBeep = -1;
   private finishTimer = 0;
@@ -688,7 +693,7 @@ export class Game {
       this.cars.push(car);
       slot++;
 
-      const ai = new AIDriver(car, track, config.difficulty, i + 1);
+      const ai = new AIDriver(car, track, config.difficulty, deriveSeed(this.raceSeed, 'ai') + i + 1);
       this.fx.set(car, { smokeAccum: 0, sparkAccum: 0, lastImpact: 0 });
       this.race.addRacer({
         id: i + 1,
@@ -1235,9 +1240,9 @@ export class Game {
                     x: mid.x,
                     y: mid.y + 0.6,
                     z: mid.z,
-                    vx: (Math.random() - 0.5) * 9,
-                    vy: Math.random() * 5,
-                    vz: (Math.random() - 0.5) * 9,
+                    vx: this.fxRng.range(-4.5, 4.5),
+                    vy: this.fxRng.range(0, 5),
+                    vz: this.fxRng.range(-4.5, 4.5),
                     size: 0.16,
                     life: 0.5,
                     color: PARTICLE_COLORS.spark,
@@ -1284,15 +1289,15 @@ export class Game {
           const p = base.clone().addScaledVector(right, side * halfW);
           const color = onGrass ? PARTICLE_COLORS.grass : PARTICLE_COLORS.smoke;
           particles.emit({
-            x: p.x + (Math.random() - 0.5) * 0.4,
+            x: p.x + this.fxRng.range(-0.2, 0.2),
             y: p.y + 0.18,
-            z: p.z + (Math.random() - 0.5) * 0.4,
-            vx: -forward.x * 3 + (Math.random() - 0.5) * 2.4,
-            vy: 0.9 + Math.random() * 1.2,
-            vz: -forward.z * 3 + (Math.random() - 0.5) * 2.4,
+            z: p.z + this.fxRng.range(-0.2, 0.2),
+            vx: -forward.x * 3 + this.fxRng.range(-1.2, 1.2),
+            vy: this.fxRng.range(0.9, 2.1),
+            vz: -forward.z * 3 + this.fxRng.range(-1.2, 1.2),
             size: 0.7 + intensity * 1.5,
             grow: 2.4,
-            life: 0.9 + Math.random() * 0.8,
+            life: this.fxRng.range(0.9, 1.7),
             color,
             alpha: 0.5 * intensity,
             gravity: -0.4,
@@ -1311,9 +1316,9 @@ export class Game {
             x: p.x,
             y: p.y + 0.45,
             z: p.z,
-            vx: -forward.x * 6 + (Math.random() - 0.5) * 2,
+            vx: -forward.x * 6 + this.fxRng.range(-1, 1),
             vy: 0.3,
-            vz: -forward.z * 6 + (Math.random() - 0.5) * 2,
+            vz: -forward.z * 6 + this.fxRng.range(-1, 1),
             size: 0.55,
             grow: -0.6,
             life: 0.28,
@@ -1329,12 +1334,12 @@ export class Game {
         state.sparkAccum = 0;
         for (let k = 0; k < 5; k++) {
           particles.emit({
-            x: car.position.x + (Math.random() - 0.5) * 1.6,
+            x: car.position.x + this.fxRng.range(-0.8, 0.8),
             y: car.position.y + 0.5,
-            z: car.position.z + (Math.random() - 0.5) * 1.6,
-            vx: (Math.random() - 0.5) * 10,
-            vy: Math.random() * 6,
-            vz: (Math.random() - 0.5) * 10,
+            z: car.position.z + this.fxRng.range(-0.8, 0.8),
+            vx: this.fxRng.range(-5, 5),
+            vy: this.fxRng.range(0, 6),
+            vz: this.fxRng.range(-5, 5),
             size: 0.14,
             life: 0.45,
             color: PARTICLE_COLORS.spark,
