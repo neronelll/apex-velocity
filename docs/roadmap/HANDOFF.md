@@ -345,3 +345,12 @@
 - Риск: визуальная проверка не выполнялась.
 - Откат: git revert коммита сессии.
 - Следующий ID — по реестру (next).
+
+## 2026-12-11 · 07.02 принята
+
+- Реестр происхождения src/data/provenance.ts: 6 видов (модель/текстура/шрифт/звук/код/логотип), по каждой записи автор, основание, modify/distribute, атрибуция, источник. Свои ассеты — original/project team по умолчанию; Orbitron+Rajdhani — OFL, three.js — MIT.
+- releaseBlockers(): unknown/без автора — блокер релиза; validateProvenance() требует все виды и атрибуцию для OFL/MIT; attributionNotice() выгружает уведомления (3 строки). CLI tools/provenance-cli.ts.
+- Проверки: tests/provenance.test.ts — 5 тестов; typecheck 0. Отчёт docs/qa/07.02/report.md.
+- Риск: визуальная проверка не выполнялась.
+- Откат: git revert коммита сессии.
+- Следующий ID — по реестру (next).
