@@ -130,6 +130,10 @@ export class AudioEngine {
   // 10.04: transient voice cap + tab-hidden ducking latch.
   private voices = new VoiceBudget();
   private hidden: boolean = false;
+  // 10.05 comfort channel volumes 0..1.
+  private volEngine = 1;
+  private volEnvironment = 1;
+  private volUi = 1;
 
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
@@ -262,6 +266,13 @@ export class AudioEngine {
     this.muted = false;
   }
 
+  /** Comfort channel volumes (10.05); clamped to 0..1. */
+  setChannelVolumes(engine: number, environment: number, ui: number): void {
+    this.volEngine = clamp(engine, 0, 1);
+    this.volEnvironment = clamp(environment, 0, 1);
+    this.volUi = clamp(ui, 0, 1);
+  }
+
   setVolume(v: number): void {
     this.volume = clamp(v, 0, 1);
     if (this.master && this.ctx) {
@@ -316,7 +327,7 @@ export class AudioEngine {
       this.engineFilter.frequency.setTargetAtTime(plan.cutoff, t, 0.06);
     }
     if (this.engineGain) {
-      this.engineGain.gain.setTargetAtTime(plan.gain, t, 0.05);
+      this.engineGain.gain.setTargetAtTime(plan.gain * this.volEngine, t, 0.05);
     }
     // Layers: idle sub rises at rest, load comb follows the pedal,
     // liftoff adds a soft swell on throttle close.
@@ -351,14 +362,14 @@ export class AudioEngine {
     if (!this.started || !this.ctx || this.hidden) return;
     const t = this.ctx.currentTime;
     if (this.tyreGain && this.tyreFilter) {
-      this.tyreGain.gain.setTargetAtTime(plan.tyre * 0.16, t, 0.04);
+      this.tyreGain.gain.setTargetAtTime(plan.tyre * 0.16 * this.volEnvironment, t, 0.04);
       this.tyreFilter.frequency.setTargetAtTime(plan.tyreFreq, t, 0.05);
     }
     if (this.kerbGain && this.kerbFilter) {
-      this.kerbGain.gain.setTargetAtTime(plan.kerb * 0.22, t, 0.03);
+      this.kerbGain.gain.setTargetAtTime(plan.kerb * 0.22 * this.volEnvironment, t, 0.03);
     }
     if (this.windGain && this.windFilter) {
-      this.windGain.gain.setTargetAtTime(plan.wind * 0.075, t, 0.08);
+      this.windGain.gain.setTargetAtTime(plan.wind * 0.075 * this.volEnvironment, t, 0.08);
       this.windFilter.frequency.setTargetAtTime(plan.windFreq, t, 0.1);
     }
   }
@@ -388,7 +399,7 @@ export class AudioEngine {
     filter.Q.value = 1.6;
     const g = ctx.createGain();
     const now = ctx.currentTime;
-    g.gain.setValueAtTime(gain, now);
+    g.gain.setValueAtTime(gain * this.volUi, now);
     g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     src.connect(filter).connect(g).connect(this.master);
     src.start(now);

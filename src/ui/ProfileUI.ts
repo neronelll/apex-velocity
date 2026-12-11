@@ -36,6 +36,15 @@ export class ProfileUI {
   private qualityChips = document.getElementById('set-quality');
   private volume = document.getElementById('set-volume') as HTMLInputElement | null;
   private volumeValue = document.getElementById('set-volume-value');
+  private volumeEngine = document.getElementById('set-volume-engine') as HTMLInputElement | null;
+  private volumeEngineValue = document.getElementById('set-volume-engine-value');
+  private volumeAmbient = document.getElementById('set-volume-ambient') as HTMLInputElement | null;
+  private volumeAmbientValue = document.getElementById('set-volume-ambient-value');
+  private volumeUi = document.getElementById('set-volume-ui') as HTMLInputElement | null;
+  private volumeUiValue = document.getElementById('set-volume-ui-value');
+  private shakeToggle = document.getElementById('set-shake') as HTMLInputElement | null;
+  private flashesToggle = document.getElementById('set-flashes') as HTMLInputElement | null;
+  private vibrationToggle = document.getElementById('set-vibration') as HTMLInputElement | null;
   private fxToggle = document.getElementById('set-fx') as HTMLInputElement | null;
   private ghostToggle = document.getElementById('set-ghost') as HTMLInputElement | null;
   private fpsToggle = document.getElementById('set-fps') as HTMLInputElement | null;
@@ -140,6 +149,34 @@ export class ProfileUI {
         if (this.volumeValue) this.volumeValue.textContent = `${Math.round(v * 100)}%`;
       });
     }
+    const bindChannel = (slider: HTMLInputElement | null, label: HTMLElement | null, key: 'volumeEngine' | 'volumeEnvironment' | 'volumeUi') => {
+      if (!slider) return;
+      slider.value = String(Math.round((settings[key] ?? 1) * 100));
+      if (label) label.textContent = `${Math.round((settings[key] ?? 1) * 100)}%`;
+      slider.addEventListener('input', () => {
+        const v = Number(slider.value) / 100;
+        settings[key] = v;
+        this.save.save();
+        this.actions.settingsChanged({ ...this.save.data.settings });
+        if (label) label.textContent = `${Math.round(v * 100)}%`;
+      });
+    };
+    bindChannel(this.volumeEngine, this.volumeEngineValue, 'volumeEngine');
+    bindChannel(this.volumeAmbient, this.volumeAmbientValue, 'volumeEnvironment');
+    bindChannel(this.volumeUi, this.volumeUiValue, 'volumeUi');
+    const bindComfort = (toggle: HTMLInputElement | null, key: 'comfortShake' | 'comfortFlashes' | 'comfortVibration') => {
+      if (!toggle) return;
+      toggle.checked = settings[key] ?? true;
+      toggle.addEventListener('change', () => {
+        settings[key] = toggle.checked;
+        this.audio.uiClick();
+        this.actions.settingsChanged({ ...this.save.data.settings });
+        this.save.save();
+      });
+    };
+    bindComfort(this.shakeToggle, 'comfortShake');
+    bindComfort(this.flashesToggle, 'comfortFlashes');
+    bindComfort(this.vibrationToggle, 'comfortVibration');
 
     if (this.qualityChips) {
       this.qualityChips.querySelectorAll<HTMLElement>('[data-quality]').forEach((chip) => {
@@ -228,6 +265,12 @@ export class ProfileUI {
     const s = this.save.data.settings;
     if (this.volume) this.volume.value = String(Math.round(this.save.data.volume * 100));
     if (this.volumeValue) this.volumeValue.textContent = `${Math.round(this.save.data.volume * 100)}%`;
+    if (this.volumeEngine) { this.volumeEngine.value = String(Math.round((s.volumeEngine ?? 1) * 100)); if (this.volumeEngineValue) this.volumeEngineValue.textContent = `${Math.round((s.volumeEngine ?? 1) * 100)}%`; }
+    if (this.volumeAmbient) { this.volumeAmbient.value = String(Math.round((s.volumeEnvironment ?? 1) * 100)); if (this.volumeAmbientValue) this.volumeAmbientValue.textContent = `${Math.round((s.volumeEnvironment ?? 1) * 100)}%`; }
+    if (this.volumeUi) { this.volumeUi.value = String(Math.round((s.volumeUi ?? 1) * 100)); if (this.volumeUiValue) this.volumeUiValue.textContent = `${Math.round((s.volumeUi ?? 1) * 100)}%`; }
+    if (this.shakeToggle) this.shakeToggle.checked = s.comfortShake ?? true;
+    if (this.flashesToggle) this.flashesToggle.checked = s.comfortFlashes ?? true;
+    if (this.vibrationToggle) this.vibrationToggle.checked = s.comfortVibration ?? true;
     this.markQuality(s.quality);
     if (this.fxToggle) this.fxToggle.checked = s.speedFx;
     if (this.ghostToggle) this.ghostToggle.checked = s.ghost;

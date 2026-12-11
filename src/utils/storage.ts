@@ -91,6 +91,12 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
   if (settings.brakeAssist !== 'off' && settings.brakeAssist !== 'low' && settings.brakeAssist !== 'high') settings.brakeAssist = 'high';
   if (settings.cameraMode !== undefined && settings.cameraMode !== 'chase' && settings.cameraMode !== 'far' && settings.cameraMode !== 'hood' && settings.cameraMode !== 'side') settings.cameraMode = 'chase';
   if (typeof settings.speedFx !== 'boolean') settings.speedFx = true;
+  if (!Number.isFinite(settings.volumeEngine) || (settings.volumeEngine as number) < 0 || (settings.volumeEngine as number) > 1) settings.volumeEngine = 1;
+  if (!Number.isFinite(settings.volumeEnvironment) || (settings.volumeEnvironment as number) < 0 || (settings.volumeEnvironment as number) > 1) settings.volumeEnvironment = 1;
+  if (!Number.isFinite(settings.volumeUi) || (settings.volumeUi as number) < 0 || (settings.volumeUi as number) > 1) settings.volumeUi = 1;
+  if (typeof settings.comfortShake !== 'boolean') settings.comfortShake = true;
+  if (typeof settings.comfortFlashes !== 'boolean') settings.comfortFlashes = true;
+  if (typeof settings.comfortVibration !== 'boolean') settings.comfortVibration = true;
   const stats = { ...emptyStats(), ...(parsed.stats ?? {}) };
   stats.tracksWon = Array.isArray(stats.tracksWon) ? stats.tracksWon.filter((t) => typeof t === 'string') : [];
   return {
@@ -230,6 +236,12 @@ export const defaultSettings = (): GameSettings => ({
   speedFx: true,
   showFps: false,
   cameraMode: 'chase',
+  volumeEngine: 1,
+  volumeEnvironment: 1,
+  volumeUi: 1,
+  comfortShake: true,
+  comfortFlashes: true,
+  comfortVibration: true,
 });
 
 const DEFAULTS: SaveData = {

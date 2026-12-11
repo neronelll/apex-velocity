@@ -188,6 +188,16 @@ export interface GameSettings {
   showFps: boolean;
   /** Selected driving camera view (10.01); survives restarts. */
   cameraMode?: 'chase' | 'far' | 'hood' | 'side';
+  /** 10.05 comfort: separate channel volumes 0..1. */
+  volumeEngine?: number;
+  volumeEnvironment?: number;
+  volumeUi?: number;
+  /** 10.05 comfort: camera micro-shake (speedFx still gates the rest). */
+  comfortShake?: boolean;
+  /** 10.05 comfort: short nitro/screen flashes. */
+  comfortFlashes?: boolean;
+  /** 10.05 comfort: haptic vibration where the device supports it. */
+  comfortVibration?: boolean;
 }
 
 export interface PlayerStats {

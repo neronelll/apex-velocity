@@ -24,6 +24,27 @@ import { clamp, damp, wrapAngle } from '../utils/math';
 
 export type CameraMode = 'chase' | 'far' | 'hood' | 'side';
 
+/**
+ * Comfort gates (10.05): shake/flash switches that travel with the
+ * fx flag. Vibration has no camera part; it is gated in Game.
+ */
+export interface ComfortFx {
+  shake: boolean;
+  flashes: boolean;
+}
+
+/**
+ * Effective camera fx after the comfort gates (10.05): micro-shake
+ * and the nitro FOV flash both die when their switch is off, while
+ * the steady speed stretch stays (it is orientation, not a flash).
+ */
+export function cameraFx(fx: boolean, comfort?: ComfortFx): { rumbleOn: boolean; flashOn: boolean } {
+  return {
+    rumbleOn: fx && (comfort?.shake ?? true),
+    flashOn: fx && (comfort?.flashes ?? true),
+  };
+}
+
 export const CAMERA_MODES: CameraMode[] = ['chase', 'far', 'hood', 'side'];
 
 /** Minimum height of the camera above the track surface, per mode. */
@@ -78,7 +99,8 @@ export class CameraRig {
     this.shake = Math.min(1.2, this.shake + amount);
   }
 
-  update(dt: number, car: Car, track: Track, fx = true): void {
+  update(dt: number, car: Car, track: Track, fx = true, comfort?: ComfortFx): void {
+    const gate = cameraFx(fx, comfort);
     const speedKmh = car.telemetry.speedKmh;
     const speedRatio = clamp(speedKmh / 320, 0, 1);
     // Look-ahead: steer input + upcoming curvature point the camera into the turn.
@@ -213,9 +235,9 @@ export class CameraRig {
       this.occlusionLift = 0;
     }
 
-    // Shake from impacts and from raw speed.
+    // Shake from impacts and from raw speed (10.05 comfort gate).
     this.shake = Math.max(0, this.shake - dt * 1.9);
-    const rumble = fx ? speedRatio * 0.035 + this.shake * 0.5 : 0;
+    const rumble = gate.rumbleOn ? speedRatio * 0.035 + this.shake * 0.5 : 0;
     const t = performance.now() * 0.001;
     const sx = Math.sin(t * 41.3) * rumble * 0.6;
     const sy = Math.cos(t * 37.7) * rumble * 0.5;
@@ -227,7 +249,8 @@ export class CameraRig {
     this.camera.lookAt(this.currentLook);
 
     // FOV kick only while nitro is on (plus the steady speed stretch).
-    const nitroOn = fx && car.telemetry.boostActive;
+    // The kick is a flash: comfortFlashes off kills it (10.05).
+    const nitroOn = gate.flashOn && car.telemetry.boostActive;
     this.fovKick = damp(this.fovKick, nitroOn ? 1 : 0, nitroOn ? 6 : 3, dt);
     const targetFov = this.baseFov + (fx ? speedRatio * 10 : 0) + this.fovKick * 9 + (this.mode === 'hood' ? 5 : 0);
     this.camera.fov = damp(this.camera.fov, targetFov, 4, dt);

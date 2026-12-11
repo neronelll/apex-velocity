@@ -278,6 +278,8 @@ export class Game {
       settingsChanged: (s) => {
         this.fxEnabled = s.speedFx;
         this.syncFpsVisibility();
+        // 10.05: comfort channels apply immediately.
+        this.audio.setChannelVolumes(s.volumeEngine ?? 1, s.volumeEnvironment ?? 1, s.volumeUi ?? 1);
       },
       storageWarning: (message) => this.ui.storageWarning(message),
       assistsChanged: () => this.ui.refreshAssistProfile(),
@@ -285,15 +287,12 @@ export class Game {
     this.save.onStorageWarning((warning) => this.ui.storageWarning(warning.message));
     this.profileUI.bindSettings();
 
+    this.hud = new HUD();
+
     this.speedLines = document.getElementById('speed-lines');
     this.fpsEl = document.getElementById('hud-fps');
     this.ui.setMoney(this.progress.money);
     this.applySettings();
-
-    this.hud = new HUD();
-
-    this.audio.setVolume(this.save.data.volume);
-    this.input.attach(document.body);
 
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onKeyDown);
@@ -433,6 +432,7 @@ export class Game {
   private applySettings(): void {
     const s = this.save.data.settings;
     this.audio.setVolume(this.save.data.volume);
+    this.audio.setChannelVolumes(s.volumeEngine ?? 1, s.volumeEnvironment ?? 1, s.volumeUi ?? 1);
     this.fxEnabled = s.speedFx;
     this.applyQuality(s.quality, false);
     this.syncFpsVisibility();
@@ -1183,6 +1183,7 @@ export class Game {
 
     // ---------------- audio ----------------
     const t = player.telemetry;
+    const s = this.save.data.settings;
     // 10.03: electric cars get the whine layer.
     this.audio.setPowertrain(player.spec.className === 'Electric' ? 'electric' : 'combustion');
     this.audio.updateEngine(t.speedRatio, t.rpm01, playerInput.throttle, player.spec.tone, t.gear);
@@ -1198,10 +1199,18 @@ export class Game {
     if (t.impact > 0.08) {
       this.audio.crash(t.impact);
       this.rig.addShake(t.impact * 0.7);
+      // 10.05: haptic tap on a hard hit, only when enabled and the
+      // device supports it; absence is never an error.
+      if ((s.comfortVibration ?? true) && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(Math.min(120, Math.round(t.impact * 120)));
+      }
     }
 
     // ---------------- camera ----------------
-    this.rig.update(dt, player, track, this.effectsOn);
+    this.rig.update(dt, player, track, this.effectsOn, {
+      shake: s.comfortShake ?? true,
+      flashes: s.comfortFlashes ?? true,
+    });
     if (this.env) this.env.update(player.position, this.rig.camera, dt, this.effectsOn);
     if (this.particles) this.particles.update(dt);
 

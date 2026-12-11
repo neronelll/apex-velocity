@@ -531,3 +531,12 @@
 - Риск: слышимость на устройстве не проверена (01.05).
 - Откат: git revert коммита сессии.
 - Следующий ID — по реестру (next).
+
+## 2026-12-11 · 10.05 настройки комфорта
+
+- Настройки: volumeEngine/volumeEnvironment/volumeUi (0..1) + comfortShake/comfortFlashes/comfortVibration (default true); normalizeSave чистит битые значения; круг сейва сохраняет выключенное.
+- UI: 3 ползунка каналов + 3 переключателя в index.html/ProfileUI; setChannelVolumes в AudioEngine; cameraFx() разделяет вентили тряски и вспышек; вибрация только при поддержке и включённом флаге.
+- Проверки: tests/comfort.test.ts — 4 теста; typecheck 0, 332 теста в 61 файле, build 0. Отчёт docs/qa/10.05/report.md.
+- Риск: звук/вибрация на устройстве не проверены (01.05).
+- Откат: git revert коммита сессии.
+- Следующий ID — по реестру (next).
