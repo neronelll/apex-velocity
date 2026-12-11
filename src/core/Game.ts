@@ -12,6 +12,7 @@ import { CARS, RIVAL_COLORS, RIVAL_NAMES, getCar } from '../data/cars';
 import { getTrack, TRACK_CATALOGUE_VERSION } from '../data/tracks';
 import { Track } from '../world/Track';
 import { buildCircuit, buildStartArch } from '../world/TrackBuilder';
+import { buildTrackHints, setStartLightsGreen, setStartLightsOff, setStartLightsReds } from '../world/TrackHints';
 import { Environment } from '../world/Environment';
 import { Car, nextLodDetail } from '../entities/Car';
 import { FixedStepClock, FIXED_STEP } from '../sim/FixedStep';
@@ -378,6 +379,7 @@ export class Game {
       this.scene.add(circuit);
       this.circuitGroup = circuit;
       circuit.add(buildStartArch(track));
+      circuit.add(buildTrackHints(track));
       this.env = new Environment(track, this.scene);
       this.scene.add(this.env.group);
     }
@@ -1095,6 +1097,8 @@ export class Game {
           this.audio.countdownBeep(false);
         }
       }
+      // Gantry start lights follow the same 3-2-1 (09.03).
+      setStartLightsReds(Math.max(0, Math.min(5, Math.ceil(this.countdown))));
       if (this.countdown <= 0) {
         this.state = 'racing';
         trace.raceMark('go');
@@ -1102,6 +1106,8 @@ export class Game {
         this.ui.hideAll();
         this.ui.setCountdown('GO', true);
         this.audio.countdownBeep(true);
+        setStartLightsGreen();
+        setTimeout(() => setStartLightsOff(), 900);
         this.hud.flash('GO!');
         race.start();
       }

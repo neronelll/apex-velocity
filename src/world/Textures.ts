@@ -936,3 +936,104 @@ export function gantryTexture(name: string, accent: number): THREE.Texture {
   ctx.fillText(name, 512, 78, 660);
   return finish(canvas, key, false);
 }
+/** Distance board face (09.03): dark board, big number, corner direction arrow. */
+export function distanceBoardTexture(metres: number, direction: 'left' | 'right'): THREE.Texture {
+  const dir = direction === 'left' ? -1 : 1;
+  const key = `distboard-${metres}-${direction}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const { canvas, ctx } = makeCanvas(256, 192);
+  ctx.fillStyle = '#10151d';
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.strokeStyle = '#f2f4f6';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 240, 176);
+  // Direction arrow (toward the turn side).
+  ctx.fillStyle = '#ffbe3d';
+  ctx.save();
+  ctx.translate(46, 96);
+  ctx.scale(dir, 1);
+  ctx.beginPath();
+  ctx.moveTo(-34, -14);
+  ctx.lineTo(10, -14);
+  ctx.lineTo(10, -30);
+  ctx.lineTo(40, 0);
+  ctx.lineTo(10, 30);
+  ctx.lineTo(10, 14);
+  ctx.lineTo(-34, 14);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 92px system-ui, sans-serif';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(String(metres), 158, 104);
+  return finish(canvas, key, false);
+}
+
+/** Chevron face (09.03): repeated arrows pointing the turn direction. */
+export function chevronTexture(direction: 'left' | 'right'): THREE.Texture {
+  const key = `chevron-${direction}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const dir = direction === 'left' ? -1 : 1;
+  const { canvas, ctx } = makeCanvas(512, 192);
+  ctx.fillStyle = '#15181d';
+  ctx.fillRect(0, 0, 512, 192);
+  ctx.fillStyle = '#ff4933';
+  for (let i = 0; i < 3; i++) {
+    const cx = 96 + i * 160;
+    ctx.save();
+    ctx.translate(cx, 96);
+    ctx.scale(dir, 1);
+    ctx.beginPath();
+    ctx.moveTo(-58, -58);
+    ctx.lineTo(6, -58);
+    ctx.lineTo(58, 0);
+    ctx.lineTo(6, 58);
+    ctx.lineTo(-58, 58);
+    ctx.lineTo(-6, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.strokeStyle = '#f2f4f6';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 504, 184);
+  return finish(canvas, key, false);
+}
+
+/** Sector marker face (09.03): big S1/S2/S3 on accent ground. */
+export function sectorTexture(sector: number, accent: number): THREE.Texture {
+  const key = `sector-${sector}-${accent}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const { canvas, ctx } = makeCanvas(256, 192);
+  ctx.fillStyle = toCss(accent);
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.strokeStyle = '#10151d';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(10, 10, 236, 172);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 120px system-ui, sans-serif';
+  ctx.fillStyle = '#10151d';
+  ctx.fillText(`S${sector}`, 128, 104);
+  return finish(canvas, key, false);
+}
+
+/** Start-light housing face (09.03): two columns of lamps (left state, right state). */
+export function startLightsTexture(): THREE.Texture {
+  const key = 'startlights-v1';
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const { canvas, ctx } = makeCanvas(256, 320);
+  ctx.fillStyle = '#0b0e13';
+  ctx.fillRect(0, 0, 256, 320);
+  ctx.strokeStyle = '#3a4353';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(6, 6, 244, 308);
+  return finish(canvas, key, false);
+}
+
