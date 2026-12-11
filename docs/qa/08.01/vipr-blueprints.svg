@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="760" viewBox="0 0 1000 760">
+<rect width="1000" height="760" fill="#101418"/>
+<text x="30" y="34" fill="#eef3f8" font-size="20" font-family="monospace">VIPR GT — Sport · proportions (metres)</text>
+<text x="60" y="52" fill="#9fb6c9" font-size="13" font-family="monospace">SIDE</text>
+<path d="M 60 187.50697674418603 L 84.41860465116278 184.0186046511628 L 114.06976744186045 183.32093023255814 L 121.74418604651163 173.72093023255815 L 142.67441860465118 175.46511627906978 L 148.953488372093 184.71627906976744 L 186 185.7627906976744 L 209.99999999999997 187.50697674418603 L 209.99999999999997 197.4418604651163 L 60 197.4418604651163 Z" fill="#c6ff2e" fill-opacity="0.85" stroke="#eef3f8"/>
+<circle cx="184.5" cy="197.4418604651163" r="12.55813953488372" fill="#14171c" stroke="#eef3f8" stroke-width="2"/>
+<text x="184.5" y="201.4418604651163" fill="#eef3f8" font-size="11" text-anchor="middle" font-family="monospace">F</text>
+<circle cx="84" cy="197.4418604651163" r="12.55813953488372" fill="#14171c" stroke="#eef3f8" stroke-width="2"/>
+<text x="84" y="201.4418604651163" fill="#eef3f8" font-size="11" text-anchor="middle" font-family="monospace">R</text>
+<line x1="60" y1="216" x2="209.99999999999997" y2="216" stroke="#3a4654"/>
+<line x1="60" y1="244" x2="209.99999999999997" y2="244" stroke="#8ab" stroke-width="1"/><text x="135" y="260" fill="#cde" font-size="11" text-anchor="middle" font-family="monospace">L 4.30 m</text>
+<line x1="84" y1="268" x2="184.5" y2="268" stroke="#8ab" stroke-width="1"/><text x="134.25" y="284" fill="#cde" font-size="11" text-anchor="middle" font-family="monospace">wheelbase 2.88 m</text>
+<line x1="46" y1="173.72093023255815" x2="46" y2="210" stroke="#8ab" stroke-width="1"/><text x="46" y="169.72093023255815" fill="#cde" font-size="11" text-anchor="middle" font-family="monospace">H 1.04</text>
+<text x="560" y="52" fill="#9fb6c9" font-size="13" font-family="monospace">FRONT</text>
+<rect x="560" y="159.09473684210525" width="150" height="22.484210526315792" fill="#c6ff2e" fill-opacity="0.85" stroke="#eef3f8"/>
+<rect x="599.4736842105264" y="127.89473684210526" width="71.05263157894737" height="31.2" fill="#22303c" stroke="#eef3f8"/>
+<circle cx="569.4736842105264" cy="181.57894736842104" r="28.421052631578945" fill="#14171c" stroke="#eef3f8" stroke-width="2"/>
+<rect x="585.8947368421052" y="164.8421052631579" width="14.210526315789473" height="7.105263157894736" fill="#eaf4ff" stroke="#eef3f8"/>
+<circle cx="700.5263157894736" cy="181.57894736842104" r="28.421052631578945" fill="#14171c" stroke="#eef3f8" stroke-width="2"/>
+<rect x="669.8947368421052" y="164.8421052631579" width="14.210526315789473" height="7.105263157894736" fill="#eaf4ff" stroke="#eef3f8"/>
+<line x1="560" y1="244" x2="710" y2="244" stroke="#8ab" stroke-width="1"/><text x="635" y="260" fill="#cde" font-size="11" text-anchor="middle" font-family="monospace">W 1.90 m · track 1.66 m</text>
+<text x="60" y="392" fill="#9fb6c9" font-size="13" font-family="monospace">TOP</text>
+<rect x="60" y="456.8604651162791" width="149.99999999999997" height="66.27906976744185" fill="#c6ff2e" fill-opacity="0.85" stroke="#eef3f8" rx="18"/>
+<rect x="114.06976744186045" y="474.30232558139534" width="34.883720930232556" height="31.3953488372093" fill="#22303c" stroke="#eef3f8"/>
+<rect x="171.9418604651163" y="457.5581395348837" width="25.11627906976744" height="6.976744186046512" fill="#14171c" stroke="#eef3f8"/>
+<rect x="171.9418604651163" y="515.4651162790698" width="25.11627906976744" height="6.976744186046512" fill="#14171c" stroke="#eef3f8"/>
+<rect x="71.44186046511628" y="457.5581395348837" width="25.11627906976744" height="6.976744186046512" fill="#14171c" stroke="#eef3f8"/>
+<rect x="71.44186046511628" y="515.4651162790698" width="25.11627906976744" height="6.976744186046512" fill="#14171c" stroke="#eef3f8"/>
+<line x1="60" y1="553.1395348837209" x2="209.99999999999997" y2="553.1395348837209" stroke="#8ab" stroke-width="1"/><text x="135" y="569.1395348837209" fill="#cde" font-size="11" text-anchor="middle" font-family="monospace">L 4.30 · W 1.90</text>
+<text x="560" y="392" fill="#9fb6c9" font-size="13" font-family="monospace">REAR</text>
+<rect x="560" y="499.09473684210525" width="150" height="22.484210526315792" fill="#c6ff2e" fill-opacity="0.85" stroke="#eef3f8"/>
+<rect x="599.4736842105264" y="467.89473684210526" width="71.05263157894737" height="31.2" fill="#22303c" stroke="#eef3f8"/>
+<rect x="587" y="507.30526315789473" width="96" height="6.315789473684211" fill="#ff1e3c" stroke="#eef3f8"/>
+<circle cx="569.4736842105264" cy="521.578947368421" r="28.421052631578945" fill="#14171c" stroke="#eef3f8" stroke-width="2"/>
+<circle cx="700.5263157894736" cy="521.578947368421" r="28.421052631578945" fill="#14171c" stroke="#eef3f8" stroke-width="2"/>
+<line x1="560" y1="584" x2="710" y2="584" stroke="#8ab" stroke-width="1"/><text x="635" y="600" fill="#cde" font-size="11" text-anchor="middle" font-family="monospace">W 1.90 m</text>
+<text x="30" y="660" fill="#eef3f8" font-size="14" font-family="monospace">light signature</text>
+<rect x="30" y="670" width="26" height="10" fill="#eaf4ff"/><text x="64" y="680" fill="#cde" font-size="12" font-family="monospace">head #eaf4ff @ (-0.49, 0.41, 2.15)</text>
+<rect x="30" y="690" width="26" height="10" fill="#ff1e3c"/><text x="64" y="700" fill="#cde" font-size="12" font-family="monospace">brake #ff1e3c @ (0.00, 0.39, -2.17)</text>
+<rect x="30" y="710" width="26" height="10" fill="#c6ff2e"/><text x="64" y="720" fill="#cde" font-size="12" font-family="monospace">glow #c6ff2e</text>
+</svg>
