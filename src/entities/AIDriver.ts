@@ -7,27 +7,63 @@ import type { Vehicle } from '../sim/Vehicle';
 import { buildRacingLine, brakingDecel, profileSpeedNow, type RacingLine } from '../sim/RacingLine';
 import { clamp, Rng, wrapAngle } from '../utils/math';
 
-interface SkillProfile {
-  /** Fraction of the car's top speed the AI aims for. */
-  speedUse: number;
-  /** Lateral acceleration budget in m/s^2 for corner speed. */
-  cornering: number;
+/**
+ * Driver style (06.02): caution, risk, precision and reaction are the
+ * four traits; the rest is derived from them. A style never changes the
+ * car's limiting characteristics (top speed, brakes, grip of the spec) —
+ * it only changes how much of the car's capability the driver uses.
+ */
+export interface DriverStyle {
+  difficulty: Difficulty;
+  /** 0..1: earlier braking, longer horizon, more room behind rivals. */
+  caution: number;
+  /** 0..1: more of the car's speed/grip used, earlier boost, tighter line. */
+  risk: number;
+  /** 0..1: steadier line following, less wobble and lane drift. */
+  precision: number;
   /** Steering response multiplier. */
   reaction: number;
-  /** How strongly the AI commits to a side-by-side line. */
+  /** Fraction of the car's top speed the AI aims for. Derived from risk. */
+  speedUse: number;
+  /** Lateral acceleration budget in m/s^2. Derived from risk. */
+  cornering: number;
+  /** How strongly the AI commits beside a rival. Derived from risk. */
   aggression: number;
+  /** Assumed fraction of real braking decel in the speed profile. */
+  brakeMargin: number;
+  /** Metres kept clear of the road edge by the racing line. */
+  corridorMargin: number;
+  /** Boost tank level needed before nitro is used. */
+  boostThreshold: number;
+  /** Braking-horizon multiplier. */
+  horizonScale: number;
 }
 
-const PROFILES: Record<Difficulty, SkillProfile> = {
-  rookie: { speedUse: 0.8, cornering: 15.5, reaction: 2.4, aggression: 0.3 },
-  pro: { speedUse: 0.9, cornering: 19.5, reaction: 3.1, aggression: 0.55 },
-  elite: { speedUse: 0.965, cornering: 23, reaction: 3.7, aggression: 0.8 },
+const TRAITS: Record<Difficulty, Pick<DriverStyle, 'caution' | 'risk' | 'precision' | 'reaction'>> = {
+  rookie: { caution: 0.85, risk: 0.15, precision: 0.35, reaction: 2.4 },
+  pro: { caution: 0.55, risk: 0.5, precision: 0.65, reaction: 3.1 },
+  elite: { caution: 0.25, risk: 0.85, precision: 0.95, reaction: 3.7 },
 };
+
+export function styleForDifficulty(difficulty: Difficulty): DriverStyle {
+  const t = TRAITS[difficulty];
+  return {
+    difficulty,
+    ...t,
+    speedUse: 0.76 + 0.24 * t.risk,
+    cornering: 14 + 10.5 * t.risk,
+    aggression: 0.2 + 0.7 * t.risk,
+    brakeMargin: 1 - 0.3 * t.caution,
+    corridorMargin: 3.0 - 1.2 * t.risk,
+    boostThreshold: 0.55 - 0.35 * t.risk,
+    horizonScale: 1 + 0.5 * t.caution,
+  };
+}
 
 export class AIDriver {
   private track: Track;
   private car: Vehicle;
-  private profile: SkillProfile;
+  private profile: DriverStyle;
   private line: RacingLine;
   private brakeDecel: number;
   private lineOffset: number;
@@ -43,26 +79,32 @@ export class AIDriver {
   constructor(car: Vehicle, track: Track, difficulty: Difficulty, seed: number) {
     this.car = car;
     this.track = track;
-    this.profile = PROFILES[difficulty];
+    this.profile = styleForDifficulty(difficulty);
     this.rng = new Rng(seed * 7717 + 31);
     this.lineOffset = this.rng.range(-0.45, 0.45);
     this.wobbleSeed = this.rng.range(0, 100);
     // Per-car racing line + speed profile (06.01): the line is built for
     // this car's brakes/grip and the surface, and reused every frame.
     const wet = !!track.spec.theme.wet;
-    this.brakeDecel = brakingDecel(car.spec.brake, wet);
+    this.brakeDecel = brakingDecel(car.spec.brake, wet) * this.profile.brakeMargin;
     this.line = buildRacingLine(track, {
       topSpeed: car.spec.topSpeed * this.profile.speedUse,
       latAccel: this.profile.cornering * (wet ? 0.75 : 1),
       brakeDecel: this.brakeDecel,
       accelLimit: car.spec.accel * 0.6,
       wet,
+      corridorMargin: this.profile.corridorMargin,
     });
   }
 
   /** The precomputed racing line this driver follows (06.01). */
   get racingLine(): RacingLine {
     return this.line;
+  }
+
+  /** The driver style (06.02): caution / risk / precision / reaction. */
+  get style(): DriverStyle {
+    return this.profile;
   }
 
   /** Compute the input for this frame. */
@@ -84,8 +126,9 @@ export class AIDriver {
     const aheadIndex = ((proj.index + lineSteps) % this.line.lateral.length + this.line.lateral.length) % this.line.lateral.length;
     const aheadCurve = track.sampleAt(aheadIndex).curvature;
     const straightness = clamp(1 - Math.abs(aheadCurve) * 20, 0, 1);
+    const laneDrift = clamp(1 - this.profile.precision * 0.8, 0.15, 1);
     const targetLat = clamp(
-      this.line.lateral[aheadIndex] + this.lineOffset * track.halfWidth * 0.35 * straightness,
+      this.line.lateral[aheadIndex] + this.lineOffset * track.halfWidth * 0.35 * straightness * laneDrift,
       -this.line.maxLateral,
       this.line.maxLateral,
     );
@@ -115,7 +158,8 @@ export class AIDriver {
     const desiredYaw = Math.atan2(dx, dz);
     const diff = wrapAngle(desiredYaw - car.yaw);
 
-    let steer = clamp(diff * this.profile.reaction, -1, 1);
+    const steerScale = 0.72 + 0.28 * this.profile.precision;
+    let steer = clamp(diff * this.profile.reaction * steerScale, -1, 1);
 
     // Counter-steer when sliding to keep the nose pointed down the road.
     const slipAngle = Math.atan2(car.velocity.dot(car.right()), Math.max(2, Math.abs(car.velocity.dot(car.forward()))));
@@ -127,7 +171,7 @@ export class AIDriver {
     // Speed limit from the racing-line profile (06.01): back-propagated
     // through the braking limit, so the car brakes early for corners
     // (earlier still on a wet profile, whose limits are lower).
-    const horizon = 18 + speed * 1.5;
+    const horizon = (18 + speed * 1.5) * this.profile.horizonScale;
     const profileSpeed = profileSpeedNow(
       this.line,
       proj.index,
@@ -139,7 +183,7 @@ export class AIDriver {
       car.spec.topSpeed * this.profile.speedUse,
       Math.max(12, profileSpeed),
     );
-    if (blocking > 0.7) targetSpeed *= 0.92;
+    if (blocking > 0.7) targetSpeed *= 1 - 0.16 * this.profile.caution;
     if (car.telemetry.surface === 'grass') targetSpeed *= 0.6;
 
     let throttle = 0;
@@ -158,7 +202,7 @@ export class AIDriver {
 
     // Use nitro on long straights.
     const clearAhead = track.distanceToCorner(proj.index, 0.008);
-    const boost = car.boost > 0.35 && (clearAhead < 0 || clearAhead > 90) && Math.abs(diff) < 0.06;
+    const boost = car.boost > this.profile.boostThreshold && (clearAhead < 0 || clearAhead > 90) && Math.abs(diff) < 0.06;
 
     // Handbrake when the AI is badly out of shape.
     const handbrake = Math.abs(slipAngle) > 1.15 && speed > 20 && !car.telemetry.surface.includes('road');
@@ -179,7 +223,8 @@ export class AIDriver {
 
     // Small lane wobble so the pack does not look robotic.
     this.elapsed += dt;
-    steer = clamp(steer + Math.sin(this.elapsed * 0.0008 + this.wobbleSeed) * 0.04, -1, 1);
+    const wobble = 0.12 * (1 - this.profile.precision);
+    steer = clamp(steer + Math.sin(this.elapsed * 0.0008 + this.wobbleSeed) * wobble, -1, 1);
 
     return { throttle, brake, steer, handbrake, boost };
   }

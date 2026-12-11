@@ -287,3 +287,12 @@
 - Риск: визуальная проверка не выполнялась.
 - Откат: git revert коммита сессии.
 - Следующий ID 06.02.
+
+## 2026-12-11 · 06.02 принята
+
+- DriverStyle в src/entities/AIDriver.ts: черты caution/risk/precision/reaction; производные speedUse=0,76+0,24·risk, cornering=14+10,5·risk, aggression, brakeMargin=1−0,3·caution, corridorMargin, boostThreshold, horizonScale. Стиль не меняет предельные характеристики машины.
+- Критерий: медианы круга на 20 seed (VIPR, costa): rookie 100283 → pro 93467 → elite 88300 мс. Эталоны сценариев переподписаны (6a46b9f8/a99db1cc/64425a14).
+- Проверки: tests/ai-styles.test.ts — 2 теста; фокус 14/14, typecheck 0, build 0. Отчёт docs/qa/06.02/report.md.
+- Риск: визуальная проверка не выполнялась.
+- Откат: git revert коммита сессии.
+- Следующий ID 06.03.

@@ -21,10 +21,12 @@ describe('headless car simulation', () => {
     // Re-seeded in 06.01: AI now follows the precomputed racing line
     // (entry/apex/exit + speed profile) instead of the heuristic
     // inside-of-corner target (all scenarios still finish).
+    // Re-seeded in 06.02: difficulty profiles split into driver styles
+    // (caution/risk/precision/reaction), pro runs the new pro style.
     const expected: Record<string, string> = {
-      'costa-dry': '62a6d200',
-      'tokyo-wet': '787b710f',
-      'neon-night': '840396c7',
+      'costa-dry': '6a46b9f8',
+      'tokyo-wet': 'a99db1cc',
+      'neon-night': '64425a14',
     };
     for (const result of runAll()) {
       expect(result.checksum).toBe(expected[result.id]);
