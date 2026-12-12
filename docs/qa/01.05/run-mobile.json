@@ -1,0 +1,33 @@
+{
+  "mode": "mobile",
+  "fault": "mobile",
+  "url": "https://pv-1094f1f4ec12-a37l-04851741-36b2-4c6b-8f94-a3221fcb3f25.freebuff.site/",
+  "ok": true,
+  "failure": null,
+  "checks": [
+    {
+      "name": "touch device boots",
+      "ms": 157,
+      "detail": "1 points"
+    },
+    {
+      "name": "touch gas starts and moves the car",
+      "ms": 6800,
+      "detail": "83 km/h · 21.7 m · brake → 2"
+    },
+    {
+      "name": "touch pause and resume",
+      "ms": 697,
+      "detail": "paused → racing"
+    },
+    {
+      "name": "quit returns to the menu",
+      "ms": 811,
+      "detail": "menu"
+    }
+  ],
+  "issues": [],
+  "results": null,
+  "frames": null,
+  "drive": null
+}

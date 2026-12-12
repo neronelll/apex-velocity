@@ -26,10 +26,13 @@ describe('headless car simulation', () => {
     // Re-seeded in 06.03: the costa-dry pro AI now commits to explicit
     // overtake manoeuvres (held side, brake-reserve checks), which moves
     // its trajectory; car physics and the other scenarios are unchanged.
+    // Re-seeded in 31.03: tyres now carry a type, surface and temperature
+    // model, and braking uses the same surface grip as the handling. All
+    // three scenarios still finish and the player wins each one.
     const expected: Record<string, string> = {
-      'costa-dry': '667b6800',
-      'tokyo-wet': '412d316d',
-      'neon-night': '39369a5c',
+      'costa-dry': '5d9edb6c',
+      'tokyo-wet': '22ee037a',
+      'neon-night': 'e3782df5',
     };
     for (const result of runAll()) {
       expect(result.checksum).toBe(expected[result.id]);

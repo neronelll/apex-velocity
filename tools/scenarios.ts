@@ -19,7 +19,7 @@ import { defaultSettings } from '../src/utils/storage';
 import type { CarInput, Difficulty, GameSettings } from '../src/types';
 
 export const SCENARIO_CONFIG_VERSION = 'apex-scenario@1';
-export const SCENARIO_PHYSICS_VERSION = 'apex-physics@1';
+export const SCENARIO_PHYSICS_VERSION = 'apex-physics@2';
 
 export interface Scenario {
   id: string;

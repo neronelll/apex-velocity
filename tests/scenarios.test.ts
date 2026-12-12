@@ -15,7 +15,7 @@ describe('standard race scenarios', () => {
       expect(s.seed).toBeGreaterThan(0);
     }
     expect(SCENARIO_CONFIG_VERSION).toBe('apex-scenario@1');
-    expect(SCENARIO_PHYSICS_VERSION).toBe('apex-physics@1');
+    expect(SCENARIO_PHYSICS_VERSION).toBe('apex-physics@2');
   });
 
   it('runs the dry Costa Aurora sprint with seven rivals to the finish', () => {

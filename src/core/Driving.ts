@@ -2,6 +2,7 @@ import type { Vehicle } from '../sim/Vehicle';
 import type { AssistProfile, CarInput, GameSettings } from '../types';
 import type { Track } from '../world/Track';
 import { clamp } from '../utils/math';
+import { brakingDecel, surfaceGrip, tyreFor } from '../sim/Tyres';
 
 export interface AssistLimits {
   steeringCorrection: number;
@@ -98,8 +99,10 @@ export class Driving {
 
   sample(raw: CarInput, car: Vehicle, track: Track, settings: GameSettings, dt: number): CarInput {
     const speed = car.speedKmh / 3.6;
-    const wet = track.spec.theme.wet;
-    const grip = clamp(car.spec.grip / 7.2, .78, 1.24) * (wet ? .83 : 1);
+    const wet = !!track.spec.theme.wet;
+    // 31.03: same tyre/surface model as the simulation.
+    const surface = car.telemetry.surface;
+    const grip = clamp(car.spec.grip / 7.2, .78, 1.24) * surfaceGrip(surface, wet, tyreFor(car.spec));
     const index = car.sampleIndex;
     const step = track.length / track.sampleCount;
     const heading = track.yawAt(index) - car.yaw;
@@ -127,7 +130,7 @@ export class Driving {
     let limit = Infinity;
     if (limits.brakeHorizonScale > 0 && aligned && !raw.handbrake && !manualBrake) {
       const high = settings.brakeAssist === 'high';
-      const decel = car.spec.brake * (wet ? .66 : .79);
+      const decel = brakingDecel(car.spec, surface, wet) * 0.79;
       const lateral = limits.brakeLateral * grip;
       const horizon = Math.min(300, (speed*speed/(2*decel)+speed*.5+14) * limits.brakeHorizonScale);
       // Back-propagate each bend's speed limit with v² = u² + 2as.

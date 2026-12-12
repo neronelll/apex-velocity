@@ -151,7 +151,7 @@ describe('06.04 staged collisions', () => {
     for (let step = 0; step < 180; step++) {
       for (const car of cars) car.step(DT, input, track);
       resolveCarContacts(cars, cars[0]);
-      const found = detectContacts(cars, 1.2);
+      const found = detectContacts(cars);
       for (const c of found) maxOverlap = Math.max(maxOverlap, c.overlapM);
     }
     // No pair stays welded: separating speed appears within 3 simulated

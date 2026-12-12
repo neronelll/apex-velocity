@@ -46,6 +46,8 @@ export interface TyreInput {
   latVel: number;
   /** Longitudinal acceleration, m/s^2 (positive = accelerating). */
   accel: number;
+  /** Tyre heat build-up multiplier from the compound (default 1). */
+  heat?: number;
   dt: number;
 }
 
@@ -58,6 +60,7 @@ export interface TyreInput {
  */
 export function updateTyreTemps(current: TyreTemps, input: TyreInput): TyreTemps {
   const dt = Math.max(0, Math.min(input.dt, 0.1));
+  const heat = input.heat ?? 1;
   const speed = Math.abs(input.speedMs);
   const rolling = speed > 3 ? 0.028 * speed : 0; // deg/s of rolling heat
   const slipHeat = clamp(input.slip, 0, 2) * speed * 0.9; // deg/s at full slide
@@ -83,7 +86,7 @@ export function updateTyreTemps(current: TyreTemps, input: TyreInput): TyreTemps
   ];
 
   const out = current.map((temp, i) => {
-    const heatRate = (rolling + slipHeat * 0.22) * factors[i] * (onGrass ? 0.45 : 1);
+    const heatRate = (rolling + slipHeat * 0.22) * factors[i] * heat * (onGrass ? 0.45 : 1);
     const coolRate = (2.1 + surfaceCool + (speed > 20 ? 0.6 : 0)) * (0.55 + clamp((temp - 70) / 90, 0, 1));
     const base = 76;
     let next = temp + (heatRate - coolRate) * dt;

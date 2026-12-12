@@ -1,0 +1,147 @@
+{
+  "version": "apex-contact-repro@1",
+  "seed": 20261212,
+  "physicsVersion": "apex-physics@2",
+  "runs": [
+    {
+      "id": "side-touch",
+      "label": "Side touch at 18 m/s, cars 3.4 m apart along the track",
+      "pair": [
+        "vipr",
+        "kodiak"
+      ],
+      "seed": 20261212,
+      "trackId": "costa-aurora",
+      "camera": "side",
+      "speedsMs": [
+        18,
+        18
+      ],
+      "jitterM": 0.03,
+      "steps": 150,
+      "maxBodyOverlapM": 0,
+      "maxDetectionDepthM": 0.77,
+      "maxDetectedOverlapM": 1.49,
+      "missedContactSteps": 0,
+      "contactSteps": 106,
+      "firstContactMs": 0,
+      "maxClosingSpeedMs": 2.6,
+      "maxBarrierOverlapM": 0,
+      "wallContact": false,
+      "maxCornerLateralM": 2.16,
+      "maxLateralM": 1.09,
+      "contactDistanceM": 3.47,
+      "damage": 0.008,
+      "passedThrough": false,
+      "digest": "929ffc7c",
+      "replayDigest": "929ffc7c",
+      "reproducible": true
+    },
+    {
+      "id": "rear-end",
+      "label": "Rear impact: 35 m/s into a car at 12 m/s",
+      "pair": [
+        "vipr",
+        "kodiak"
+      ],
+      "seed": 20261212,
+      "trackId": "costa-aurora",
+      "camera": "chase",
+      "speedsMs": [
+        35,
+        12
+      ],
+      "jitterM": -0.014,
+      "steps": 180,
+      "maxBodyOverlapM": 0,
+      "maxDetectionDepthM": 0.17,
+      "maxDetectedOverlapM": 0.25,
+      "missedContactSteps": 0,
+      "contactSteps": 174,
+      "firstContactMs": 67,
+      "maxClosingSpeedMs": 23.8,
+      "maxBarrierOverlapM": 0,
+      "wallContact": false,
+      "maxCornerLateralM": 1.28,
+      "maxLateralM": 0.18,
+      "contactDistanceM": 4.03,
+      "damage": 0.149,
+      "passedThrough": false,
+      "digest": "c6859d4a",
+      "replayDigest": "c6859d4a",
+      "reproducible": true
+    },
+    {
+      "id": "wall-contact",
+      "label": "Wall contact at 12 m/s with 14 m/s sideways",
+      "pair": [
+        "vipr",
+        "gecko"
+      ],
+      "seed": 20261212,
+      "trackId": "costa-aurora",
+      "camera": "far",
+      "speedsMs": [
+        12,
+        0
+      ],
+      "jitterM": -0.013,
+      "steps": 180,
+      "maxBodyOverlapM": 0,
+      "maxDetectionDepthM": 0.03,
+      "maxDetectedOverlapM": 0.11,
+      "missedContactSteps": 0,
+      "contactSteps": 39,
+      "firstContactMs": 2317,
+      "maxClosingSpeedMs": 22,
+      "maxBarrierOverlapM": 0,
+      "wallContact": true,
+      "maxCornerLateralM": 9.18,
+      "maxLateralM": 8.11,
+      "contactDistanceM": 4.28,
+      "damage": 0.697,
+      "passedThrough": false,
+      "digest": "a71322e4",
+      "replayDigest": "a71322e4",
+      "reproducible": true
+    }
+  ],
+  "braking": [
+    {
+      "trackId": "costa-aurora",
+      "surface": "dry",
+      "carId": "vipr",
+      "fromKmh": 100,
+      "distanceM": 13.3,
+      "timeMs": 1033,
+      "peakDecelMs2": 30.2
+    },
+    {
+      "trackId": "costa-aurora",
+      "surface": "dry",
+      "carId": "vipr",
+      "fromKmh": 160,
+      "distanceM": 31.9,
+      "timeMs": 1533,
+      "peakDecelMs2": 33.5
+    }
+  ],
+  "apex": {
+    "trackId": "costa-aurora",
+    "carId": "vipr",
+    "corner": 2,
+    "apexM": 611.28,
+    "apexSpeedKmh": 88.4,
+    "auditApexSpeedKmh": 76,
+    "brakePointM": 587.46,
+    "auditBrakingDistanceM": 9.42,
+    "lapsStepped": 1
+  },
+  "laneGap": {
+    "centreGapM": 2.4,
+    "contacts": 0
+  },
+  "penetrationReproduced": false,
+  "fixed": true,
+  "allPassed": true
+}

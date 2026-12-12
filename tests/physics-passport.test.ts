@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { CARS } from '../src/data/cars';
 import { measurePassport, PHYSICS_PASSPORT_VERSION, type CarPassport } from '../tools/physics-passport';
-import passportJson from './fixtures/physics-passport-v1.json';
+import { PHYSICS_VERSION } from '../src/sim/Tyres';
+import passportJson from './fixtures/physics-passport-v2.json';
 
 interface PassportFile {
   version: string;
@@ -33,6 +34,7 @@ function pctDrift(a: number, b: number): number {
 describe('04.06 physics passport', () => {
   it('covers every base car, stock and tuned, on dry and wet tracks', () => {
     expect(baseline.version).toBe(PHYSICS_PASSPORT_VERSION);
+    expect(baseline.physicsVersion).toBe(PHYSICS_VERSION);
     expect(baseline.entries).toHaveLength(CARS.length * 2 * 2);
     const seen = new Set(baseline.entries.map(key));
     for (const car of CARS) {

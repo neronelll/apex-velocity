@@ -264,6 +264,10 @@ export class Game {
 
     this.hud = new HUD();
 
+    // Player input: keyboard, gamepad and the touch buttons. Without this
+    // call the car only moves on assists (10.05 dropped it).
+    this.input.attach(document.body);
+
     this.speedLines = document.getElementById('speed-lines');
     this.fpsEl = document.getElementById('hud-fps');
     this.ui.setMoney(this.progress.money);

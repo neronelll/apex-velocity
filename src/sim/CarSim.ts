@@ -13,6 +13,7 @@ import type { Track } from '../world/Track';
 import { clamp, damp, sign } from '../utils/math';
 import { displayDrift, driftTier, freshDrift, updateDriftScore } from '../systems/DriftScore';
 import { damageFromImpact, updateTyreTemps, type TyreTemps } from '../systems/RaceTelemetry';
+import { TYRES, surfaceGrip as tyreSurfaceGrip, tempGrip, tyreFor } from './Tyres';
 import type { CarTelemetry, Vehicle } from './Vehicle';
 
 export class CarSim implements Vehicle {
@@ -197,7 +198,20 @@ export class CarSim implements Vehicle {
 
     const surface = track.surfaceAt(proj);
     const onGrass = surface === 'grass';
-    const surfaceGrip = (onGrass ? 0.62 : surface === 'kerb' ? 0.9 : 1) * (track.spec.theme.wet ? 0.87 : 1);
+    // 31.03: tyre type + surface + weather + temperature give one grip
+    // factor. The dry road factor is 1.0 for every tyre, so base handling
+    // is unchanged; rain, kerbs and overheating are where types differ.
+    const compound = tyreFor(spec);
+    const tyreSpec = TYRES[compound];
+    const tempGripNow = tempGrip(this.tyreTemps, compound);
+    const surfaceGrip = tyreSurfaceGrip(surface, !!track.spec.theme.wet, compound) * tempGripNow;
+    // Front/rear load transfer from the previous step's smoothed
+    // longitudinal acceleration: braking loads the nose, power loads the
+    // tail. The lateral limit follows the weaker axle, so trail braking
+    // costs grip; total straight-line braking is unchanged (the two axle
+    // shares add up to 1).
+    const frontLoad = clamp(1 - this.telemetry.accelG * 0.011, 0.82, 1.18);
+    const rearLoad = 2 - frontLoad;
 
         // ---------- boost ----------
     const boostPower = spec.boostPower ?? 1;
@@ -293,7 +307,9 @@ export class CarSim implements Vehicle {
 
     if (input.brake > 0) {
       if (vLong > 0.5) {
-        accel -= spec.brake * input.brake * (onGrass ? 0.7 : 1);
+        // Brake share follows the load: the loaded axle does the work.
+        const brakeShare = frontLoad * 0.72 + rearLoad * 0.28;
+        accel -= spec.brake * surfaceGrip * brakeShare * input.brake * (onGrass ? 0.7 : 1);
       } else {
         accel -= spec.accel * 0.5 * input.brake;
       }
@@ -346,7 +362,10 @@ export class CarSim implements Vehicle {
 
     // ---------- lateral grip (Pacejka-lite: grip peaks, then slides) ----------
     const slipNow = Math.abs(vLat) / Math.max(4, Math.abs(vLong));
-    const loadGrip = clamp(aeroLoad * (1 - Math.abs(accel) * 0.006), 0.6, 1.6);
+    // Total lateral grip barely changes with the load split (the loaded
+    // axle gains what the other loses); the geometric mean keeps a small
+    // loss for the imbalance without doubling it on the weaker axle.
+    const loadGrip = clamp(aeroLoad * Math.sqrt(frontLoad * rearLoad), 0.6, 1.6);
     const handbrakeFactor = input.handbrake ? 0.32 : 1;
     const gripCoef = spec.grip * surfaceGrip * handbrakeFactor * loadGrip;
     // Once the slide angle is large the tyre lets go progressively.
@@ -511,6 +530,7 @@ export class CarSim implements Vehicle {
     this.telemetry.steerAngleDeg = THREE.MathUtils.radToDeg(steerAngle);
     this.telemetry.wheelAngle = steerAngle;
     this.tyreTemps = updateTyreTemps(this.tyreTemps, {
+      heat: tyreSpec.heat,
       slip,
       speedMs: vLong,
       surface,

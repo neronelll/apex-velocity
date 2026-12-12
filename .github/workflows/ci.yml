@@ -21,3 +21,29 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: WebGL pass
+        run: npm run regression:webgl
+      - name: Full two-lap race in lite mode
+        run: npm run regression:race
+      - name: Touch emulation
+        run: npm run regression:mobile
+      - name: Broken button and render error must fail the run
+        run: npm run regression:faults
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: regression-report
+          path: docs/qa/01.05/*.json

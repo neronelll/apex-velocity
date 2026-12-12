@@ -8,7 +8,7 @@
  * drift (peak slip, banked score, recovery).
  *
  * Versioned: bump PHYSICS_PASSPORT_VERSION and regenerate
- * tests/fixtures/physics-passport-v1.json when a physics change is
+ * tests/fixtures/physics-passport-v2.json when a physics change is
  * intentional; any metric moving more than 5% must be explained in the
  * change report (see docs/qa/04.06/report.md).
  */
@@ -22,7 +22,7 @@ import { Track } from '../src/world/Track';
 import { defaultSettings } from '../src/utils/storage';
 import type { CarInput, CarSpec } from '../src/types';
 
-export const PHYSICS_PASSPORT_VERSION = 'apex-physics-passport@1';
+export const PHYSICS_PASSPORT_VERSION = 'apex-physics-passport@2';
 export const PASSPORT_TRACKS = ['costa-aurora', 'tokyo-spiral'] as const;
 
 const DT = 1 / 60;
