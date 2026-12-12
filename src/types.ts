@@ -187,7 +187,8 @@ export interface GameSettings {
   speedFx: boolean;
   showFps: boolean;
   /** Selected driving camera view (10.01); survives restarts. */
-  cameraMode?: 'chase' | 'far' | 'hood' | 'side';
+  cameraMode?: import('./systems/CameraRig').CameraMode;
+  expertHud?: boolean;
   /** 10.05 comfort: separate channel volumes 0..1. */
   volumeEngine?: number;
   volumeEnvironment?: number;

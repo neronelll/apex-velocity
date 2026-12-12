@@ -13,7 +13,11 @@ import { getTrack, TRACK_CATALOGUE_VERSION } from '../data/tracks';
 import { Track } from '../world/Track';
 import { buildCircuit, buildStartArch } from '../world/TrackBuilder';
 import { buildTrackHints, setStartLightsGreen, setStartLightsOff, setStartLightsReds } from '../world/TrackHints';
+import { circuitReflections } from '../world/Reflections';
+import { ContactShadows } from '../world/ContactShadows';
+import { updateRivalVisibility } from '../systems/RivalVisibility';
 import { Environment } from '../world/Environment';
+import { Cockpit } from '../entities/Cockpit';
 import { Car, nextLodDetail } from '../entities/Car';
 import { FixedStepClock, FIXED_STEP } from '../sim/FixedStep';
 import { deriveSeed, rngFor } from '../sim/Streams';
@@ -72,6 +76,8 @@ const LOD_DISPOSED = new WeakSet<THREE.Object3D>();
 export class Game {
   private renderer?: THREE.WebGLRenderer;
   private topView?: CanvasRenderingContext2D;
+  private cockpit?: Cockpit;
+  private readonly contacts = new ContactShadows();
   private scene = new THREE.Scene();
   private rig: CameraRig;
   private input = new Input();
@@ -196,42 +202,11 @@ export class Game {
     this.rig = new CameraRig(window.innerWidth / window.innerHeight);
     // Restore the player's chosen view (10.01).
     if (this.save.data.settings.cameraMode) this.rig.setMode(this.save.data.settings.cameraMode);
-    this.scene.add(this.rig.camera);
+    this.scene.add(this.rig.camera, this.contacts.mesh);
 
     // Image-based light for glossy paint, chrome and glass (no asset files).
     if (this.renderer) try {
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      const envScene = new THREE.Scene();
-      const gradTop = new THREE.Mesh(
-        new THREE.BoxGeometry(10, 0.1, 10),
-        new THREE.MeshBasicMaterial({ color: 0xbfd9ff }),
-      );
-      gradTop.position.y = 5;
-      envScene.add(gradTop);
-      const warmCard = new THREE.Mesh(
-        new THREE.PlaneGeometry(8, 3),
-        new THREE.MeshBasicMaterial({ color: 0xffd9a0 }),
-      );
-      warmCard.position.set(-6, 1.5, -4);
-      warmCard.lookAt(0, 0, 0);
-      envScene.add(warmCard);
-      const coolCard = new THREE.Mesh(
-        new THREE.PlaneGeometry(8, 3),
-        new THREE.MeshBasicMaterial({ color: 0x9fd8ff }),
-      );
-      coolCard.position.set(6, 1.5, 4);
-      coolCard.lookAt(0, 0, 0);
-      envScene.add(coolCard);
-      const groundCard = new THREE.Mesh(
-        new THREE.PlaneGeometry(12, 12),
-        new THREE.MeshBasicMaterial({ color: 0x2a3140 }),
-      );
-      groundCard.rotation.x = -Math.PI / 2;
-      groundCard.position.y = -2;
-      envScene.add(groundCard);
-      const envTex = pmrem.fromScene(envScene, 0.04).texture;
-      this.scene.environment = envTex;
-      pmrem.dispose();
+      this.scene.environment = circuitReflections(this.renderer);
     } catch {
       // Environment reflections are optional; the game runs without them.
     }
@@ -302,6 +277,15 @@ export class Game {
       this.audio.setHidden(document.hidden);
       if (document.hidden) this.pause();
     });
+    const expert = document.querySelector<HTMLInputElement>('#expert-hud');
+    if (expert) {
+      expert.checked = !!this.save.data.settings.expertHud;
+      expert.onchange = () => {
+        this.save.data.settings.expertHud = expert.checked;
+        this.hud.setExpert(expert.checked);
+        this.save.save();
+      };
+    }
     document.getElementById('touch-pause')?.addEventListener('click', () => this.pause());
     document.getElementById('touch-camera')?.addEventListener('click', () => {
       if (this.state !== 'racing' && this.state !== 'countdown' && this.state !== 'finished') return;
@@ -383,6 +367,7 @@ export class Game {
     this.track = track;
     if (this.renderer) {
       this.scene.fog = null;
+      this.scene.environmentIntensity = track.spec.theme.night ? .48 : .88;
       const circuit = buildCircuit(track);
       this.scene.add(circuit);
       this.circuitGroup = circuit;
@@ -603,6 +588,7 @@ export class Game {
           this.resultsShown = false;
           this.bestBeforeRace = this.save.getBestLap(config.trackId, getCar(config.carId).className, this.rulesProfileFor(config));
           this.driverActivity.reset();
+          this.hud.setExpert(!!this.save.data.settings.expertHud);
           this.hud.show();
           if (this.profileMode === 'nohud') document.getElementById('hud')?.classList.add('hidden');
           if (this.profileMode === 'nofx') { this.fxEnabled = false; this.setQuality(0); }
@@ -631,6 +617,7 @@ export class Game {
   private async buildRace(config: RaceConfig): Promise<void> {
     this.driving.reset();
     this.rig.camera.clearViewOffset();
+    this.rig.setMode(this.rig.mode);
     const track = this.prepareTrack(config.trackId);
     trace.raceMark('geometry');
     const trackSpec = track.spec;
@@ -990,7 +977,28 @@ export class Game {
 
   // ================================================================ loop
   private drawScene(): void {
-    if(this.renderer) this.renderer.render(this.scene,this.rig.camera);
+    if (this.renderer) {
+      const inside = !!this.playerCar && this.rig.mode === 'cockpit' && this.state !== 'menu';
+      if (inside && !this.cockpit) {
+        this.cockpit = new Cockpit();
+        this.rig.camera.add(this.cockpit.root);
+      }
+      if (this.cockpit) {
+        this.cockpit.root.visible = inside;
+        if (inside && this.playerCar) this.cockpit.update(this.playerCar, this.rig.camera.fov);
+      }
+      if (this.playerCar) {
+        updateRivalVisibility(this.rig, this.playerCar, this.cars);
+        // Keep the headlamps alive at night even with the exterior hidden.
+        const group = this.playerCar.group;
+        if (!!group.userData.interior !== inside) {
+          group.userData.interior = inside;
+          for (const node of group.children) if (!(node instanceof THREE.Light)) node.visible = !inside;
+        }
+      }
+      if (this.track) this.contacts.update(this.track, this.cars, this.showcaseCar);
+      this.renderer.render(this.scene, this.rig.camera);
+    }
     else if(this.topView) {
       const menu = this.state === 'menu';
       if (!menu && this.track?.spec.theme.decor === 'coast') {
@@ -1158,7 +1166,8 @@ export class Game {
     this.events.flush();
 
     // Blend the drawn pose between the last two fixed steps.
-    const alpha = this.fixed.alpha;
+    // Until the first physics tick prevPosition is still the origin.
+    const alpha = this.events.tick === 0 || this.state === 'countdown' ? 1 : this.fixed.alpha;
     for (const car of this.cars) car.syncTransform(alpha);
 
     if (racing) this.updateRivalLods(dt);
@@ -1219,6 +1228,7 @@ export class Game {
     this.dashElapsed += dt;
     if (playerRacer && (this.dashElapsed >= 1/30 || t.driftBanked || t.driftLost)) {
       this.hud.update(this.dashElapsed, race, playerRacer);
+      if (this.renderer) this.hud.trackOpponent(race, this.rig.camera);
       if (this.assistLabel) {
         const label = !racing ? '' : t.boostActive ? 'NITRO'
           : t.drifting && t.surface !== 'grass' && t.impact < .1 ? 'NITRO +'

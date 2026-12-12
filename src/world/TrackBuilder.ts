@@ -9,7 +9,8 @@ import {
   concreteTexture,
   groundTexture,
   gantryTexture,
-  markingsTexture,
+  aggregateTexture,
+  kerbTexture,
 } from './Textures';
 
 interface RibbonOptions {
@@ -207,6 +208,7 @@ function buildWall(track: Track, lateral: number, height: number, color: number)
   });
   const wall = new THREE.Mesh(geo, mat);
   wall.receiveShadow = true;
+  wall.castShadow = true;
   group.add(wall);
 
   // Top rail gives the barrier some thickness.
@@ -243,6 +245,7 @@ export function buildCircuit(track: Track): THREE.Group {
   // repeat grid in the main (chase) camera. lightMap samples uv1 (uv2 in
   // newer three) at a different scale/offset/rotation and multiplies the map.
   const roadTex2 = roadTex.clone();
+  roadTex2.channel = 1;
   roadTex2.repeat.set(0.37, 0.37);
   roadTex2.center.set(0.5, 0.5);
   roadTex2.rotation = 0.83;
@@ -250,12 +253,13 @@ export function buildCircuit(track: Track): THREE.Group {
   roadTex2.needsUpdate = true;
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
-    bumpMap: roadTex,
-    bumpScale: theme.wet ? 0.065 : 0.12,
-    roughness: theme.wet ? 0.32 : 0.84,
+    bumpMap: aggregateTexture(),
+    bumpScale: theme.wet ? 0.0014 : 0.003,
+    roughnessMap: theme.wet ? null : aggregateTexture(),
+    roughness: theme.wet ? 0.32 : 1,
     metalness: theme.wet ? 0.28 : 0.03,
     envMapIntensity: theme.wet ? 1.25 : 0.62,
-    color: theme.wet ? 0xffffff : 0xd8d8d8,
+    color: theme.wet ? 0xeeeeee : 0xf6f5f2,
     lightMap: roadTex2,
     lightMapIntensity: theme.wet ? 0.55 : 0.38,
     side: THREE.DoubleSide,
@@ -275,35 +279,8 @@ export function buildCircuit(track: Track): THREE.Group {
   roadMesh.name = 'road';
   group.add(roadMesh);
 
-  // ---------- road markings overlay (centre dashes + edge lines) ----------
-  const markings = buildRibbon(track, {
-    inner: -track.halfWidth + 0.35,
-    outer: track.halfWidth - 0.35,
-    yInner: 0.045,
-    yOuter: 0.045,
-    vScale: 16,
-    step: 1,
-  });
-  const markingsTex = markingsTexture('#f2f4f6', theme.kerbA === 0xffffff ? '#e8b23a' : '#f2f4f6');
-  const markingsMat = new THREE.MeshStandardMaterial({
-    map: markingsTex,
-    transparent: true,
-    opacity: 0.92,
-    roughness: 0.55,
-    metalness: 0,
-    depthWrite: false,
-  });
-  markingsMat.polygonOffset = true;
-  markingsMat.polygonOffsetFactor = -2;
-  const markingsMesh = new THREE.Mesh(markings.geometry, markingsMat);
-  markingsMesh.renderOrder = 1;
-  group.add(markingsMesh);
-
-  // ---------- kerbs ----------
-  const kerbColor = (i: number): THREE.Color => {
-    const block = Math.floor(i / 2) % 2 === 0;
-    return new THREE.Color(block ? theme.kerbA : theme.kerbB);
-  };
+  // Racing circuits have continuous edge lines, no traffic centreline.
+  // Use a single texture to keep the red/white boundary sharp over crests.
   for (const side of [-1, 1]) {
     const kerb = buildRibbon(track, {
       inner: side * track.halfWidth,
@@ -311,13 +288,12 @@ export function buildCircuit(track: Track): THREE.Group {
       yInner: 0,
       yOuter: 0,
       followBank: true,
-      vScale: 3,
+      vScale: 4.8,
+      color: i => new THREE.Color().setScalar(0.90 + 0.08 * Math.sin(i * 0.71)),
       step: 1,
-      color: kerbColor,
     });
     const kerbMat = new THREE.MeshStandardMaterial({
-      map: concreteTexture(theme.kerbA, 23),
-      color: 0xcfcfcf,
+      map: kerbTexture(theme.kerbA, theme.kerbB),
       vertexColors: true,
       roughness: 0.85,
       side: THREE.DoubleSide,
@@ -344,7 +320,7 @@ export function buildCircuit(track: Track): THREE.Group {
     });
     const vergeMat = new THREE.MeshStandardMaterial({
       map: vergeTex,
-      color: new THREE.Color(theme.groundAlt).multiplyScalar(0.78),
+      color: 0xefefef,
       roughness: 1,
       side: THREE.DoubleSide,
     });
@@ -380,11 +356,11 @@ export function buildCircuit(track: Track): THREE.Group {
     const under = track.sectionHeight(edge * Math.sign(lat), bank) - 0.02;
     return under + (-0.62 - under) * t;
   };
-  const apronExtent = theme.decor === 'coast' ? 23 : 110;
+  const apronExtent = theme.decor === 'coast' ? 23 : 30;
   const apronCols: number[] = [];
   {
     const edge = track.halfWidth + Track.KERB_W + Track.VERGE_W;
-    const steps = 24;
+    const steps = 12;
     for (let i = 0; i <= steps; i++) apronCols.push(-apronExtent + (2 * apronExtent * i) / steps);
     // Force exact section-profile breakpoints so chords hug the prism.
     for (const bp of [-edge, -track.halfWidth - Track.KERB_W, -track.halfWidth, track.halfWidth, track.halfWidth + Track.KERB_W, edge]) {
@@ -406,7 +382,7 @@ export function buildCircuit(track: Track): THREE.Group {
   });
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
-    color: new THREE.Color(theme.ground).multiplyScalar(0.82),
+    color: 0xffffff,
     roughness: 1,
     side: THREE.DoubleSide,
   });
@@ -415,14 +391,15 @@ export function buildCircuit(track: Track): THREE.Group {
   apronMesh.name = 'apron';
   group.add(apronMesh);
 
-  if (theme.decor === 'coast') {
+  {
     // Drop skirts from the elevated apron to seal the hillside beneath the road.
     for (const side of [-1,1]) {
       const wall = buildRibbon(track, {
-        inner: side*23, outer: side*23.4, yInner: 0, yOuter: -13, customY: apronY
+        inner: side * apronExtent, outer: side * (apronExtent + 6),
+        customY: (lat, bank) => apronY(side * apronExtent, bank) - 25 * (Math.abs(lat) - apronExtent) / 6,
       });
       const skirtMesh = new THREE.Mesh(wall.geometry, new THREE.MeshLambertMaterial({
-        color:0x9a815f,side:THREE.DoubleSide
+        color: theme.decor === 'coast' ? 0x9a815f : theme.ground, side: THREE.DoubleSide
       }));
       skirtMesh.name = 'skirt';
       group.add(skirtMesh);
@@ -462,8 +439,8 @@ export function buildCircuit(track: Track): THREE.Group {
   for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * Math.round(track.spec.width / 2));
   group.add(new THREE.Mesh(start, lineMat));
 
-  const gridMat = new THREE.MeshBasicMaterial({
-    color: 0xf2f9ff, transparent: true, opacity: 0.60, depthWrite: false,
+  const gridMat = new THREE.MeshStandardMaterial({
+    color: 0xe9e9df, roughness: 0.9, transparent: true, opacity: 0.72, depthWrite: false,
   });
   for (let slot = 0; slot < 8; slot++) {
     const distance = -12 - Math.floor(slot / 2) * 8;
@@ -557,7 +534,7 @@ export function buildStartArch(track: Track): THREE.Group {
   box(width + 1, 2.12, 1.2, 0, 6.8, 0, metal);
   box(width + 0.8, 0.075, 1.27, 0, 5.8, 0, trim);
   const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(Math.min(12, width - 2), 1.75),
+    new THREE.PlaneGeometry(Math.min(13, width - 2), 1.86),
     new THREE.MeshBasicMaterial({ map: gantryTexture(track.spec.name, theme.accentLight), toneMapped: false }),
   );
   sign.position.set(0, 6.83, -0.61);

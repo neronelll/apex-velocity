@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { CarInput, CarSpec } from '../types';
 import type { Track } from '../world/Track';
-import { createCarModel, type CarDetail, type CarModel } from './CarModel';
+import { batchTrim, createCarModel, type CarDetail, type CarModel } from './CarModel';
 import { buildCarExport } from '../data/car-export';
 import { clamp, wrapAngle } from '../utils/math';
 import { CarSim } from '../sim/CarSim';
@@ -55,6 +55,7 @@ export class Car implements Vehicle {
       brakeLights: [], headLights: [], glow: new THREE.Mesh(),
       exportSpec: buildCarExport(spec), nodes: new Map(),
     } : createCarModel(spec, { detail });
+    if (detail === 'high' || detail === 'low') batchTrim(this.model);
   }
 
   get group(): THREE.Group {
@@ -70,6 +71,7 @@ export class Car implements Vehicle {
     if (detail === this.detail || detail === 'flat' || this.detail === 'flat') return false;
     const old = this.model;
     const fresh = createCarModel(this.spec, { detail });
+    if (detail !== 'far') batchTrim(fresh);
     const parent = old.group.parent;
     if (parent) {
       const index = parent.children.indexOf(old.group);

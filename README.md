@@ -14,7 +14,8 @@ cars, circuits, textures and sounds are generated in code.
 - Skid marks, slipstream, rain and wet grip at Tokyo Spiral, night racing, a live minimap, and AI rivals.
 - Circuit-specific skies, lighting, illuminated track edges, and banked start-grid markings.
 - Drift chains with tiers (Rookie Slide → Legendary), banked points, and a 0.9s grace.
-- Camera look-ahead into corners; FOV kick only on nitro. Nitro whoosh sound.
+- Press C or tap CAM to cycle through chase, cockpit, far, hood and side views. The cockpit shows live speed, gear and RPM.
+- Pause and enable Expert HUD for additional telemetry. Smaller displays retain the gear and lap delta.
 - Quiet HUD messages: new best lap, clean lap, drift banked/lost, boost ready.
 
 ## Run it

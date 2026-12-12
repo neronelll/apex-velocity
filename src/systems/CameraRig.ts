@@ -1,5 +1,5 @@
 /**
- * Chase / far / hood / side camera, stabilised (10.01).
+ * Chase / cockpit / far / hood / side camera, stabilised (10.01).
  *
  * Stabilisation rules the rig guarantees for the driving views:
  *  - Velocity alignment: in a drift the camera slerps from the chassis
@@ -22,7 +22,7 @@ import type { Car } from '../entities/Car';
 import type { Track } from '../world/Track';
 import { clamp, damp, wrapAngle } from '../utils/math';
 
-export type CameraMode = 'chase' | 'far' | 'hood' | 'side';
+export type CameraMode = 'chase' | 'cockpit' | 'far' | 'hood' | 'side';
 
 /**
  * Comfort gates (10.05): shake/flash switches that travel with the
@@ -45,11 +45,12 @@ export function cameraFx(fx: boolean, comfort?: ComfortFx): { rumbleOn: boolean;
   };
 }
 
-export const CAMERA_MODES: CameraMode[] = ['chase', 'far', 'hood', 'side'];
+export const CAMERA_MODES: CameraMode[] = ['chase', 'cockpit', 'far', 'hood', 'side'];
 
 /** Minimum height of the camera above the track surface, per mode. */
 const MIN_GROUND_CLEARANCE: Record<CameraMode, number> = {
   chase: 0.9,
+  cockpit: 0.65,
   far: 1.0,
   hood: 0.5,
   side: 1.1,
@@ -73,7 +74,9 @@ export class CameraRig {
   private occlusionLift = 0;
   private currentPos = new THREE.Vector3();
   private currentLook = new THREE.Vector3();
-  private baseFov = 68;
+  private readonly baseFov = 62;
+  private readonly anchor = new THREE.Vector3();
+  private readonly translation = new THREE.Vector3();
   private fovKick = 0;
   private orbit = 0;
   private initialized = false;
@@ -85,13 +88,14 @@ export class CameraRig {
 
   cycle(): CameraMode {
     const i = CAMERA_MODES.indexOf(this.mode);
-    this.mode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length];
-    this.initialized = false;
+    this.setMode(CAMERA_MODES[(i + 1) % CAMERA_MODES.length]);
     return this.mode;
   }
 
   setMode(mode: CameraMode): void {
     this.mode = mode;
+    this.velBlend = this.smoothedSteer = this.smoothedCurve = this.occlusionLift = 0;
+    this.shake = this.fovKick = 0;
     this.initialized = false;
   }
 
@@ -128,7 +132,15 @@ export class CameraRig {
 
     this.orbit += dt * 0.12;
 
-    const carPos = car.position;
+    // A damped world position lagged by speed / lambda metres. Move both
+    // endpoints with the interpolated chassis, then damp the relative pose.
+    const carPos = car.group.position;
+    if (this.initialized) {
+      this.translation.subVectors(carPos, this.anchor);
+      this.currentPos.add(this.translation);
+      this.currentLook.add(this.translation);
+    }
+    this.anchor.copy(carPos);
     const proj = track.project(carPos, car.sampleIndex);
     // Chase/far positions are planted on the track frame (positionAt at
     // the car's own along-distance), so slopes and banks match the mesh.
@@ -138,13 +150,16 @@ export class CameraRig {
     let lookAhead = 8;
 
     switch (this.mode) {
+      case 'cockpit':
       case 'hood': {
         // Hood view follows the chassis exactly (it is bolted to the car);
         // slope comes from the car height itself.
-        desiredPos = carPos.clone().addScaledVector(chassisFwd, 0.55);
-        desiredPos.y = carPos.y + 1.02;
+        const cockpit = this.mode === 'cockpit';
+        desiredPos = carPos.clone().addScaledVector(chassisFwd, cockpit ? 0.16 : 0.88);
+        desiredPos.y = carPos.y + (cockpit ? 1.13 : 1.15);
         desiredLook = carPos.clone().addScaledVector(chassisFwd, 24);
-        desiredLook.y = carPos.y + 1.05;
+        const rise = track.positionAt(proj.along + 12, proj.lateral).y - proj.surfaceY;
+        desiredLook.y = desiredPos.y + clamp(rise * 2, -3.2, 3.2) - (cockpit ? 1.18 : 1.55);
         followLambda = 26;
         lookAhead = 24;
         break;
@@ -173,12 +188,14 @@ export class CameraRig {
         break;
       }
       default: {
-        const back = 7.4 + speedRatio * 1.6;
-        const lat = clamp(proj.lateral, -track.halfWidth * 0.6, track.halfWidth * 0.6) - lookBias * 1.1 - Math.sin(slip) * back * this.velBlend * 0.7;
+        const portrait = clamp((1.45 - this.camera.aspect) / 1.05, 0, 1);
+        const back = 5.48 + 0.32 * speedRatio + portrait * 2.65;
+        const lat = proj.lateral - lookBias * 0.34 - Math.sin(slip) * back * this.velBlend * 0.52;
         desiredPos = track.positionAt(proj.along - back, lat);
-        desiredPos.y += 2.7 + speedRatio * 0.35;
-        desiredLook = track.positionAt(proj.along + 7 + speedRatio * 6, lat * 0.4 + lookBias * 3.2 + Math.sin(slip) * 3.5 * this.velBlend);
-        desiredLook.y += 1.2;
+        desiredPos.y += 1.8 + speedRatio * 0.18 + portrait * 0.85;
+        desiredLook = track.positionAt(proj.along + 6 + speedRatio * 3,
+          proj.lateral * 0.95 + lookBias * 1.35 + Math.sin(slip) * 1.5 * this.velBlend);
+        desiredLook.y += 0.77 + portrait * 0.2;
         followLambda = 9;
         break;
       }
@@ -201,6 +218,7 @@ export class CameraRig {
     // against the smoothed position as well (applied after smoothing).
     const clearance = MIN_GROUND_CLEARANCE[this.mode];
 
+    const snap = !this.initialized;
     if (!this.initialized) {
       this.currentPos.copy(desiredPos);
       this.currentLook.copy(desiredLook);
@@ -252,8 +270,9 @@ export class CameraRig {
     // The kick is a flash: comfortFlashes off kills it (10.05).
     const nitroOn = gate.flashOn && car.telemetry.boostActive;
     this.fovKick = damp(this.fovKick, nitroOn ? 1 : 0, nitroOn ? 6 : 3, dt);
-    const targetFov = this.baseFov + (fx ? speedRatio * 10 : 0) + this.fovKick * 9 + (this.mode === 'hood' ? 5 : 0);
-    this.camera.fov = damp(this.camera.fov, targetFov, 4, dt);
+    const base = this.mode === 'chase' ? this.baseFov : this.mode === 'hood' ? 71 : 68;
+    const targetFov = base + (fx ? speedRatio * 7 : 0) + this.fovKick * 7;
+    this.camera.fov = snap ? targetFov : damp(this.camera.fov, targetFov, 4, dt);
     this.camera.updateProjectionMatrix();
   }
 

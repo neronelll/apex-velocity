@@ -224,6 +224,7 @@ THE SOFTWARE.
         <div class="speed-lines" id="speed-lines"></div>
         <div class="vignette"></div>
         <div class="hud-fps hidden" id="hud-fps">60 FPS</div>
+        <div id="rival-marker" hidden></div>
         <div class="hud-top-left"><span id="assist-label"></span>
           <div class="panel panel-pos">
             <div class="label">POSITION</div>
@@ -346,10 +347,10 @@ THE SOFTWARE.
 
       <!-- ================= TOUCH ================= -->
       <div id="touch-controls" class="hidden">
-        <button id="touch-pause" class="tbtn" aria-label="Pause">Ⅱ</button>
+        <button id="touch-pause" class="tbtn" aria-label="Pause"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M3 1h3.5v14H3zm6.5 0H13v14H9.5z"/></svg></button>
         <div class="touch-left">
-          <button class="tbtn" data-touch="left" aria-label="Steer left">◀</button>
-          <button class="tbtn" data-touch="right" aria-label="Steer right">▶</button>
+          <button class="tbtn" data-touch="left" aria-label="Steer left"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" fill="none" stroke-width="3" d="M15 4 7 12l8 8"/></svg></button>
+          <button class="tbtn" data-touch="right" aria-label="Steer right"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path stroke="currentColor" fill="none" stroke-width="3" d="M9 4l8 8-8 8"/></svg></button>
         </div>
         <div class="touch-right">
           <button class="tbtn tbtn-drift" data-touch="drift">DRIFT</button>
@@ -724,6 +725,10 @@ THE SOFTWARE.
             <button class="btn btn-ghost" data-action="quit">QUIT TO MENU</button>
           </div>
           <div class="pause-settings">
+            <label class="setting-row">
+              <span>Expert HUD</span>
+              <input type="checkbox" id="expert-hud" />
+            </label>
             <label class="setting-row">
               <span>Master volume</span>
               <input type="range" id="volume-slider" min="0" max="100" value="70" />

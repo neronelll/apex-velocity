@@ -1,6 +1,7 @@
 /** Entry point: boot the game and handle fatal WebGL failures. */
 
 import './styles/main.css';
+import './styles/race.css';
 import { Game } from './core/Game';
 import { trace } from './systems/StartupTrace';
 

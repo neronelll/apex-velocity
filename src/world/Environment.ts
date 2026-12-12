@@ -1,3 +1,4 @@
+import { buildPaddock, buildWoodland } from './Paddock';
 import { buildCoast } from './Coast';
 /** Sky, lights and roadside scenery for a themed circuit. */
 
@@ -72,17 +73,17 @@ export class Environment {
     this.ambient = new THREE.AmbientLight(theme.night ? 0xaab6d8 : 0xffffff, theme.night ? 0.5 : 0.35);
     this.group.add(this.ambient);
 
-    this.sun = new THREE.DirectionalLight(theme.night ? 0xbcd0ff : 0xfff3e0, theme.night ? 1.35 : 2.1);
+    this.sun = new THREE.DirectionalLight(theme.night ? 0xbcd0ff : 0xfff3e0, theme.night ? 1.35 : 3.2);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(768, 768);
+    this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 160;
-    const size = 46;
+    const size = 32;
     this.sun.shadow.camera.left = -size;
     this.sun.shadow.camera.right = size;
     this.sun.shadow.camera.top = size;
     this.sun.shadow.camera.bottom = -size;
-    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.bias = -0.00018;
     this.sun.shadow.normalBias = 0.02;
     this.sunTarget.position.set(0, 0, 0);
     this.group.add(this.sun);
@@ -99,6 +100,7 @@ export class Environment {
       this.group.add(fill);
     }
 
+    this.group.add(buildPaddock(track));
     if (theme.decor === 'coast') this.group.add(buildCoast(track));
     else this.buildScenery(track, rng);
   }
@@ -148,12 +150,17 @@ export class Environment {
     const decor = theme.decor;
 
     // ---------- trees ----------
-    if (decor === 'forest' || decor === 'harbor') {
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(2300, 2300), new THREE.MeshLambertMaterial({ color: theme.ground }));
+    base.rotation.x = -Math.PI / 2;
+    base.position.y = Math.min(...track.samples.map(s => s.pos.y)) - 3;
+    this.group.add(base);
+    if (decor === 'forest') this.group.add(buildWoodland(track));
+    if (decor === 'harbor') {
       const trunkGeo = new THREE.CylinderGeometry(0.32, 0.45, 3.2, 5);
       const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
       const leafGeo = new THREE.ConeGeometry(2.4, 6, 7);
       const leafMat = new THREE.MeshStandardMaterial({
-        color: decor === 'forest' ? 0x2c5f36 : 0x3d6b46,
+        color: 0x3d6b46,
         roughness: 0.95,
         flatShading: true,
       });
@@ -252,6 +259,7 @@ export class Environment {
         const lateral =
           side * (track.halfWidth + (decor === 'city' ? rng.range(18, 68) : rng.range(42, 120)));
         const pos = track.positionAt(along, lateral);
+        if (Math.abs(track.project(pos, -1).lateral) < track.barrierOffset + 16) continue;
         const h = decor === 'city' ? rng.range(16, 52) : rng.range(5, 12);
         spots.push({
           pos, h,
@@ -452,8 +460,8 @@ export class Environment {
     const stand = new THREE.Mesh(new THREE.BoxGeometry(38, 7.5, 9), standMat);
     const startPos = track.samples[0].pos;
     const right = track.samples[0].right;
-    stand.position.copy(startPos).addScaledVector(right, -(track.halfWidth + 26)).add(new THREE.Vector3(0, 3.2, 0));
-    stand.rotation.y = Math.atan2(track.samples[0].tangent.x, track.samples[0].tangent.z);
+    stand.position.copy(startPos).addScaledVector(right, -(track.halfWidth + 25)).add(new THREE.Vector3(0, 3.2, 0));
+    stand.rotation.y = Math.atan2(right.x, right.z);
     stand.castShadow = true;
     this.group.add(stand);
 
@@ -475,7 +483,7 @@ export class Environment {
       for (let col = 0; col < 40; col++) {
         if (rng.chance(0.15)) continue;
         // Seats climb the front face of the stand, from the base to the roof.
-        const local = new THREE.Vector3(-18 + col * 0.95, -1.4 + row * 1.2, 4.2);
+        const local = new THREE.Vector3(-18 + col * 0.95, -1.4 + row * 1.2, 4.55);
         local.applyAxisAngle(new THREE.Vector3(0, 1, 0), stand.rotation.y);
         const p = stand.position.clone().add(local);
         cm.compose(p, cq, new THREE.Vector3(1, 1, 1));

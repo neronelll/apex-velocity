@@ -54,79 +54,77 @@ function grain(ctx: CanvasRenderingContext2D, w: number, h: number, rng: Rng, am
   ctx.putImageData(img, 0, 0);
 }
 
-/**
- * Detailed asphalt: fine aggregate speckle, dark stains, light patches,
- * hairline cracks, a couple of tar seams. 512px, tiled.
- */
+/** Seamless 16 m course layer. Fine aggregate is sampled at a separate
+ * frequency so flecks never turn into large square stones in chase view. */
 export function asphaltTexture(color: number): THREE.Texture {
-  const key = `asphalt2-${color}`;
+  const key = `asphalt3-${color}`;
   const hit = cache.get(key);
   if (hit) return hit;
-
-  const size = 1024;
-  const { canvas, ctx } = makeCanvas(size);
-  const rng = new Rng((color % 99991) + 17);
-  ctx.fillStyle = toCss(color);
-  ctx.fillRect(0, 0, size, size);
-
-  // Large tonal patches (tire-polished lanes, repairs).
-  for (let i = 0; i < 160; i++) {
-    const x = rng.range(0, size), y = rng.range(0, size);
-    const r = rng.range(30, 220);
-    const light = rng.chance(0.45);
-    ctx.fillStyle = light ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.07)';
-    ctx.beginPath();
-    ctx.ellipse(x, y, r, r * rng.range(0.35, 0.9), rng.range(0, 3.14), 0, Math.PI * 2);
-    ctx.fill();
+  const n = 1024;
+  const { canvas, ctx } = makeCanvas(n);
+  const rng = new Rng(color + 71);
+  const img = ctx.getImageData(0, 0, n, n);
+  const wear = new Float32Array(n);
+  for (let x = 0; x < n; x++) {
+    const u = x / n;
+    const lane = Math.abs(u - 0.5);
+    wear[x] = 8 * Math.exp(-(((lane - 0.063) / 0.032) ** 2))
+      + 4 * Math.exp(-(((lane - 0.205) / 0.055) ** 2))
+      + 18 * (lane ** 8) * 256 + rng.range(-2.2, 2.2);
   }
-
-  // Oil stains.
-  for (let i = 0; i < 22; i++) {
-    const x = rng.range(0, size), y = rng.range(0, size), r = rng.range(20, 90);
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(5,5,8,0.32)');
-    g.addColorStop(1, 'rgba(5,5,8,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // Longitudinal rubber streaks (race line wear).
-  for (let i = 0; i < 130; i++) {
-    ctx.fillStyle = `rgba(8,8,10,${rng.range(0.04, 0.13)})`;
-    const x = rng.range(0, size);
-    ctx.fillRect(x, rng.range(-40, 80), rng.range(3, 12), size);
-  }
-
-  // Aggregate speckle: light stones and dark pits.
-  for (let i = 0; i < 30000; i++) {
-    const v = rng.next();
-    ctx.fillStyle = v > 0.62 ? `rgba(230,235,240,${rng.range(0.15, 0.5)})` : `rgba(0,0,0,${rng.range(0.12, 0.4)})`;
-    ctx.fillRect(rng.range(0, size), rng.range(0, size), rng.range(1, 4), rng.range(1, 4));
-  }
-
-  // Hairline cracks: jagged polylines.
-  ctx.lineCap = 'round';
-  for (let i = 0; i < 10; i++) {
-    let x = rng.range(0, size), y = rng.range(0, size);
-    ctx.strokeStyle = `rgba(10,10,12,${rng.range(0.25, 0.5)})`;
-    ctx.lineWidth = rng.range(0.8, 1.8);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    const steps = Math.floor(rng.range(6, 16));
-    for (let s = 0; s < steps; s++) {
-      x += rng.range(-26, 26); y += rng.range(-26, 26);
-      ctx.lineTo(x, y);
+  for (let y = 0; y < n; y++) {
+    const phase = 2 * Math.PI * y / n;
+    const drift = Math.round(4 * Math.sin(phase) + 1.5 * Math.cos(phase * 2));
+    for (let x = 0; x < n; x++) {
+      const i = (y * n + x) * 4;
+      const grain = (rng.next() + rng.next() - 1) * 40;
+      const v = 13 - wear[(x + drift + n) % n] + grain + 2.4 * Math.sin(x * 0.043 + phase);
+      img.data[i] = (color >> 16) + v + 3;
+      img.data[i + 1] = ((color >> 8) & 255) + v;
+      img.data[i + 2] = (color & 255) + v - 4;
+      img.data[i + 3] = 255;
     }
-    ctx.stroke();
   }
+  ctx.putImageData(img, 0, 0);
+  return finish(canvas, key);
+}
 
-  // Tar seams.
-  for (let i = 0; i < 7; i++) {
-    ctx.fillStyle = 'rgba(20,20,22,0.55)';
-    ctx.fillRect(rng.range(0, size), 0, rng.range(5, 11), size);
+/** Shared centimetre-scale surface data, not a second diffuse layer. */
+export function aggregateTexture(): THREE.Texture {
+  const key = 'aggregate';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(512);
+  const rng = new Rng(8081);
+  const img = ctx.getImageData(0, 0, 512, 512);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = 126 + (rng.next() + rng.next() - 1) * 117;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = 255;
   }
+  ctx.putImageData(img, 0, 0);
+  const tex = finish(canvas, key);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.repeat.set(5, 5);
+  return tex;
+}
 
-  grain(ctx, size, size, rng, 18);
+export function kerbTexture(a: number, b: number): THREE.Texture {
+  const key = `kerbs-${a}-${b}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(128, 512);
+  ctx.fillStyle = toCss(a);
+  ctx.fillRect(0, 0, 128, 256);
+  ctx.fillStyle = toCss(b);
+  ctx.fillRect(0, 256, 128, 256);
+  for (let y = 0; y < 512; y += 32) {
+    ctx.fillStyle = '#100a0644';
+    ctx.fillRect(0, y, 128, 2);
+    ctx.fillStyle = '#ffffff52';
+    ctx.fillRect(0, y + 2, 128, 1);
+  }
+  grain(ctx, 128, 512, new Rng(41), 24);
   return finish(canvas, key);
 }
 
@@ -268,45 +266,6 @@ export function checkerTexture(): THREE.Texture {
   }
   grain(ctx, size, size, rng, 16);
   return finish(canvas, 'checker2');
-}
-
-/** Asphalt road markings strip: centre dashes + edge lines (drawn across width). */
-export function markingsTexture(dash = '#f2f4f6', edge = '#e8b23a'): THREE.Texture {
-  const key = `markings-${dash}-${edge}`;
-  const hit = cache.get(key);
-  if (hit) return hit;
-  const w = 512, h = 512;
-  const { canvas, ctx } = makeCanvas(w, h);
-  const rng = new Rng(777);
-  ctx.clearRect(0, 0, w, h);
-  // Edge lines (vertical strips left/right).
-  ctx.fillStyle = edge;
-  ctx.globalAlpha = 0.92;
-  ctx.fillRect(12, 0, 14, h);
-  ctx.fillRect(w - 26, 0, 14, h);
-  // Centre dashed line.
-  ctx.fillStyle = dash;
-  for (let y = 16; y < h; y += 144) ctx.fillRect(w / 2 - 8, y, 16, 80);
-  ctx.globalAlpha = 1;
-  // Wear: erase spots with destination-out speckle at low alpha.
-  ctx.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 3200; i++) {
-    ctx.globalAlpha = rng.range(0.05, 0.4);
-    ctx.fillRect(rng.range(0, w), rng.range(0, h), rng.range(1, 6), rng.range(1, 6));
-  }
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'source-over';
-  // Asphalt-coloured chips on the paint so lines look worn, not stickers.
-  ctx.fillStyle = 'rgba(28,30,34,0.5)';
-  for (let i = 0; i < 1400; i++) {
-    ctx.fillRect(rng.range(0, w), rng.range(0, h), rng.range(1, 4), rng.range(1, 4));
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = 8;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  cache.set(key, tex);
-  return tex;
 }
 
 /**
@@ -1037,3 +996,91 @@ export function startLightsTexture(): THREE.Texture {
   return finish(canvas, key, false);
 }
 
+
+/** One continuous vinyl along the concrete wall, in track metres. */
+export function sponsorTexture(): THREE.Texture {
+  const key = 'apex-trackside';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(2048, 128);
+  for (let i = 0; i < 4; i++) {
+    const x = i * 512;
+    ctx.fillStyle = ['#b51622', '#b51622', '#edece5', '#13253a'][i];
+    ctx.fillRect(x, 0, 512, 128);
+    ctx.save();
+    ctx.translate(x + 256, 67);
+    ctx.fillStyle = i === 2 ? '#0e2842' : '#fff';
+    ctx.font = 'italic 900 78px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(i < 2 ? 'APEX' : 'VELOCITY', i < 2 ? 24 : 0, 0);
+    if (i < 2) {
+      for (let j = 0; j < 3; j++) {
+        const dx = -178 + j * 19;
+        ctx.beginPath();
+        ctx.moveTo(dx, 24); ctx.lineTo(dx + 26, -31);
+        ctx.lineTo(dx + 39, -31); ctx.lineTo(dx + 13, 24); ctx.fill();
+      }
+    }
+    ctx.restore();
+    ctx.fillStyle = '#01081250';
+    ctx.fillRect(x, 0, 2, 128);
+    ctx.fillRect(x, 120, 512, 8);
+  }
+  grain(ctx, 2048, 128, new Rng(902), 10);
+  return finish(canvas, key);
+}
+
+export function meshFenceTexture(): THREE.Texture {
+  const key = 'galvanised-mesh';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(512, 256);
+  ctx.strokeStyle = '#202830';
+  ctx.lineWidth = 1.35;
+  ctx.beginPath();
+  for (let x = -256; x <= 768; x += 16) {
+    ctx.moveTo(x, 0); ctx.lineTo(x + 256, 256);
+    ctx.moveTo(x, 0); ctx.lineTo(x - 256, 256);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#2c3539';
+  for (const y of [0, 65, 240]) ctx.fillRect(0, y, 512, 3);
+  return finish(canvas, key);
+}
+
+/** Irregular whorls rather than a solid cone. Alpha-tested crossed cards
+ * retain their silhouette from the side with no transparent sorting. */
+export function pineTexture(): THREE.Texture {
+  const key = 'alpine-spruce';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(256, 512);
+  const rng = new Rng(9001);
+  ctx.fillStyle = '#534335';
+  ctx.fillRect(124, 106, 8, 406);
+  ctx.fillRect(126, 16, 4, 420);
+  for (let i = 0; i < 290; i++) {
+    const t = 1 - i / 290;
+    const y = 10 + t * 412;
+    const length = (5 + 110 * t ** 0.84) * rng.range(0.35, 1.1);
+    const side = i % 2 ? -1 : 1;
+    const tip = rng.range(-0.15, 0.26);
+    const lit = rng.range(0.36, 1) * (1.12 - 0.18 * t) + (side < 0 ? 0.1 : 0);
+    ctx.strokeStyle = mix(0x10251c, 0x739451, lit);
+    ctx.lineWidth = 1 + t * 2;
+    ctx.beginPath();
+    for (let j = 0; j < 40; j++) {
+      const k = j / 40;
+      const x = 128 + side * k * length;
+      const h = y + length * (k * .49 - k * k * .25 + tip * k);
+      const tuft = (2 + 17 * t) * (1.2 - .7 * k) * rng.range(.3, 1.45);
+      ctx.moveTo(x, h);
+      ctx.lineTo(x + side * tuft * .42, h + tuft);
+      ctx.moveTo(x, h);
+      ctx.lineTo(x + side * tuft * .6, h - tuft * rng.range(0, .8));
+    }
+    ctx.stroke();
+  }
+  return finish(canvas, key, false);
+}

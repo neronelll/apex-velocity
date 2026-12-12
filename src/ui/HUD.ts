@@ -1,5 +1,6 @@
 /** HUD: speedometer, timing, standings, minimap, drift and warnings. */
 
+import { Vector3, type PerspectiveCamera } from 'three';
 import type { Vehicle } from '../sim/Vehicle';
 import type { RaceManager, Racer } from '../systems/RaceManager';
 import { Minimap } from './Minimap';
@@ -14,6 +15,49 @@ const el = <T extends HTMLElement>(id: string): T => {
 };
 
 export class HUD {
+  private expert = false;
+  private marker = el('rival-marker');
+  private point = new Vector3();
+  private forward = new Vector3();
+
+  setExpert(enabled: boolean): void {
+    this.expert = enabled;
+    this.root.classList.toggle('expert', enabled);
+    this.standingsSignature = '';
+    this.minimap.updateSize();
+  }
+
+  /** Only tag the nearest challenger within the central field of view.
+   * Suppress the tag behind the camera and in solo runs. */
+  trackOpponent(race: RaceManager, camera: PerspectiveCamera): void {
+    camera.updateMatrixWorld();
+    camera.getWorldDirection(this.forward);
+    let closest = 45;
+    let target: Racer | undefined;
+    let x = 0, y = 0;
+    for (const r of race.racers) {
+      if (r.isPlayer || r.finished) continue;
+      const distance = this.point.subVectors(r.car.position, camera.position).length();
+      if (distance >= closest || this.point.dot(this.forward) < 6) continue;
+      this.point.copy(r.car.position);
+      this.point.y += 1.48 + distance * 0.018;
+      this.point.project(camera);
+      if (Math.abs(this.point.x) > 0.68 || this.point.y > 0.38 || this.point.y < -0.07) continue;
+      closest = distance;
+      target = r;
+      x = this.point.x;
+      y = this.point.y;
+    }
+    this.marker.hidden = !target;
+    if (!target) return;
+    if (this.marker.textContent !== target.name) {
+      this.marker.textContent = target.name;
+      this.marker.style.setProperty('--paint', '#' + target.color.toString(16).padStart(6, '0'));
+    }
+    this.marker.style.left = (50 + x * 50) + '%';
+    this.marker.style.top = (50 - y * 50) + '%';
+  }
+
   private root = el('hud');
   private posValue = el('hud-pos');
   private posTotal = el('hud-pos-total');
@@ -135,6 +179,7 @@ export class HUD {
     this.lastPos = -1;
     this.lastLap = -1;
     this.lastBoost = -1;
+    this.marker.hidden = true;
     this.dash?.reset();
   }
 
@@ -175,9 +220,9 @@ export class HUD {
       this.lastBoost = boostPct;
     }
 
-    this.dash?.update(race, player);
+    if (this.expert) this.dash?.update(race, player);
 
-    const timeText = formatTime(race.time);
+    const timeText = race.time > 0 ? formatTime(race.time) : '0:00.000';
     this.timeValue.textContent = timeText;
     this.bestValue.textContent = player.bestLap ? formatTime(player.bestLap) : '--:--.---';
     this.lastValue.textContent = player.lastLap ? formatTime(player.lastLap) : '--:--.---';
@@ -227,7 +272,7 @@ export class HUD {
     // Standings refresh at a low rate.
     if (this.hudTimer > 0.14) {
       this.hudTimer = 0;
-      this.updateStandings(race, player);
+      if (this.expert) this.updateStandings(race, player);
       this.minimap.draw(race.racers, car.yaw);
     }
   }

@@ -34,10 +34,15 @@ export class Minimap {
     this.size = cssSize;
     this.canvas.width = Math.round(cssSize * this.dpr);
     this.canvas.height = Math.round(cssSize * this.dpr);
+    if (this.outline.length) this.fit(this.outline);
   }
 
   setTrack(track: Track): void {
-    const pts = track.flatOutline();
+    this.outline = track.flatOutline();
+    this.updateSize();
+  }
+
+  private fit(pts: Point[]): void {
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -54,8 +59,7 @@ export class Minimap {
     this.scale = Math.min((this.size - pad * 2) / w, (this.size - pad * 2) / h);
     this.offsetX = (this.size - w * this.scale) / 2 - minX * this.scale;
     this.offsetY = (this.size - h * this.scale) / 2 - minY * this.scale;
-    this.outline = pts;
-    this.updateSize();
+
   }
 
   private toScreen(x: number, z: number): Point {
@@ -85,10 +89,10 @@ export class Minimap {
     }
     ctx.closePath();
     ctx.strokeStyle = 'rgba(10, 14, 22, 0.9)';
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 5;
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(198, 255, 46, 0.85)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
+    ctx.lineWidth = 2.5;
     ctx.stroke();
 
     // Start line marker.

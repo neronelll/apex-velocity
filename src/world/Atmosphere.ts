@@ -44,20 +44,24 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
         vec3 ray = normalize(direction);
         float elevation = max(0.0, ray.y);
         float towardLight = max(0.0, dot(ray, lightDirection));
-        vec3 color = mix(horizon, zenith, smoothstep(0.0, 0.77, elevation));
+        vec3 dayHorizon = mix(vec3(0.65,0.82,1.),horizon,0.22);
+        vec3 dayBlue = mix(vec3(0.047,0.295,0.69),zenith,0.16);
+        vec3 color = mix(mix(dayHorizon, horizon, night), mix(dayBlue, zenith, night),
+                         smoothstep(-0.02, mix(0.42,0.77,night), elevation));
+        color += vec3(.32,.095,0.) * (1.-night) * exp(-elevation*8.) * pow(towardLight,4.);
         vec3 lightColor = mix(vec3(1.0, 0.47, 0.18), vec3(0.44, 0.64, 1.0), night);
         color += lightColor * pow(towardLight, mix(13.0, 26.0, night)) * mix(0.32, 0.12, night);
         color += lightColor * smoothstep(0.9991, 0.9995, towardLight) * mix(5.5, 1.5, night) * (1.0 - wet);
 
         vec2 plane = ray.xz / (0.25 + elevation);
-        float cloud = noise(plane * vec2(3.0, 5.0)) * 0.55
+        float cloud = noise(plane * vec2(2.0, 4.0)) * 0.48
                     + noise(plane * 10.0 + 7.0) * 0.29
-                    + noise(plane * 24.0 - 11.0) * 0.16;
+                    + noise(plane * 24.0 - 11.0) * 0.16 + noise(plane * 62.) * .07;
         float coverage = smoothstep(mix(0.48, 0.30, wet), 0.77, cloud);
         coverage *= smoothstep(0.015, 0.27, elevation);
         vec3 cloudColor = mix(mix(horizon * 0.80, vec3(0.75, 0.69, 0.64),
                                   0.17 + towardLight * 0.50), haze + accent * 0.035, night);
-        color = mix(color, cloudColor, coverage * mix(0.78, 0.56, night));
+        color = mix(color, mix(vec3(1.,1.08,1.16),cloudColor,night), coverage * mix(0.9, 0.56, night));
 
         // Several silhouette bands give the fog a visible horizon on open tracks.
         float bearing = atan(ray.z, ray.x);
@@ -66,6 +70,14 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
         float land = 1.0 - smoothstep(ridges - 0.006, ridges + 0.005, ray.y);
         color = mix(color + accent * exp(-elevation * 19.0) * mix(0.04, 0.09, night),
                     haze * (0.54 + smoothstep(-0.02, 0.06, ray.y) * 0.34), land);
+        // Angular mountain silhouettes remain continuous at the panorama seam.
+        for (int i=0; i<3; i++) {
+          float layer = float(i);
+          vec2 p = ring * (5. + layer) + layer*47.;
+          float r = .012 + (.135 - layer*.037) * (.66*noise(p) + .3*noise(p*4.) + .12*noise(p*17.));
+          float silhouette = 1. - smoothstep(r-.002, r+.002, ray.y);
+          color = mix(color, mix(vec3(.43,.58,.7),vec3(.16,.27,.325),.26*layer+.18*noise(p*53.)),silhouette*(1.-night));
+        }
         gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

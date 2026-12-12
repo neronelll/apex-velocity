@@ -89,7 +89,8 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
   if (settings.quality !== 'auto' && settings.quality !== 'low' && settings.quality !== 'medium' && settings.quality !== 'high') settings.quality = 'auto';
   if (settings.assistProfile !== 'comfort' && settings.assistProfile !== 'sport' && settings.assistProfile !== 'pure') delete settings.assistProfile;
   if (settings.brakeAssist !== 'off' && settings.brakeAssist !== 'low' && settings.brakeAssist !== 'high') settings.brakeAssist = 'high';
-  if (settings.cameraMode !== undefined && settings.cameraMode !== 'chase' && settings.cameraMode !== 'far' && settings.cameraMode !== 'hood' && settings.cameraMode !== 'side') settings.cameraMode = 'chase';
+  if (settings.cameraMode !== undefined && settings.cameraMode !== 'chase' && settings.cameraMode !== 'far' && settings.cameraMode !== 'cockpit' && settings.cameraMode !== 'hood' && settings.cameraMode !== 'side') settings.cameraMode = 'chase';
+  settings.expertHud = settings.expertHud === true;
   if (typeof settings.speedFx !== 'boolean') settings.speedFx = true;
   if (!Number.isFinite(settings.volumeEngine) || (settings.volumeEngine as number) < 0 || (settings.volumeEngine as number) > 1) settings.volumeEngine = 1;
   if (!Number.isFinite(settings.volumeEnvironment) || (settings.volumeEnvironment as number) < 0 || (settings.volumeEnvironment as number) > 1) settings.volumeEnvironment = 1;
