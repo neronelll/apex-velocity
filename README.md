@@ -18,6 +18,10 @@ cars, circuits, textures and sounds are generated in code.
 - Pause and enable Expert HUD for additional telemetry. Smaller displays retain the gear and lap delta.
 - Quiet HUD messages: new best lap, clean lap, drift banked/lost, boost ready.
 
+## Development roadmap
+
+[Current audit](docs/roadmap/AUDIT.md) · [Roadmap](docs/roadmap/PLAN.md) · [Release strategy](docs/roadmap/STRATEGY.md)
+
 ## Run it
 
 ```bash
