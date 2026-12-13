@@ -415,6 +415,11 @@
       "status": "done",
       "note": "Отчёт docs/qa/35.02/report.md: validatePayload (хеш, размер, совместимость схемы), транзакционный deliver — прерванный батч сохраняет живой пакет, remove освобождает байты и блокируется зависимостями; typecheck/build 0, package-delivery 9/9.",
       "at": "2026-12-13T16:26:53.853Z"
+    },
+    "35.03": {
+      "status": "done",
+      "note": "Отчёт docs/qa/35.03/report.md: призраки IndexedDB-first, резерв перед обновлением, importProfile помечает rejected без изменений, recoverFromBackup/hasBackup, v1 с карьерой и призраком открывается; typecheck/build 0.",
+      "at": "2026-12-13T16:28:46.632Z"
     }
   }
 }

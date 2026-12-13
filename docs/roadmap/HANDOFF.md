@@ -783,4 +783,13 @@
 - Ограничения: сетевого загрузчика чанков нет (deliver — точка входа); FNV-1a не криптография; персистентность пакетов — 35.03.
 - Откат: откатить перечисленные файлы; сохранения не меняются.
 - Следующий ID: 35.03.
+## 2026-12-13 · 35.03 принята (профиль, миграция, импорт)
+
+- Ветка freebuff/48866f23c4db4c6a2f7e6a82, исходный SHA 97ee145. Файлы: `src/utils/storage.ts` (призраки пишутся в IndexedDB первым, localStorage — зеркало; lastImportRecovery restored/memory-only/rejected при битом импорте без изменения профиля; recoverFromBackup с сохранением битого блоба под apex-velocity:v1:corrupt; hasBackup), `tests/profile-hardening.test.ts`, отчёт [35.03](../qa/35.03/report.md).
+- До изменения: призрак шёл только в localStorage (IndexedDB как аварийный фолбэк); битый импорт и битый основной блоб не имели типизированного восстановления.
+- После: тяжёлые призраки в IndexedDB-first; резерв перед миграцией/импортом сохраняется; recovery-статусы явные; квота — playable in memory с однократной подсказкой.
+- Проверки: `tests/profile-hardening.test.ts` 7/7; save-schema/storage-failure/storage-progress/save-protection зелёные (47 тестов суммарно); `npm run typecheck` 0; `npm run build` 0.
+- Ограничения: IndexedDB в среде тестов нет — запись IndexedDB-first не наблюдалась вживую; recovery-подсказки API не выведены в UI (35.04).
+- Откат: откатить перечисленные файлы; ключи резервов остаются, старые профили читаются.
+- Следующий ID: 35.04.
 

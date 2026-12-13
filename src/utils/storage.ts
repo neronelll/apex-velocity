@@ -607,13 +607,14 @@ export class SaveStore {
   private setGhostAt(trackId: string, ghost: GhostData): void {
     if (!validGhost(ghost)) return;
     this.ghostMemory.set(trackId, ghost);
+    // 35.03: heavy ghost blobs live in IndexedDB first; localStorage
+    // holds only the light profile. A small mirrored copy is kept
+    // when it fits so the synchronous fast path still works.
+    void this.saveGhostIndexedDB(trackId, ghost).catch(() => undefined);
     try {
       localStorage.setItem(GHOST_KEY + trackId, JSON.stringify(ghost));
     } catch {
-      // Large ghost blobs belong in IndexedDB; localStorage failure must
-      // not throw and must warn once so the player can continue locally.
-      this.warn('ghost', 'The ghost car could not be stored. You can keep playing; only this best-lap ghost may be missing after a reload.');
-      void this.saveGhostIndexedDB(trackId, ghost).catch(() => undefined);
+      this.warn('ghost', 'The ghost car could not be stored in the quick cache. You can keep playing; the ghost is kept in the long-term store and may take a moment to load after a reload.');
     }
   }
 
@@ -710,13 +711,25 @@ export class SaveStore {
     return exportProfileData(this.data, ghosts);
   }
 
+  /** 35.03 outcome of an import attempt, for an understandable UI message. */
+  lastImportRecovery: 'none' | 'restored' | 'memory-only' | 'rejected' = 'none';
+
   /**
    * Restore a validated export. The previous on-disk save is copied to the
    * backup key first, so a bad import can never destroy the old profile.
    * Returns true when the restored save was also persisted.
    */
   importProfile(text: string): boolean {
-    const parsed = parseProfileExport(text);
+    let parsed: ProfileExport;
+    try {
+      parsed = parseProfileExport(text);
+    } catch (err) {
+      // 35.03: a broken package changes nothing and says why, in a
+      // typed way the settings UI can show as a recovery hint.
+      this.lastImportRecovery = 'rejected';
+      throw err;
+    }
+    this.lastImportRecovery = 'restored';
     try {
       const current = localStorage.getItem(KEY);
       if (current) localStorage.setItem(BACKUP_KEY, current);
@@ -732,6 +745,44 @@ export class SaveStore {
       try { localStorage.setItem(GHOST_KEY + trackId, JSON.stringify(ghost)); } catch { /* memory copy remains */ }
     }
     this.save();
+    if (this.memoryOnly) this.lastImportRecovery = 'memory-only';
     return !this.memoryOnly;
+  }
+
+  /**
+   * 35.03 recovery for a corrupt primary blob: if the backup key
+   * holds a readable save, restore it (keeping the corrupt blob
+   * under the backup key first is impossible — it IS the backup, so
+   * the corrupt text is preserved aside) and report what happened.
+   */
+  recoverFromBackup(): { recovered: boolean; detail: 'restored' | 'no-backup' | 'backup-corrupt' } {
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(BACKUP_KEY); } catch { raw = null; }
+    if (!raw) return { recovered: false, detail: 'no-backup' };
+    let parsed: Partial<SaveData>;
+    try { parsed = JSON.parse(raw) as Partial<SaveData>; }
+    catch { return { recovered: false, detail: 'backup-corrupt' }; }
+    const found = parsed.schemaVersion;
+    if (found !== undefined && found !== 1 && found !== KNOWN_SCHEMA) {
+      return { recovered: false, detail: 'backup-corrupt' };
+    }
+    // Keep the corrupt primary aside so nothing is silently lost.
+    try {
+      const corrupt = localStorage.getItem(KEY);
+      if (corrupt) localStorage.setItem('apex-velocity:v1:corrupt', corrupt);
+    } catch { /* best-effort */ }
+    this.data = normalizeSave(parsed);
+    this.save();
+    return { recovered: true, detail: 'restored' };
+  }
+
+  /** 35.03 whether a readable backup exists (settings recovery hint). */
+  hasBackup(): boolean {
+    try {
+      const raw = localStorage.getItem(BACKUP_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as { schemaVersion?: unknown };
+      return parsed.schemaVersion === undefined || parsed.schemaVersion === 1 || parsed.schemaVersion === KNOWN_SCHEMA;
+    } catch { return false; }
   }
 }
