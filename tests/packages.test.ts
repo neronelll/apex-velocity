@@ -56,7 +56,7 @@ describe('07.05 loading packages', () => {
     const garage = packages.find((p) => p.manifest.id === 'garage')!;
     // Install a newer good build (different description -> different hash).
     const v2: PackagePayload = {
-      manifest: { ...garage.manifest, hash: contentHash((garage.json + ' ') ), },
+      manifest: { ...garage.manifest, hash: contentHash((garage.json + ' ') ), sizeBytes: garage.json.length + 1 },
       json: garage.json + ' ',
     };
     expect(store.install(v2)).toBe('ok');

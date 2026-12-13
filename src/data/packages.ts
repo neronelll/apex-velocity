@@ -115,7 +115,39 @@ export interface LoadedPackage {
   previousGood?: PackagePayload;
 }
 
-export type PackageStatus = 'ok' | 'corrupt' | 'missing' | 'dependency-missing';
+export type PackageStatus =
+  | 'ok' | 'corrupt' | 'missing' | 'dependency-missing'
+  // 35.02 delivery checks: declared size or schema version mismatch.
+  | 'size-mismatch' | 'incompatible';
+
+/** 35.02: max accepted manifest schema; older builds refuse newer packs. */
+export const MAX_PACKAGE_MANIFEST_VERSION = PACKAGE_MANIFEST_VERSION;
+
+/**
+ * 35.02 validate a payload before install: hash first, then the
+ * declared size, then schema compatibility. Returns the failing
+ * status or 'ok'. Order matters: a tampered body must fail on hash
+ * even when its size happens to match the declaration.
+ */
+export function validatePayload(payload: PackagePayload): PackageStatus {
+  const { manifest } = payload;
+  if (contentHash(payload.json) !== manifest.hash) return 'corrupt';
+  // Declared size rides with the hash (both are over the same bytes),
+  // so a mismatch means the manifest and body disagree.
+  if (manifest.sizeBytes !== payload.json.length) return 'size-mismatch';
+  if (manifest.version !== PACKAGE_MANIFEST_VERSION && manifest.version > MAX_PACKAGE_MANIFEST_VERSION) {
+    return 'incompatible';
+  }
+  if (!Number.isInteger(manifest.version) || manifest.version < 1) return 'incompatible';
+  return 'ok';
+}
+
+/** Byte cost of a payload as shipped (UTF-8 JSON). */
+export function payloadBytes(payload: PackagePayload): number {
+  return typeof TextEncoder !== 'undefined'
+    ? new TextEncoder().encode(payload.json).length
+    : payload.json.length;
+}
 
 /**
  * In-memory package store with the 07.05 rules:
@@ -130,9 +162,8 @@ export class PackageStore {
   /** Install a payload; returns its status. A corrupt payload never replaces a good one. */
   install(payload: PackagePayload): PackageStatus {
     const { manifest } = payload;
-    if (contentHash(payload.json) !== manifest.hash) {
-      return 'corrupt';
-    }
+    const verdict = validatePayload(payload);
+    if (verdict !== 'ok') return verdict;
     for (const dep of manifest.dependencies) {
       if (!this.installed.has(dep)) return 'dependency-missing';
     }
@@ -157,6 +188,57 @@ export class PackageStore {
   /** Previous good copy, available when the current install is corrupt/missing. */
   previousGood(id: PackageId): PackagePayload | undefined {
     return this.previous.get(id);
+  }
+
+  /**
+   * 35.02 deliver a batch transactionally: validate everything
+   * first; if any payload fails (hash/size/schema/dependency) the
+   * whole batch is refused and the live store is untouched — the
+   * analogue of an interrupted download keeping the working pack.
+   */
+  deliver(batch: PackagePayload[]): { ok: boolean; statuses: Partial<Record<PackageId, PackageStatus>> } {
+    const statuses: Partial<Record<PackageId, PackageStatus>> = {};
+    const staged = new Set<PackageId>(this.installed.keys());
+    for (const payload of batch) {
+      const verdict = validatePayload(payload);
+      if (verdict !== 'ok') { statuses[payload.manifest.id] = verdict; continue; }
+      const missing = payload.manifest.dependencies.some((d) => !staged.has(d));
+      if (missing) { statuses[payload.manifest.id] = 'dependency-missing'; continue; }
+      staged.add(payload.manifest.id);
+      statuses[payload.manifest.id] = 'ok';
+    }
+    const ok = batch.every((p) => statuses[p.manifest.id] === 'ok');
+    if (!ok) return { ok: false, statuses };
+    for (const payload of batch) this.install(payload);
+    return { ok: true, statuses };
+  }
+
+  /** 35.02 bytes a removal would free (active pack only, previous kept). */
+  removableBytes(id: PackageId): number {
+    const p = this.installed.get(id);
+    return p ? payloadBytes(p) : 0;
+  }
+
+  /** Total installed bytes (active packs), for storage readouts. */
+  usedBytes(): number {
+    let total = 0;
+    for (const p of this.installed.values()) total += payloadBytes(p);
+    return total;
+  }
+
+  /**
+   * 35.02 remove a package and free its bytes. Refuses to drop a
+   * package that installed dependents still need (returns them);
+   * never touches caller-owned profile/save data — that lives
+   * outside this store by design.
+   */
+  remove(id: PackageId): { removed: boolean; blockedBy: PackageId[] } {
+    const blockedBy = [...this.installed.keys()].filter((other) =>
+      other !== id && this.installed.get(other)?.manifest.dependencies.includes(id));
+    if (blockedBy.length > 0) return { removed: false, blockedBy };
+    this.installed.delete(id);
+    this.previous.delete(id);
+    return { removed: true, blockedBy: [] };
   }
 
   /** Remove one package only; its previous good copy becomes the active one. */
