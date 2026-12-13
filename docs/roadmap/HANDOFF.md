@@ -765,4 +765,13 @@
 - Ограничения: динамик/наушники на физическом телефоне не сравнивались (нет устройства, 30.01) — баланс из планов усиления и лимитера, не из прослушивания; классы — трим поверх тона, не отдельные пресеты осцилляторов.
 - Откат: откатить перечисленные файлы; сохранения не меняются.
 - Следующий ID: 45.01.
+## 2026-12-13 · 35.01 принята (автономное ядро)
+
+- Ветка freebuff/48866f23c4db4c6a2f7e6a82, исходный SHA 83457d6. Файлы: `public/sw.js` (install прекеш, activate чистка apex-версий, navigation network-first с фолбэком оболочки, /assets/ cache-first, остальное SWR), `tools/stamp-sw.mjs` (штамп имени кеша apex-velocity-v1-<версия> и списка прекеша после vite build; build в package.json дополнен), `public/manifest.webmanifest` и `public/icons/icon.svg`, `index.html` (manifest/icon/apple meta), `src/core/OfflineCache.ts` (cacheName/parse, стратегии, staleCaches, registerOfflineCore только в production), `src/main.ts` (регистрация), `tests/offline-core.test.ts`, `tests/offline-worker.test.ts`, `tools/offline-stand.mjs`, отчёт [35.01](../qa/35.01/report.md).
+- До изменения: сервис-воркера и манифеста не было, офлайн-поведения не было.
+- После: версионированный кеш и манифест; офлайн-навигация отдаёт оболочку, хеш-ассеты — из кеша; старая версия кеша удаляется при activate.
+- Проверки: `tests/offline-core.test.ts` 7/7, `tests/offline-worker.test.ts` 2/2 (настоящий код воркера на симулированном CacheStorage), `npm run typecheck` 0, `npm run build` 0 (stamp: v1-1.1.0, 7 записей, без плейсхолдеров), preview раздаёт index/sw/manifest 200.
+- Ограничения: браузерный airplane-стенд tools/offline-stand.mjs в этой среде не запущен (Chromium не стартует без системных библиотек, sudo недоступен) — запускать на машине с браузером; матрица устройств не проверялась (30.01); иконка только SVG.
+- Откат: откатить перечисленные файлы; кеши браузера новый код не трогает.
+- Следующий ID: 35.02.
 

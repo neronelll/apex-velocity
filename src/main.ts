@@ -3,9 +3,12 @@
 import './styles/main.css';
 import './styles/race.css';
 import { Game } from './core/Game';
+import { registerOfflineCore } from './core/OfflineCache';
 import { trace } from './systems/StartupTrace';
+import pkg from '../package.json';
 
 function boot(): void {
+  void registerOfflineCore((pkg as { version: string }).version);
   trace.bootMark('navigation');
   trace.bootMark('boot');
   const canvas = document.getElementById('scene') as HTMLCanvasElement | null;
