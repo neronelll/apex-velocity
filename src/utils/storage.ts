@@ -5,6 +5,7 @@ import { UPGRADE_DEFS } from '../data/upgrades';
 import { isRulesetId, rulesetFromProfile } from '../sim/Ruleset';
 import { storeDamage } from '../sim/Damage';
 import { sanitizeTilt } from '../core/Tilt';
+import { storedIntensity } from '../ui/strings';
 
 /** Storage failed (quota, private mode, unavailable). The game keeps running
  *  on the in-memory save; the UI shows `warning` and offers an export. */
@@ -109,6 +110,9 @@ function sanitizeCareer(raw: unknown): CareerState | null {
 }
 
 /** Merge any known older blob into a current-schema SaveData, clamped to valid ranges. */
+/** Test/export seam for the single load-boundary sanitiser. */
+export function normalizeSaveForTest(parsed: Partial<SaveData>): SaveData { return normalizeSave(parsed); }
+
 function normalizeSave(parsed: Partial<SaveData>): SaveData {
   const settings = { ...defaultSettings(), speedFx: parsed.fxEnabled ?? DEFAULTS.fxEnabled, ...(parsed.settings ?? {}) };
   if (settings.quality !== 'auto' && settings.quality !== 'low' && settings.quality !== 'medium' && settings.quality !== 'high') settings.quality = 'auto';
@@ -134,6 +138,13 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
   settings.tiltNeutralDeg = tilt.neutralDeg;
   settings.tiltFullLockDeg = tilt.fullLockDeg;
   if (settings.touchLayout !== 'standard' && settings.touchLayout !== 'mirrored') settings.touchLayout = 'standard';
+  // 34.04 language + effects intensity: sanitized once here, the single
+  // load boundary; old comfort switches fold into the intensity.
+  settings.lang = settings.lang === 'ru' || settings.lang === 'en' ? settings.lang : undefined;
+  settings.effectsIntensity = storedIntensity(
+    parsed.settings?.effectsIntensity,
+    { shake: settings.comfortShake, flashes: settings.comfortFlashes },
+  );
   const stats = { ...emptyStats(), ...(parsed.stats ?? {}) };
   stats.tracksWon = Array.isArray(stats.tracksWon) ? stats.tracksWon.filter((t) => typeof t === 'string') : [];
   return {
@@ -285,6 +296,7 @@ export const defaultSettings = (): GameSettings => ({
   comfortShake: true,
   comfortFlashes: true,
   comfortVibration: true,
+  effectsIntensity: 1,
 });
 
 const DEFAULTS: SaveData = {

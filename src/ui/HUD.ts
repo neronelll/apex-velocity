@@ -7,6 +7,7 @@ import { Minimap } from './Minimap';
 import { RaceDash } from './RaceDash';
 import { formatTime } from '../utils/math';
 import { displayDrift } from '../systems/DriftScore';
+import { t as tr, type Lang } from './strings';
 
 const el = <T extends HTMLElement>(id: string): T => {
   const node = document.getElementById(id);
@@ -16,6 +17,8 @@ const el = <T extends HTMLElement>(id: string): T => {
 
 export class HUD {
   private expert = false;
+  /** UI language (34.04); Game sets it from the save/device locale. */
+  private lang: Lang = 'en';
   private marker = el('rival-marker');
   private point = new Vector3();
   private forward = new Vector3();
@@ -25,6 +28,16 @@ export class HUD {
     this.root.classList.toggle('expert', enabled);
     this.standingsSignature = '';
     this.minimap.updateSize();
+  }
+
+  /** 34.04: switch the HUD warning labels to the chosen language. */
+  setLang(lang: Lang): void {
+    this.lang = lang;
+    this.wrongWay.textContent = tr(lang, 'wrongWay');
+    if (this.boostNoteEl && !this.wasBoostFull) this.boostNoteEl.textContent = tr(lang, 'nitroReady');
+    if (this.tutorialSkipBtn) this.tutorialSkipBtn.textContent = tr(lang, 'skip');
+    this.standingsSignature = '';
+    this.tutorialShown = '';
   }
 
   /** Only tag the nearest challenger within the central field of view.
@@ -269,7 +282,7 @@ export class HUD {
       if (this.driftTierEl) this.driftTierEl.textContent = car.driftTierLabel || '';
       if (this.driftChainEl) {
         const ch = car.driftChain || 1;
-        this.driftChainEl.textContent = ch > 1.05 ? `CHAIN x${ch.toFixed(1)}` : '';
+        this.driftChainEl.textContent = ch > 1.05 ? tr(this.lang, 'chain', { mult: ch.toFixed(1) }) : '';
       }
       const tier = car.driftTierLabel || '';
       if (tier && tier !== '—' && tier !== this.lastTier && tier !== 'ROOKIE SLIDE') {
@@ -281,11 +294,12 @@ export class HUD {
       this.lastTier = '';
     }
     // Banked / lost drift feedback.
-    if (t.driftBanked > 0) this.feed(`DRIFT +${t.driftBanked} PTS`, 'good');
-    if (t.driftLost) this.feed('DRIFT LOST', 'warn');
+    if (t.driftBanked > 0) this.feed(tr(this.lang, 'driftPoints', { points: t.driftBanked }), 'good');
+    if (t.driftLost) this.feed(tr(this.lang, 'driftLost'), 'warn');
     // Boost full note (once per fill, not spammed).
     const boostFull = car.boost > 0.98;
     if (boostFull && !this.wasBoostFull && this.boostNoteEl) {
+      this.boostNoteEl.textContent = tr(this.lang, 'nitroReady');
       this.boostNoteEl.classList.add('show');
       window.clearTimeout(this.boostNoteTimer);
       this.boostNoteTimer = window.setTimeout(() => this.boostNoteEl?.classList.remove('show'), 1400);
@@ -311,7 +325,7 @@ export class HUD {
     const rows = ordered
       .map((r, i) => {
         const color = `#${r.color.toString(16).padStart(6, '0')}`;
-        const gap = i === 0 ? 'LEADER' : `+${race.gapToLeader(r).toFixed(1)}s`;
+        const gap = i === 0 ? tr(this.lang, 'leader') : `+${race.gapToLeader(r).toFixed(1)}s`;
         return `<div class="standing-row${r.isPlayer ? ' is-player' : ''}">
           <span class="s-pos">${r.position}</span>
           <span class="s-dot" style="background:${color};color:${color}"></span>
@@ -320,7 +334,7 @@ export class HUD {
         </div>`;
       })
       .join('');
-    this.standingsBox.innerHTML = `<div class="label" style="margin-bottom:4px">STANDINGS</div>${rows}`;
+    this.standingsBox.innerHTML = `<div class="label" style="margin-bottom:4px">${tr(this.lang, 'standings')}</div>${rows}`;
     void player;
   }
 

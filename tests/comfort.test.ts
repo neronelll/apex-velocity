@@ -50,10 +50,10 @@ describe('10.05 comfort settings', () => {
   });
 
   it('camera comfort gates kill shake and flash independently, fx still gates both', () => {
-    expect(cameraFx(true)).toEqual({ rumbleOn: true, flashOn: true });
-    expect(cameraFx(true, { shake: false, flashes: true })).toEqual({ rumbleOn: false, flashOn: true });
-    expect(cameraFx(true, { shake: true, flashes: false })).toEqual({ rumbleOn: true, flashOn: false });
-    expect(cameraFx(false, { shake: true, flashes: true })).toEqual({ rumbleOn: false, flashOn: false });
+    expect(cameraFx(true)).toEqual({ rumbleOn: true, flashOn: true, intensity: 1 });
+    expect(cameraFx(true, { shake: false, flashes: true })).toMatchObject({ rumbleOn: false, flashOn: true });
+    expect(cameraFx(true, { shake: true, flashes: false })).toMatchObject({ rumbleOn: true, flashOn: false });
+    expect(cameraFx(false, { shake: true, flashes: true })).toEqual({ rumbleOn: false, flashOn: false, intensity: 0 });
   });
 
   it('audio works with no AudioContext and channel volumes clamp', () => {

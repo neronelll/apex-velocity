@@ -27,10 +27,14 @@ export type CameraMode = 'chase' | 'cockpit' | 'far' | 'hood' | 'side';
 /**
  * Comfort gates (10.05): shake/flash switches that travel with the
  * fx flag. Vibration has no camera part; it is gated in Game.
+ * Brightness is the 34.04 effects intensity: 1 keeps the old on/off
+ * behaviour, 0.5 halves the rumble and the FOV kick, 0 silences both.
  */
 export interface ComfortFx {
   shake: boolean;
   flashes: boolean;
+  /** 34.04 intensity 0..1; undefined keeps the switches at full. */
+  intensity?: number;
 }
 
 /**
@@ -38,10 +42,15 @@ export interface ComfortFx {
  * and the nitro FOV flash both die when their switch is off, while
  * the steady speed stretch stays (it is orientation, not a flash).
  */
-export function cameraFx(fx: boolean, comfort?: ComfortFx): { rumbleOn: boolean; flashOn: boolean } {
+export function cameraFx(
+  fx: boolean,
+  comfort?: ComfortFx,
+): { rumbleOn: boolean; flashOn: boolean; intensity: number } {
+  const level = comfort?.intensity !== undefined ? Math.min(1, Math.max(0, comfort.intensity)) : 1;
   return {
     rumbleOn: fx && (comfort?.shake ?? true),
     flashOn: fx && (comfort?.flashes ?? true),
+    intensity: fx ? level : 0,
   };
 }
 
@@ -322,7 +331,7 @@ export class CameraRig {
 
     // Shake from impacts and from raw speed (10.05 comfort gate).
     this.shake = Math.max(0, this.shake - dt * 1.9);
-    const rumble = gate.rumbleOn ? speedRatio * 0.035 + this.shake * 0.5 : 0;
+    const rumble = gate.rumbleOn ? (speedRatio * 0.035 + this.shake * 0.5) * gate.intensity : 0;
     const t = performance.now() * 0.001;
     const sx = Math.sin(t * 41.3) * rumble * 0.6;
     const sy = Math.cos(t * 37.7) * rumble * 0.5;
@@ -338,7 +347,7 @@ export class CameraRig {
     const nitroOn = gate.flashOn && car.telemetry.boostActive;
     this.fovKick = damp(this.fovKick, nitroOn ? 1 : 0, nitroOn ? 6 : 3, dt);
     const base = this.mode === 'chase' ? this.baseFov : this.mode === 'hood' ? 71 : 68;
-    let targetFov = base + (fx ? speedRatio * 7 : 0) + this.fovKick * 7;
+    let targetFov = base + (fx ? speedRatio * 7 * gate.intensity : 0) + this.fovKick * 7 * gate.intensity;
     // Portrait: keep a minimum horizontal field for the on-car views so a
     // corner does not fall out of the narrow window (34.01).
     const minH = VIEW_SEATS[this.mode].minHorizontalFovDeg;

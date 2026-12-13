@@ -46,6 +46,7 @@ import {
   type TutorialFacts, type TutorialState,
 } from '../ui/Tutorial';
 import { UIManager } from '../ui/UIManager';
+import { resolveLang, t as tr, type Lang } from '../ui/strings';
 import { CareerUI } from '../ui/CareerUI';
 import { ProfileUI } from '../ui/ProfileUI';
 import type { QualityMode, RaceConfig } from '../types';
@@ -187,6 +188,8 @@ export class Game {
   private tutorialActive = false;
   private tutorialPrevPosition = 0;
   private tutorialDistanceM = 0;
+  /** 34.04 UI language, resolved once from the save or the device. */
+  private lang: Lang = 'en';
   /** 34.03 tilt calibration + last gamma; null gamma = no sensor yet. */
   private tiltCal: TiltCalibration = { neutralDeg: 0, fullLockDeg: 22, enabled: false };
   private tiltGamma: number | null = null;
@@ -252,7 +255,7 @@ export class Game {
     });
 
     this.achievements = new Achievements(this.save, (def) => {
-      this.ui.toast('ACHIEVEMENT', def.name, def.icon);
+      this.ui.toast(tr(this.lang, 'achievement'), def.name, def.icon);
       this.audio.achievement();
     });
 
@@ -262,6 +265,7 @@ export class Game {
       settingsChanged: (s) => {
         this.fxEnabled = s.speedFx;
         this.syncFpsVisibility();
+        this.applyLang(resolveLang(s.lang, navigator.language));
         // 10.05: comfort channels apply immediately.
         this.audio.setChannelVolumes(s.volumeEngine ?? 1, s.volumeEnvironment ?? 1, s.volumeUi ?? 1);
       },
@@ -319,7 +323,7 @@ export class Game {
       const layout = this.input.toggleTouchLayout();
       this.save.data.settings.touchLayout = layout;
       this.save.save();
-      this.hud.flash(layout === 'mirrored' ? 'CONTROLS MIRRORED' : 'CONTROLS STANDARD');
+      this.hud.flash(tr(this.lang, layout === 'mirrored' ? 'controlsMirrored' : 'controlsStandard'));
     });
     this.input.onTouchLayoutChange((layout) => {
       this.touchControls?.classList.toggle('mirrored', layout === 'mirrored');
@@ -459,6 +463,16 @@ export class Game {
     this.fxEnabled = s.speedFx;
     this.applyQuality(s.quality, false);
     this.syncFpsVisibility();
+    this.applyLang(resolveLang(s.lang, navigator.language));
+  }
+
+  /** 34.04: one language for HUD, menus and prompts; saved on change. */
+  private applyLang(lang: Lang): void {
+    this.lang = lang;
+    this.save.data.settings.lang = lang;
+    this.hud?.setLang(lang);
+    this.ui.applyLang(lang);
+    this.profileUI.setLang(lang);
   }
 
   private syncFpsVisibility(): void {
@@ -600,7 +614,7 @@ export class Game {
     this.audio.resume();
     this.ui.hideResults();
     this.hud.hide();
-    this.ui.showLoading('PREPARING GRID…');
+    this.ui.showLoading(tr(this.lang, 'preparingGrid'));
 
     // Two frames so the loading screen is visible before the heavy build.
     requestAnimationFrame(() => {
@@ -661,7 +675,7 @@ export class Game {
           this.startGate.end();
           this.ui.hideLoading();
           this.quitToMenu();
-          this.ui.toast('RACE UNAVAILABLE', 'The circuit could not be loaded');
+          this.ui.toast(tr(this.lang, 'raceUnavailableTitle'), tr(this.lang, 'raceUnavailable'));
         }
       });
     });
@@ -724,16 +738,16 @@ export class Game {
       onTrackLimitEvent: (racer, ev) => {
         if (!racer.isPlayer) return;
         if (ev.kind === 'warning') {
-          this.hud.feed(`TRACK LIMITS WARNING ${ev.warnings}/${ruleset.trackLimits.warningsBeforePenalty}`, 'warn');
+          this.hud.feed(tr(this.lang, 'trackLimitsWarning', { warnings: ev.warnings, max: ruleset.trackLimits.warningsBeforePenalty }), 'warn');
         } else if (ev.penaltyMs > 0) {
-          this.hud.feed(`+${(ev.penaltyMs / 1000).toFixed(1)}s PENALTY`, 'warn');
+          this.hud.feed(tr(this.lang, 'penalty', { sec: (ev.penaltyMs / 1000).toFixed(1) }), 'warn');
         }
       },
       onPlayerFinish: () => {
         this.state = 'finished';
         this.setRaceControls(false);
         this.finishTimer = 0;
-        this.hud.flash('FINISH');
+        this.hud.flash(tr(this.lang, 'finish'));
         this.audio.fanfare();
       },
       onLapStart: (racer) => {
@@ -746,23 +760,23 @@ export class Game {
         if (!racer.isPlayer) return;
         if (racer.lastLap > 0) {
           if (racer.lapInvalidated) {
-            this.hud.feed('LAP INVALIDATED (TRACK LIMITS)', 'warn');
+            this.hud.feed(tr(this.lang, 'lapInvalidated'), 'warn');
           } else {
             const isBest = this.save.setBestLap(config.trackId, racer.lastLap, getCar(config.carId).className, this.rulesProfileFor(config));
             if (isBest) {
               const ghost = this.ghostRec.finish(racer.lastLap, config.carId);
               if (ghost) this.save.setGhost(config.trackId, ghost, getCar(config.carId).className, this.rulesProfileFor(config));
               this.audio.record();
-              this.ui.toast('NEW BEST LAP', formatShortTime(racer.lastLap), '⏱');
-              this.hud.feed(`NEW BEST LAP  ${formatShortTime(racer.lastLap)}`, 'good');
+              this.ui.toast(tr(this.lang, 'newBestLap'), formatShortTime(racer.lastLap), '⏱');
+              this.hud.feed(`${tr(this.lang, 'newBestLap')}  ${formatShortTime(racer.lastLap)}`, 'good');
             } else if (this.lapClean) {
-              this.hud.feed('CLEAN LAP', 'info');
+              this.hud.feed(tr(this.lang, 'cleanLap'), 'info');
             }
           }
         }
         if (racer.lap <= config.laps) {
           const final = racer.lap === config.laps;
-          this.hud.flash(final ? 'FINAL LAP' : `LAP ${racer.lap}/${config.laps}`);
+          this.hud.flash(final ? tr(this.lang, 'finalLap') : tr(this.lang, 'lapOf', { lap: racer.lap, laps: config.laps }));
           this.audio.lapChime();
         }
       },
@@ -1078,7 +1092,7 @@ export class Game {
       const muted = this.audio.isMuted;
       this.audio.setMuted(!muted);
       this.ui.updateSoundIcon();
-      this.hud.flash(muted ? 'SOUND ON' : 'SOUND OFF');
+      this.hud.flash(tr(this.lang, muted ? 'soundOn' : 'soundOff'));
     }
   };
 
@@ -1237,11 +1251,11 @@ export class Game {
         trace.raceMark('go');
         this.setRaceControls(true);
         this.ui.hideAll();
-        this.ui.setCountdown('GO', true);
+        this.ui.setCountdown(tr(this.lang, 'goShort'), true);
         this.audio.countdownBeep(true);
         setStartLightsGreen();
         setTimeout(() => setStartLightsOff(), 900);
-        this.hud.flash('GO!');
+        this.hud.flash(tr(this.lang, 'go'));
         race.start();
       }
     }
@@ -1294,7 +1308,7 @@ export class Game {
     // Nitro whoosh on the rising edge only.
     if (this.state === 'racing' && player.telemetry.boostActive && !this.wasBoostActive) {
       this.audio.boostSound();
-      this.hud.feed('NITRO', 'info');
+      this.hud.feed(tr(this.lang, 'nitro'), 'info');
     }
     this.wasBoostActive = player.telemetry.boostActive;
 
@@ -1336,6 +1350,7 @@ export class Game {
     this.rig.update(dt, player, track, this.effectsOn, {
       shake: s.comfortShake ?? true,
       flashes: s.comfortFlashes ?? true,
+      intensity: s.effectsIntensity ?? 1,
     });
     if (this.env) this.env.update(player.position, this.rig.camera, dt, this.effectsOn);
     if (this.particles) this.particles.update(dt);
@@ -1360,7 +1375,7 @@ export class Game {
           nitroActive: t.boostActive,
           distanceM: this.tutorialDistanceM,
         };
-        const prompt = tickTutorial(this.tutorial, facts, dt);
+        const prompt = tickTutorial(this.tutorial, facts, dt, this.lang);
         this.hud.showTutorialPrompt(prompt, () => this.skipTutorial());
         if (this.tutorial.done) {
           this.tutorialActive = false;
@@ -1394,7 +1409,9 @@ export class Game {
       if (this.speedLines) {
         const ratio = clamp(t.speedRatio, 0, 1.2);
         const opacity =
-          this.effectsOn && this.quality > 1 ? clamp((ratio - 0.55) * 0.7, 0, 0.3) : 0;
+          this.effectsOn && this.quality > 1
+            ? clamp((ratio - 0.55) * 0.7, 0, 0.3) * (this.save.data.settings.effectsIntensity ?? 1)
+            : 0;
         this.speedLines.style.opacity = opacity.toFixed(2);
       }
       if (this.fpsEl && this.save.data.settings.showFps) {

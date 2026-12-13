@@ -11,6 +11,7 @@ import { createCarModel, type CarModel } from '../entities/CarModel';
 import { Minimap, outlineCache } from './Minimap';
 import { formatShortTime, ordinal } from '../utils/math';
 import { describeAssistProfile } from '../core/Driving';
+import { t as tr, type Lang } from './strings';
 
 const PAINT_COLORS = [0x0085e8, 0xe30c25, 0xc6ff2e, 0xff2e63, 0x00f0ff, 0xffb02e, 0x9d6bff, 0x2ee6a8, 0xf2f5f7, 0x2f3cff];
 import type { RaceManager, Racer } from '../systems/RaceManager';
@@ -117,6 +118,9 @@ export class UIManager {
   private soundIcon = document.getElementById('sound-icon') as HTMLElement;
   private loadingText = document.getElementById('loading-text') as HTMLElement;
   private saveStatus = document.getElementById('save-status') as HTMLElement;
+  /** 34.04 UI language; Game sets it from the save/device locale. */
+  private lang: Lang = 'en';
+  private saveWarnFailed = false;
 
   // ---- preview 3D stage ----
   private previewRenderer: THREE.WebGLRenderer | null = null;
@@ -288,8 +292,9 @@ export class UIManager {
     };
   }
 
-  showLoading(text = 'BUILDING CIRCUIT…'): void {
-    this.loadingText.textContent = text;
+  showLoading(text?: string): void {
+    const actual = text ?? tr(this.lang, 'buildingCircuit');
+    this.loadingText.textContent = actual;
     this.show('loading');
   }
 
@@ -413,14 +418,38 @@ export class UIManager {
   }
 
   updateSoundIcon(on = this.audio.enabled): void {
-    this.soundIcon.textContent = on ? 'SOUND ON' : 'SOUND OFF';
+    this.soundIcon.textContent = tr(this.lang, on ? 'soundOn' : 'soundOff');
+  }
+
+  /** 34.04: document language, settings/menu/play captions, paint label. */
+  applyLang(lang: Lang): void {
+    this.lang = lang;
+    document.documentElement.lang = lang;
+    const setText = (id: string, key: Parameters<typeof tr>[1]) => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = tr(lang, key);
+    };
+    setText('set-lang-title', 'language');
+    setText('set-lang-sub', 'languageSub');
+    setText('set-effects-title', 'effectsIntensity');
+    setText('set-effects-sub', 'effectsIntensitySub');
+    setText('screen-settings-title', 'settings');
+    // Header back buttons: keep the arrow, swap the word.
+    document.querySelectorAll<HTMLElement>('[data-action="back-title"]').forEach((n) => {
+      n.textContent = n.textContent.includes('MENU') || n.textContent.includes('МЕНЮ')
+        ? `\u25C0 ${tr(lang, 'menu')}` : `\u25C0 ${tr(lang, 'back')}`;
+    });
+    if (this.saveWarnFailed) this.storageWarning('', true);
+    else this.refreshSaveStatus();
+    this.updateSoundIcon();
+    this.renderPaints(getCar(this.selection.carId));
   }
 
   private refreshSaveStatus(): void {
     this.setMoney(this.save.data.money);
     const entries = Object.entries(this.save.data.bestLaps);
     if (entries.length === 0) {
-      this.saveStatus.textContent = 'BEST LAP — none yet';
+      this.saveStatus.textContent = this.lang === 'ru' ? 'ЛУЧШИЙ КРУГ — пока нет' : 'BEST LAP — none yet';
       return;
     }
     entries.sort((a, b) => a[1] - b[1]);
@@ -503,7 +532,7 @@ export class UIManager {
     const current = this.save.paintFor(car.id, car.bodyColor);
     host.innerHTML = PAINT_COLORS.map((color) => {
       const hex = `#${color.toString(16).padStart(6, '0')}`;
-      return `<button class="swatch${color === current ? ' selected' : ''}" data-paint="${color}" style="background:${hex}" aria-label="paint"></button>`;
+      return `<button class="swatch${color === current ? ' selected' : ''}" data-paint="${color}" style="background:${hex}" aria-label="${tr(this.lang, 'paintLabel')}"></button>`;
     }).join('');
 
     host.querySelectorAll<HTMLElement>('[data-paint]').forEach((btn) => {
@@ -520,10 +549,11 @@ export class UIManager {
   }
 
   /** One-line storage warning: the game continues locally, data at risk. */
-  storageWarning(message: string): void {
-    this.toast('SAVE WARNING', message, '⚠');
+  storageWarning(message: string, silent = false): void {
+    this.saveWarnFailed = true;
+    if (!silent && message) this.toast(tr(this.lang, 'saveWarning'), message, '⚠');
     const status = document.getElementById('save-status');
-    if (status) status.textContent = 'SAVE UNAVAILABLE — export your profile in Settings';
+    if (status) status.textContent = tr(this.lang, 'saveUnavailable');
   }
 
   /** Short popup used for achievements and records. */

@@ -12,6 +12,7 @@ import { assistProfileFor, ASSIST_PROFILES } from '../core/Driving';
 import { resolveRuleset } from '../sim/Ruleset';
 import type { RulesetId } from '../types';
 import type { AssistProfile } from '../types';
+import { effectsBand, t as tr, type Lang } from './strings';
 
 export interface SettingsActions {
   volumeChanged: (v: number) => void;
@@ -27,6 +28,8 @@ const el = <T extends HTMLElement>(id: string): T => {
   if (!node) throw new Error(`Missing element #${id}`);
   return node as T;
 };
+
+function capitalize(v: string): string { return v.charAt(0).toUpperCase() + v.slice(1); }
 
 export class ProfileUI {
   private statsEl = el('profile-stats');
@@ -54,6 +57,10 @@ export class ProfileUI {
   private exportBtn = document.getElementById('profile-export') as HTMLButtonElement | null;
   private importInput = document.getElementById('profile-import') as HTMLInputElement | null;
   private backupNoteEl = document.getElementById('profile-backup-note');
+  private langEl = document.getElementById('set-lang');
+  private effectsSlider = document.getElementById('set-effects-intensity') as HTMLInputElement | null;
+  private effectsValue = document.getElementById('set-effects-intensity-value');
+  private lang: Lang = 'en';
 
   constructor(
     private save: SaveStore,
@@ -152,6 +159,30 @@ export class ProfileUI {
     });
     this.syncRulesetChips();
 
+    // 34.04 language chips + effects intensity slider.
+    this.syncLangChips();
+    document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((chip) => {
+      chip.onclick = () => {
+        this.lang = chip.dataset.lang as Lang;
+        settings.lang = this.lang;
+        this.save.save();
+        this.audio.uiClick();
+        this.syncLangChips();
+        this.actions.settingsChanged({ ...this.save.data.settings });
+      };
+    });
+    if (this.effectsSlider) {
+      this.effectsSlider.value = String(Math.round((settings.effectsIntensity ?? 1) * 100));
+      this.syncEffectsLabel(settings.effectsIntensity ?? 1);
+      this.effectsSlider.addEventListener('input', () => {
+        const v = Number(this.effectsSlider!.value) / 100;
+        settings.effectsIntensity = v;
+        this.save.save();
+        this.syncEffectsLabel(v);
+        this.actions.settingsChanged({ ...this.save.data.settings });
+      });
+    }
+
     if (this.volume) {
       this.volume.value = String(Math.round(this.save.data.volume * 100));
       this.volume.addEventListener('input', () => {
@@ -244,9 +275,9 @@ export class ProfileUI {
           link.click();
           link.remove();
           URL.revokeObjectURL(url);
-          this.setBackupNote('Profile exported. Keep the file somewhere safe.');
+          this.setBackupNote(tr(this.lang, 'profileExported'));
         } catch {
-          this.setBackupNote('Export failed. Your current save was not changed.');
+          this.setBackupNote(tr(this.lang, 'profileExportFailed'));
           this.actions.storageWarning?.('Profile export failed.');
         }
       };
@@ -258,11 +289,9 @@ export class ProfileUI {
         void file.text().then((text) => {
           try {
             const persisted = this.save.importProfile(text);
-            this.setBackupNote(persisted
-              ? 'Profile restored and saved.'
-              : 'Profile restored for this session; saving is unavailable, so export it again to keep a copy.');
+            this.setBackupNote(tr(this.lang, persisted ? 'profileImported' : 'profileImportedSession'));
           } catch {
-            this.setBackupNote('That file is not a valid Apex Velocity profile. Your current save was not changed.');
+            this.setBackupNote(tr(this.lang, 'profileImportInvalid'));
           }
         }).catch(() => this.setBackupNote('That file could not be read. Your current save was not changed.'));
         this.importInput!.value = '';
@@ -289,8 +318,11 @@ export class ProfileUI {
     if (this.ghostToggle) this.ghostToggle.checked = s.ghost;
     if (this.fpsToggle) this.fpsToggle.checked = s.showFps;
     if (this.infoEl) {
-      this.infoEl.textContent = 'AUTO drops shadows and particles when the frame rate falls.';
+      this.infoEl.textContent = tr(this.lang, 'autoInfo');
     }
+    this.syncLangChips();
+    if (this.effectsSlider) this.effectsSlider.value = String(Math.round((s.effectsIntensity ?? 1) * 100));
+    this.syncEffectsLabel(s.effectsIntensity ?? 1);
     this.syncAssistProfileChips();
     this.syncRulesetChips();
     const note = document.getElementById('set-assist-profile-note');
@@ -299,6 +331,24 @@ export class ProfileUI {
       const limits = ASSIST_PROFILES[p];
       note.textContent = `${p.toUpperCase()} · steering ${Math.round(limits.steeringCorrection * 100)}% · brake ${limits.brakeLateral}m/s²`;
     }
+  }
+
+  /** 34.04: reflect a language chosen elsewhere (Game owns apply). */
+  setLang(lang: Lang): void {
+    this.lang = lang;
+    this.syncLangChips();
+  }
+
+  private syncLangChips(): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((chip) => {
+      const on = chip.dataset.lang === this.lang;
+      chip.classList.toggle('active', on);
+      chip.setAttribute('aria-pressed', String(on));
+    });
+  }
+
+  private syncEffectsLabel(v: number): void {
+    if (this.effectsValue) this.effectsValue.textContent = tr(this.lang, `effects${capitalize(effectsBand(v))}` as never);
   }
 
   private syncRulesetChips(): void {

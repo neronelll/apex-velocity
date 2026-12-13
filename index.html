@@ -388,7 +388,7 @@ THE SOFTWARE.
             <span id="save-status">BEST LAP — none yet</span>
             <span class="money-pill">$<span id="title-money">500</span></span>
             <button class="btn btn-ghost" data-action="go-profile">PROFILE</button>
-            <button class="btn btn-ghost" data-action="go-settings">SETTINGS</button>
+            <button class="btn btn-ghost" data-action="go-settings" id="title-settings-btn">SETTINGS</button>
             <button class="btn btn-ghost" data-action="toggle-sound"><span id="sound-icon">SOUND ON</span></button>
           </div>
         </div>
@@ -478,7 +478,7 @@ THE SOFTWARE.
       <div id="screen-settings" class="screen">
         <div class="screen-header">
           <button class="btn btn-ghost" data-action="back-title">◀ MENU</button>
-          <h2>SETTINGS</h2>
+          <h2 id="screen-settings-title">SETTINGS</h2>
           <div class="header-right"></div>
         </div>
         <div class="settings-body">
@@ -488,6 +488,24 @@ THE SOFTWARE.
 <div class="settings-row"><div class="s-text"><div class="s-title">ASSIST PROFILE</div><div class="s-sub" id="set-assist-profile-note">—</div></div><div class="chips"><button class="chip" data-assist-profile="comfort">COMFORT</button><button class="chip" data-assist-profile="sport">SPORT</button><button class="chip" data-assist-profile="pure">PURE</button></div></div>
 <div class="settings-row"><div class="s-text"><div class="s-title">RULESET</div><div class="s-sub" id="set-ruleset-note">ARCADE · drift, nitro and relaxed limits.</div></div><div class="chips"><button class="chip" data-ruleset="arcade">ARCADE</button><button class="chip" data-ruleset="circuit">CIRCUIT</button></div></div>
 
+            <div class="settings-row">
+              <div class="s-text">
+                <div class="s-title" id="set-lang-title">LANGUAGE</div>
+                <div class="s-sub" id="set-lang-sub">Russian or English. Changes apply at once.</div>
+              </div>
+              <div class="chips" id="set-lang">
+                <button class="chip" data-lang="en" aria-pressed="false">ENGLISH</button>
+                <button class="chip" data-lang="ru" aria-pressed="false">РУССКИЙ</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <div class="s-text">
+                <div class="s-title" id="set-effects-title">EFFECTS INTENSITY</div>
+                <div class="s-sub" id="set-effects-sub">Speed streaks, flashes and camera shake. Minimum keeps the road calm.</div>
+              </div>
+              <input type="range" id="set-effects-intensity" min="0" max="100" value="100" aria-label="Effects intensity" />
+              <span class="s-value" id="set-effects-intensity-value">FULL</span>
+            </div>
             <div class="settings-row">
               <div class="s-text">
                 <div class="s-title">MASTER VOLUME</div>

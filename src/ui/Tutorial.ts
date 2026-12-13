@@ -13,25 +13,33 @@
  */
 
 import type { CarInput } from '../types';
+import { t as tr, type Lang, type StringKey } from './strings';
 
 export type TutorialStepId = 'steer' | 'brake' | 'slipstream' | 'overtake' | 'drift' | 'nitro';
 
 export interface TutorialStepDef {
   id: TutorialStepId;
-  /** Short imperative prompt shown to the player. */
+  /** Short imperative prompt shown to the player (English default). */
   text: string;
+  /** 34.04 string-table key for the localized prompt. */
+  key: StringKey;
   /** How long the underlying action must hold (seconds) to close the step. */
   holdSec: number;
 }
 
 export const TUTORIAL_STEPS: TutorialStepDef[] = [
-  { id: 'steer', text: 'STEER — turn left and right', holdSec: 0.6 },
-  { id: 'brake', text: 'BRAKE before the corner', holdSec: 0.5 },
-  { id: 'slipstream', text: 'Follow a rival closely for SLIPSTREAM', holdSec: 1.2 },
-  { id: 'overtake', text: 'OVERTAKE a rival', holdSec: 0.4 },
-  { id: 'drift', text: 'DRIFT: SPACE + steer in a turn', holdSec: 0.8 },
-  { id: 'nitro', text: 'NITRO: SHIFT when the bar is charged', holdSec: 0.5 },
+  { id: 'steer', text: 'STEER — turn left and right', key: 'tutSteer', holdSec: 0.6 },
+  { id: 'brake', text: 'BRAKE before the corner', key: 'tutBrake', holdSec: 0.5 },
+  { id: 'slipstream', text: 'Follow a rival closely for SLIPSTREAM', key: 'tutSlipstream', holdSec: 1.2 },
+  { id: 'overtake', text: 'OVERTAKE a rival', key: 'tutOvertake', holdSec: 0.4 },
+  { id: 'drift', text: 'DRIFT: SPACE + steer in a turn', key: 'tutDrift', holdSec: 0.8 },
+  { id: 'nitro', text: 'NITRO: SHIFT when the bar is charged', key: 'tutNitro', holdSec: 0.5 },
 ];
+
+/** Localized prompt for a step; English text stays the default. */
+export function stepText(def: TutorialStepDef, lang: Lang = 'en'): string {
+  return lang === 'en' ? def.text : tr(lang, def.key);
+}
 
 /** Facts about this frame's driving, gathered by Game. */
 export interface TutorialFacts {
@@ -93,7 +101,7 @@ function stepSatisfied(def: TutorialStepDef, f: TutorialFacts): boolean {
  * `holdSec` seconds of the requested action, so a single stray tap
  * does not skip a lesson. Overtake closes the moment a place is gained.
  */
-export function tickTutorial(state: TutorialState, facts: TutorialFacts, dt: number): string | null {
+export function tickTutorial(state: TutorialState, facts: TutorialFacts, dt: number, lang: Lang = 'en'): string | null {
   if (state.done || state.skipped) return null;
   if (state.step >= TUTORIAL_STEPS.length) {
     state.done = true;
@@ -109,21 +117,21 @@ export function tickTutorial(state: TutorialState, facts: TutorialFacts, dt: num
         state.done = true;
         return null;
       }
-      return TUTORIAL_STEPS[state.step].text;
+      return stepText(TUTORIAL_STEPS[state.step], lang);
     }
-    return def.text;
+    return stepText(def, lang);
   }
   // Action released: keep the progress but do not decay it away, so a
   // pause (which stops ticks entirely) and a short release both keep
   // the partial hold. Decay slowly instead of resetting.
   state.hold = Math.max(0, state.hold - dt * 0.25);
-  return def.text;
+  return stepText(def, lang);
 }
 
 /** Current prompt text, or null when there is nothing to show. */
-export function tutorialPrompt(state: TutorialState): string | null {
+export function tutorialPrompt(state: TutorialState, lang: Lang = 'en'): string | null {
   if (state.done || state.skipped || state.step >= TUTORIAL_STEPS.length) return null;
-  return TUTORIAL_STEPS[state.step].text;
+  return stepText(TUTORIAL_STEPS[state.step], lang);
 }
 
 export function skipTutorial(state: TutorialState): void {

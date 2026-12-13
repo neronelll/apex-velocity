@@ -210,6 +210,10 @@ export interface GameSettings {
   tiltFullLockDeg?: number;
   /** 34.03 touch layout for both hands: standard or mirrored clusters. */
   touchLayout?: 'standard' | 'mirrored';
+  /** 34.04 UI language; undefined follows the device locale once. */
+  lang?: 'en' | 'ru';
+  /** 34.04 effects intensity 0..1 (streaks, flashes, camera shake). */
+  effectsIntensity?: number;
 }
 
 export interface PlayerStats {
