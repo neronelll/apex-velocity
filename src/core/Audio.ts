@@ -12,6 +12,20 @@
 
 import { clamp, damp } from '../utils/math';
 
+/** Per-class engine character (34.05): gain trim carved per catalogue
+ *  class so eight cars stay distinguishable on a phone speaker
+ *  without clipping; tone still carries the pitch identity. */
+export const ENGINE_CLASS_TRIM: Record<string, number> = {
+  Sport: 1, Hyper: 0.92, Rally: 1.05, Electric: 0.8,
+  Lightweight: 0.9, Prototype: 0.95, Touring: 1, Muscle: 1.08, Endurance: 0.97,
+};
+export function classTrim(className?: string): number {
+  return ENGINE_CLASS_TRIM[className ?? ''] ?? 1;
+}
+
+/** Master ceiling (34.05): nothing leaves the phone bus above this. */
+export const MASTER_CEILING = 0.9;
+
 /** Powertrain categories the engine layers are tuned for (10.03). */
 export type PowertrainCategory = 'combustion' | 'electric';
 
@@ -60,6 +74,8 @@ export function planEngineSound(opts: {
   rpm01: number;
   tone?: number;
   category?: PowertrainCategory;
+  /** 34.05 catalogue class for the gain trim. */
+  className?: string;
 }): EngineSoundPlan {
   const throttle = clamp(opts.throttle, 0, 1);
   const prevThrottle = clamp(opts.prevThrottle, 0, 1);
@@ -86,7 +102,7 @@ export function planEngineSound(opts: {
   const whine = electric ? clamp(speedRatio * 0.9 + throttle * 0.25, 0, 1) : 0;
   const whineFreq = freq * 6 + speedRatio * 2400;
 
-  const gain = (0.04 + throttle * 0.07 + speedRatio * 0.03) * (electric ? 0.55 : 0.9);
+  const gain = (0.04 + throttle * 0.07 + speedRatio * 0.03) * (electric ? 0.55 : 0.9) * classTrim(opts.className);
   const cutoff = electric
     ? 900 + rpm01 * 1400 + throttle * 500
     : 420 + rpm01 * 2200 + throttle * 900;
@@ -132,6 +148,14 @@ export class AudioEngine {
   private hidden: boolean = false;
   // 10.05 comfort channel volumes 0..1.
   private volEngine = 1;
+  // 34.05: master limiter, brake squeal and rival layers.
+  private limiter: DynamicsCompressorNode | null = null;
+  private brakeGain: GainNode | null = null;
+  private brakeOsc: OscillatorNode | null = null;
+  private rivalGain: GainNode | null = null;
+  private rivalFilter: BiquadFilterNode | null = null;
+  private engineClass = '';
+  private pausedDuck = false;
   private volEnvironment = 1;
   private volUi = 1;
 
@@ -150,6 +174,30 @@ export class AudioEngine {
     return this.started && !this.muted && !this.hidden;
   }
 
+  /** Effective master level ceiling for tests (34.05 anti-clipping). */
+  get masterCeiling(): number { return MASTER_CEILING; }
+  /** True while pause ducking holds the bus down (34.05). */
+  get isPausedDucked(): boolean { return this.pausedDuck; }
+
+  /** Pause duck (34.05): engine and ambience fall silent, UI blips stay. */
+  setPaused(paused: boolean): void {
+    this.pausedDuck = paused;
+    if (!this.started || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (paused) {
+      this.engineGain?.gain.setTargetAtTime(0, t, 0.06);
+      this.whyDuckAll(t);
+    }
+  }
+
+  private whyDuckAll(t: number): void {
+    this.tyreGain?.gain.setTargetAtTime(0, t, 0.06);
+    this.windGain?.gain.setTargetAtTime(0, t, 0.08);
+    this.kerbGain?.gain.setTargetAtTime(0, t, 0.06);
+    this.brakeGain?.gain.setTargetAtTime(0, t, 0.06);
+    this.rivalGain?.gain.setTargetAtTime(0, t, 0.06);
+  }
+
   /** Must be called from a user gesture. Safe to call more than once. */
   init(): void {
     if (this.started) {
@@ -163,8 +211,17 @@ export class AudioEngine {
     this.ctx = ctx;
 
     this.master = ctx.createGain();
-    this.master.gain.value = this.volume;
-    this.master.connect(ctx.destination);
+    this.master.gain.value = this.volume * MASTER_CEILING;
+    // 34.05 anti-clipping: a hard compressor as the last stage, so a
+    // full-throttle crash + fanfare stack can never exceed the ceiling.
+    this.limiter = ctx.createDynamicsCompressor();
+    this.limiter.threshold.value = -12;
+    this.limiter.knee.value = 0;
+    this.limiter.ratio.value = 20;
+    this.limiter.attack.value = 0.002;
+    this.limiter.release.value = 0.12;
+    this.master.connect(this.limiter);
+    this.limiter.connect(ctx.destination);
 
     // --- noise source shared by wind, tyres and impacts ---
     const len = Math.floor(ctx.sampleRate * 2);
@@ -262,6 +319,28 @@ export class AudioEngine {
     kerbSrc.connect(this.kerbFilter).connect(this.kerbGain).connect(this.master);
     kerbSrc.start();
 
+    // --- brake squeal (34.05): narrow sine, only under braking ---
+    this.brakeOsc = ctx.createOscillator();
+    this.brakeOsc.type = 'sine';
+    this.brakeOsc.frequency.value = 3200;
+    this.brakeGain = ctx.createGain();
+    this.brakeGain.gain.value = 0;
+    this.brakeOsc.connect(this.brakeGain).connect(this.master);
+    this.brakeOsc.start();
+
+    // --- rival proximity (34.05): filtered noise swell ahead ---
+    const rivalSrc = ctx.createBufferSource();
+    rivalSrc.buffer = buffer;
+    rivalSrc.loop = true;
+    this.rivalFilter = ctx.createBiquadFilter();
+    this.rivalFilter.type = 'bandpass';
+    this.rivalFilter.frequency.value = 900;
+    this.rivalFilter.Q.value = 1.1;
+    this.rivalGain = ctx.createGain();
+    this.rivalGain.gain.value = 0;
+    rivalSrc.connect(this.rivalFilter).connect(this.rivalGain).connect(this.master);
+    rivalSrc.start();
+
     this.started = true;
     this.muted = false;
   }
@@ -276,14 +355,14 @@ export class AudioEngine {
   setVolume(v: number): void {
     this.volume = clamp(v, 0, 1);
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted || this.hidden ? 0 : this.volume, this.ctx.currentTime, 0.05);
+      this.master.gain.setTargetAtTime(this.muted || this.hidden ? 0 : this.volume * MASTER_CEILING, this.ctx.currentTime, 0.05);
     }
   }
 
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.muted || this.hidden ? 0 : this.volume, this.ctx.currentTime, 0.05);
+      this.master.gain.setTargetAtTime(this.muted || this.hidden ? 0 : this.volume * MASTER_CEILING, this.ctx.currentTime, 0.05);
     }
   }
 
@@ -297,6 +376,11 @@ export class AudioEngine {
     this.category = category;
   }
 
+  /** 34.05 per-class gain trim (keeps eight cars distinct, no clipping). */
+  setEngineClass(className: string): void {
+    this.engineClass = className;
+  }
+
   /**
    * Called every frame while driving. The layer targets come from
    * planEngineSound (10.03); gear is compared here so the shift
@@ -304,6 +388,7 @@ export class AudioEngine {
    */
   updateEngine(speedRatio: number, rpmRatio: number, throttle: number, tone = 1, gear?: number): void {
     if (!this.started || !this.ctx || !this.oscA || !this.oscB || !this.subOsc) return;
+    if (this.pausedDuck) return;
     const t = this.ctx.currentTime;
     this.currentTone = tone;
     const gearChanged = gear !== undefined && this.prevGear !== null && gear !== this.prevGear;
@@ -316,6 +401,7 @@ export class AudioEngine {
       rpm01: rpmRatio,
       tone,
       category: this.category,
+      className: this.engineClass,
     });
     this.prevThrottle = throttle;
 
@@ -359,7 +445,7 @@ export class AudioEngine {
    * explicit plan it falls back to a tyre-only update.
    */
   updateAmbient(plan: AmbientPlan): void {
-    if (!this.started || !this.ctx || this.hidden) return;
+    if (!this.started || !this.ctx || this.hidden || this.pausedDuck) return;
     const t = this.ctx.currentTime;
     if (this.tyreGain && this.tyreFilter) {
       this.tyreGain.gain.setTargetAtTime(plan.tyre * 0.16 * this.volEnvironment, t, 0.04);
@@ -371,6 +457,15 @@ export class AudioEngine {
     if (this.windGain && this.windFilter) {
       this.windGain.gain.setTargetAtTime(plan.wind * 0.075 * this.volEnvironment, t, 0.08);
       this.windFilter.frequency.setTargetAtTime(plan.windFreq, t, 0.1);
+    }
+    // 34.05: brake squeal and the rival swell actually reach the bus now.
+    if (this.brakeGain && this.brakeOsc) {
+      this.brakeGain.gain.setTargetAtTime(plan.brake * 0.035 * this.volEnvironment, t, 0.05);
+      this.brakeOsc.frequency.setTargetAtTime(plan.brakeFreq, t, 0.06);
+    }
+    if (this.rivalGain && this.rivalFilter) {
+      this.rivalGain.gain.setTargetAtTime(plan.rival * 0.09 * this.volEnvironment, t, 0.12);
+      this.rivalFilter.frequency.setTargetAtTime(plan.rivalFreq, t, 0.1);
     }
   }
 
@@ -435,7 +530,7 @@ export class AudioEngine {
     const g = ctx.createGain();
     const now = ctx.currentTime;
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.exponentialRampToValueAtTime(gain, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(gain * this.volUi, now + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     osc.connect(g).connect(this.master);
     osc.start(now);
@@ -536,6 +631,8 @@ export class AudioEngine {
         this.tyreGain?.gain.setTargetAtTime(0, t, 0.05);
         this.windGain?.gain.setTargetAtTime(0, t, 0.05);
         this.kerbGain?.gain.setTargetAtTime(0, t, 0.05);
+        this.brakeGain?.gain.setTargetAtTime(0, t, 0.05);
+        this.rivalGain?.gain.setTargetAtTime(0, t, 0.05);
       }
     }
   }
@@ -567,6 +664,8 @@ export class AudioEngine {
     this.tyreGain?.gain.setTargetAtTime(0, t, 0.15);
     this.windGain?.gain.setTargetAtTime(0, t, 0.3);
     this.kerbGain?.gain.setTargetAtTime(0, t, 0.2);
+    this.brakeGain?.gain.setTargetAtTime(0, t, 0.15);
+    this.rivalGain?.gain.setTargetAtTime(0, t, 0.2);
   }
 
   suspend(): void {
@@ -602,6 +701,10 @@ export interface AmbientPlan {
   contact: number;
   /** UI layer level 0..1 (set by uiEvent frames only). */
   ui: number;
+  /** Brake squeal layer 0..1 (34.05): high band under hard braking. */
+  brake: number;
+  /** Brake squeal frequency in Hz. */
+  brakeFreq: number;
 }
 
 export function planAmbient(opts: {
@@ -611,6 +714,8 @@ export function planAmbient(opts: {
   rivalProximity: number;
   impact: number;
   uiEvent?: boolean;
+  /** 34.05 brake pedal 0..1. */
+  brake?: number;
 }): AmbientPlan {
   const slip = clamp(opts.slip, 0, 1);
   const speedRatio = clamp(opts.speedRatio, 0, 1.2);
@@ -621,6 +726,9 @@ export function planAmbient(opts: {
   const kerb = opts.surface === 'kerb' ? clamp(speedRatio * 1.2, 0, 1) : 0;
   const tyreFreq = opts.surface === 'grass' ? 900 : 2200 + slip * 1600;
   const wind = Math.pow(speedRatio, 1.6);
+  // Brake squeal: only under real braking at speed, stronger with slip.
+  const brakeAmt = clamp(opts.brake ?? 0, 0, 1);
+  const brake = clamp(brakeAmt * clamp(speedRatio * 1.6, 0, 1) * (0.45 + slip * 0.55), 0, 1);
   return {
     tyre: slip,
     tyreFreq,
@@ -631,6 +739,8 @@ export function planAmbient(opts: {
     rivalFreq: 700 + proximity * 1800,
     contact: impact,
     ui: opts.uiEvent ? 1 : 0,
+    brake,
+    brakeFreq: 2600 + slip * 1400,
   };
 }
 

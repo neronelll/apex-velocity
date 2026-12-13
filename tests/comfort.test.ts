@@ -62,7 +62,7 @@ describe('10.05 comfort settings', () => {
     expect(audio.enabled).toBe(false);
     // No crash headless: updates are no-ops before init.
     audio.updateEngine(0.5, 0.5, 0.5, 1, 1);
-    audio.updateAmbient({ tyre: 0.5, tyreFreq: 2400, kerb: 0.5, wind: 0.5, windFreq: 900, rival: 0, rivalFreq: 900, contact: 0, ui: 0 });
+    audio.updateAmbient({ tyre: 0.5, tyreFreq: 2400, kerb: 0.5, wind: 0.5, windFreq: 900, rival: 0, rivalFreq: 900, contact: 0, ui: 0, brake: 0, brakeFreq: 3000 });
     expect(audio.click(1200, 0.1, 0.2)).toBe(false);
     expect(audio.beep(660, 0.1, 0.1)).toBe(false);
   });

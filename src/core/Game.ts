@@ -611,6 +611,7 @@ export class Game {
     this.lastConfig = config;
     this.raceConfig = config;
     this.audio.init();
+    this.audio.setPaused(false);
     this.audio.resume();
     this.ui.hideResults();
     this.hud.hide();
@@ -982,6 +983,7 @@ export class Game {
     if (this.state !== 'racing' && this.state !== 'countdown') return;
     this.stateBeforePause = this.state;
     this.state = 'paused';
+    this.audio.setPaused(true);
     this.input.reset();
     this.setRaceControls(false);
     this.ui.show('pause');
@@ -996,6 +998,7 @@ export class Game {
     this.ui.hideAll();
     if (this.state === 'countdown') this.ui.showCountdown();
     else this.setRaceControls(true);
+    this.audio.setPaused(false);
     this.audio.resume();
   }
 
@@ -1326,6 +1329,7 @@ export class Game {
     const s = this.save.data.settings;
     // 10.03: electric cars get the whine layer.
     this.audio.setPowertrain(player.spec.className === 'Electric' ? 'electric' : 'combustion');
+    this.audio.setEngineClass(player.spec.className);
     this.audio.updateEngine(t.speedRatio, t.rpm01, playerInput.throttle, player.spec.tone, t.gear);
     // 10.04: one ambient plan per frame — tyres, kerb, wind and
     // rival approach stay separated; contact already handled above.
@@ -1335,6 +1339,7 @@ export class Game {
       speedRatio: t.speedRatio,
       rivalProximity: clamp(player.draft, 0, 1),
       impact: t.impact,
+      brake: playerInput.brake,
     }));
     if (t.impact > 0.08) {
       this.audio.crash(t.impact);
