@@ -40,12 +40,18 @@ const baseRace = {
 };
 
 describe('03.06 versioned track catalogue and records', () => {
-  it('catalogue lists every current track, versioned, including the seventh', () => {
+  it('catalogue lists every current track, versioned, and keeps older versions frozen', () => {
     expect(TRACK_CATALOGUE.version).toBe(TRACK_CATALOGUE_VERSION);
     expect(TRACK_CATALOGUE.trackIds).toEqual(TRACKS.map((t) => t.id));
     expect(TRACK_CATALOGUE.trackIds).toContain('salt-flats');
-    expect(TRACKS).toHaveLength(7);
-    expect(catalogueTrackIds(1)).toEqual(TRACK_CATALOGUE.trackIds);
+    expect(TRACK_CATALOGUE.trackIds).toContain('azure-coast');
+    expect(TRACKS).toHaveLength(8);
+    // Version 1 stays the original seven-track set after 33.05 added a route.
+    expect(catalogueTrackIds(1)).toEqual([
+      'costa-aurora', 'neon-bay', 'canyon-run', 'alpine-pass',
+      'harbor-loop', 'tokyo-spiral', 'salt-flats',
+    ]);
+    expect(catalogueTrackIds(2)).toEqual(TRACK_CATALOGUE.trackIds);
   });
 
   it('GRAND SLAM needs every catalogue track, not a hard-coded six', () => {
@@ -60,7 +66,7 @@ describe('03.06 versioned track catalogue and records', () => {
     achievements.check({ type: 'race', trackId: catalogue[catalogue.length - 1], ...baseRace });
     expect(unlocked).not.toContain('grand-slam');
 
-    // The seventh track completes the catalogue.
+    // The last catalogue track completes the catalogue.
     save.data.stats.tracksWon.push(catalogue[catalogue.length - 1]);
     achievements.check({ type: 'race', trackId: catalogue[catalogue.length - 1], ...baseRace });
     expect(unlocked).toContain('grand-slam');

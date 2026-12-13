@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { runLapAcceptance } from '../tools/lap-acceptance';
+import { CARS } from '../src/data/cars';
 
 /**
  * 09.06 lap acceptance: the control pilot finishes a dry lap on every
@@ -12,9 +13,9 @@ describe('09.06 lap acceptance (control pilot, Costa Aurora)', () => {
     expect(r.version).toBe('apex-lap-acceptance@1');
     expect(r.trackId).toBe('costa-aurora');
 
-    // One finished dry lap per physical category (8 distinct classes).
-    expect(r.dryLap).toHaveLength(8);
-    expect(new Set(r.dryLap.map((d) => d.className)).size).toBe(8);
+    // One finished dry lap per physical category (every car has its own class).
+    expect(r.dryLap).toHaveLength(CARS.length);
+    expect(new Set(r.dryLap.map((d) => d.className)).size).toBe(CARS.length);
     for (const d of r.dryLap) {
       expect(d.finished, `${d.carId} (${d.className})`).toBe(true);
       expect(d.finishMs).toBeGreaterThan(60000);

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { runMassRun } from '../tools/mass-run';
+import { TRACKS } from '../src/data/tracks';
 
 describe('06.06 mass run regression', () => {
   it('a sampled mass run finishes everything within 2x control time', () => {
     const { cells } = runMassRun(4);
-    expect(cells.length).toBe(21);
+    // One cell per track and difficulty (rookie, pro, elite).
+    expect(cells.length).toBe(TRACKS.length * 3);
     let started = 0;
     let finished = 0;
     for (const c of cells) {

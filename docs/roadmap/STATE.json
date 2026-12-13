@@ -375,6 +375,11 @@
       "status": "done",
       "note": "Проверка ночной мокрой сцены Tokyo Spiral в Chromium: конус фар при quality 1, дождь 0,46, мокрое полотно и отражения, читаемые поребрики и HUD. Бюджет 272/160844 при уровне 1 и 126/112584 при уровне 2. Тест tests/lighting-surface.test.ts 5/5. Отчёт docs/qa/33.04/report.md",
       "at": "2026-12-13T14:14:54.234Z"
+    },
+    "33.05": {
+      "status": "done",
+      "note": "Шаблон контента, MERIDIAN R8 и AZURE COAST, 7 проверок: docs/qa/33.05/report.md",
+      "at": "2026-12-13T15:06:20.298Z"
     }
   }
 }

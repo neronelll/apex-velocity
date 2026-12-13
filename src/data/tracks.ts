@@ -234,6 +234,49 @@ export const TRACKS: TrackSpec[] = [
     },
   },
   {
+    id: 'azure-coast',
+    name: 'AZURE COAST',
+    location: 'Cliffside coast • Noon',
+    width: 15,
+    laps: 3,
+    flavor: 'Fast seaside sweepers, one tight infield hairpin and a cresting back straight.',
+    points: [
+      [0, 0, 0],
+      [140, 0, 4],
+      [280, 1, 18],
+      [390, 3, 70],
+      [450, 6, 160],
+      [440, 9, 260],
+      [380, 11, 330],
+      [280, 9, 352],
+      [180, 7, 320],
+      [100, 5, 362],
+      [20, 3, 330],
+      [-40, 1, 250],
+      [-60, 0, 160],
+      [-100, 0, 80],
+      [-60, 0, 10],
+    ],
+    theme: {
+      sky: 0x2f8fd6,
+      skyLow: 0xdff0ff,
+      fog: 0xd4e6f2,
+      fogDensity: 0.0015,
+      ground: 0x87996a,
+      groundAlt: 0xb9ae8b,
+      road: 0x454a52,
+      kerbA: 0xff4933,
+      kerbB: 0xfffcee,
+      rail: 0xc3bca9,
+      decor: 'coast',
+      accentLight: 0xffd08a,
+      sunElevation: 38,
+      sunAzimuth: 135,
+      night: false,
+      grandstand: 0x1d3a52,
+    },
+  },
+  {
     id: 'salt-flats',
     name: 'SALT FLATS',
     location: 'Dry lake bed',
@@ -288,7 +331,18 @@ export const getTrack = (id: string): TrackSpec => TRACKS.find((t) => t.id === i
  * version keeps that list frozen, so a track added later cannot change the
  * conditions of a series already in progress.
  */
-export const TRACK_CATALOGUE_VERSION = 1;
+export const TRACK_CATALOGUE_VERSION = 2;
+
+/**
+ * Frozen counting sets per catalogue version. Version 2 added AZURE COAST,
+ * so a series started under version 1 still needs the original seven.
+ */
+const TRACK_CATALOGUE_HISTORY: Record<number, readonly string[]> = {
+  1: [
+    'costa-aurora', 'neon-bay', 'canyon-run', 'alpine-pass',
+    'harbor-loop', 'tokyo-spiral', 'salt-flats',
+  ],
+};
 
 export const TRACK_CATALOGUE: TrackCatalogue = {
   version: TRACK_CATALOGUE_VERSION,
@@ -297,8 +351,8 @@ export const TRACK_CATALOGUE: TrackCatalogue = {
 
 /** Counting track ids for a catalogue version; unknown versions fall back to current. */
 export function catalogueTrackIds(version: number): string[] {
-  if (version === TRACK_CATALOGUE_VERSION) return [...TRACK_CATALOGUE.trackIds];
-  return [...TRACK_CATALOGUE.trackIds];
+  const frozen = TRACK_CATALOGUE_HISTORY[version];
+  return [...(frozen ?? TRACK_CATALOGUE.trackIds)];
 }
 
 /** Tracks from another catalogue version that are no longer counting, if any. */
