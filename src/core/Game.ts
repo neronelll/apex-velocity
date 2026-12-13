@@ -5,6 +5,7 @@ import { drawTop } from './TopView';
 
 import * as THREE from 'three';
 import { Input } from './Input';
+import { offlineUpdater } from './OfflineCache';
 import { Driving, DriverActivity, describeAssistProfile, isFullAssist, updateDrafts } from './Driving';
 import { AudioEngine, planAmbient } from './Audio';
 import { SaveStore } from '../utils/storage';
@@ -1442,6 +1443,7 @@ export class Game {
             if (newBest) this.achievements.check({ type: 'record' });
             this.ui.showResults(race, playerRacerState, newBest);
             this.hud.hide();
+            this.maybeApplyUpdate(); // 35.04: race over, update may take over
             return;
           }
 
@@ -1535,9 +1537,21 @@ export class Game {
             },
           });
           this.hud.hide();
+          this.maybeApplyUpdate(); // 35.04: race over, update may take over
         }
       }
     }
+  }
+
+  /**
+   * 35.04: apply a waiting service-worker update only once the
+   * race is finished and results are on screen — never mid-race.
+   * The worker activates on the SKIP_WAITING message and the page
+   * reloads into the new build (see OfflineCache.OfflineUpdater).
+   */
+  private maybeApplyUpdate(): void {
+    if (this.state !== 'finished') return;
+    offlineUpdater.applyUpdate();
   }
 
   private updateSkids(): void {

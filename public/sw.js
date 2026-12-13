@@ -3,18 +3,28 @@
  * asset list (tools/stamp-sw.mjs). Strategy mirrors
  * src/core/OfflineCache.ts: navigations network-first with a cached
  * shell fallback, hashed assets cache-first, the rest
- * stale-while-revalidate. Cross-origin requests pass through. */
+ * stale-while-revalidate. Cross-origin requests pass through.
+ *
+ * 35.04: updates do NOT skipWaiting. A waiting worker activates
+ * only when the page says the race is over (SKIP_WAITING message);
+ * the previous version's cache is deleted only on activate, so a
+ * rollback build can still fall back while the update waits. */
 
 const CACHE_NAME = '__APEX_CACHE_NAME__';
 const PRECACHE = __APEX_PRECACHE__;
 
 self.addEventListener('install', (event) => {
+  // 35.04: no skipWaiting here — the update waits until the page
+  // has finished the current race (see the message listener).
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE))
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    event.waitUntil(self.skipWaiting());
+  }
 });
 
 self.addEventListener('activate', (event) => {

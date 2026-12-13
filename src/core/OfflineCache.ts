@@ -53,6 +53,70 @@ export function staleCaches(names: string[], current: string): string[] {
   });
 }
 
+export type UpdateState =
+  | 'none'        // no update waiting
+  | 'waiting'     // new worker installed, not yet active
+  | 'applying'    // page asked it to take over
+  | 'unsupported';
+
+/**
+ * 35.04 update tracking: holds the registration and the waiting
+ * worker. `applyUpdate()` is called by the game only when no race
+ * is running; the worker then activates and the page reloads once.
+ */
+export class OfflineUpdater {
+  private registration: ServiceWorkerRegistration | null = null;
+  private waiting: ServiceWorker | null = null;
+  private reloadArmed = false;
+  state: UpdateState = 'none';
+  /** Test/subscribe hook: called whenever a waiting update appears. */
+  onWaiting: (() => void) | null = null;
+
+  attach(registration: ServiceWorkerRegistration | null): void {
+    this.registration = registration;
+    if (!registration) { this.state = 'unsupported'; return; }
+    if (registration.waiting) this.markWaiting(registration.waiting);
+    registration.addEventListener('updatefound', () => {
+      const worker = registration.installing;
+      if (!worker) return;
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && registration.waiting) {
+          this.markWaiting(registration.waiting);
+        }
+      });
+    });
+  }
+
+  private markWaiting(worker: ServiceWorker): void {
+    this.waiting = worker;
+    this.state = 'waiting';
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && !this.reloadArmed) {
+      this.reloadArmed = true;
+      const onControllerChange = () => {
+        // New worker controls the page: reload into the new build
+        // exactly once. The game calls applyUpdate() only between
+        // races, so this never interrupts a race.
+        try { window.location.reload(); } catch { /* headless/test env */ }
+      };
+      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    }
+    this.onWaiting?.();
+  }
+
+  hasUpdate(): boolean { return this.state === 'waiting' && this.waiting !== null; }
+
+  /** Ask the waiting worker to activate. Call only outside a race. */
+  applyUpdate(): boolean {
+    if (!this.hasUpdate() || !this.waiting) return false;
+    this.state = 'applying';
+    this.waiting.postMessage({ type: 'SKIP_WAITING' });
+    return true;
+  }
+}
+
+/** Shared updater wired by registerOfflineCore(), read by the game. */
+export const offlineUpdater = new OfflineUpdater();
+
 /**
  * Register the worker from the page (production builds only).
  * Returns the registration or null when unsupported; never throws —
@@ -63,7 +127,9 @@ export async function registerOfflineCore(appVersion: string): Promise<ServiceWo
   const env = (import.meta as { env?: { DEV?: boolean } }).env;
   if (env?.DEV) return null;
   try {
-    return await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    const registration = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    offlineUpdater.attach(registration);
+    return registration;
   } catch {
     return null;
   }

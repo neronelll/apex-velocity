@@ -792,4 +792,13 @@
 - Ограничения: IndexedDB в среде тестов нет — запись IndexedDB-first не наблюдалась вживую; recovery-подсказки API не выведены в UI (35.04).
 - Откат: откатить перечисленные файлы; ключи резервов остаются, старые профили читаются.
 - Следующий ID: 35.04.
+## 2026-12-13 · 35.04 принята (обновление и откат)
+
+- Ветка freebuff/48866f23c4db4c6a2f7e6a82, исходный SHA 7723f9c. Файлы: `public/sw.js` (install без skipWaiting; LISTEN на SKIP_WAITING → skipWaiting; старые кеши чистятся только на activate), `src/core/OfflineCache.ts` (OfflineUpdater: waiting-отслеживание, applyUpdate один раз, controllerchange → reload один раз; синглтон offlineUpdater в registerOfflineCore), `src/core/Game.ts` (maybeApplyUpdate только в finished, вызовы из обеих веток результатов), `tests/update-rollout.test.ts`, отчёт [35.04](../qa/35.04/report.md).
+- До изменения: воркер активировался сразу при install и мог прервать гонку; старая версия кеша удалялась немедленно.
+- После: обновление ждёт конца гонки; пока ждёт, предыдущая версия и её кеш целы (окно отката); профиль откатывается резервом 35.03.
+- Проверки: `tests/update-rollout.test.ts` 7/7, offline-core/worker зелёные, `npm run typecheck` 0, `npm run build` 0.
+- Ограничения: живая чистая установка и переход между опубликованными сборками в браузере не наблюдались (нет Chromium); UI-нотиса об обновлении нет.
+- Откат: откатить перечисленные файлы; кеши и профиль не страдают.
+- Следующий ID: 36.01.
 
