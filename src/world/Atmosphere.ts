@@ -102,9 +102,9 @@ export class Rain {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', this.vertices);
     this.lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
-      color: 0xb7d4ff,
+      color: 0xcfe2ff,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.46,
       depthWrite: false,
     }));
     this.lines.frustumCulled = false;

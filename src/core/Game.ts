@@ -16,7 +16,7 @@ import { buildTrackHints, setStartLightsGreen, setStartLightsOff, setStartLights
 import { circuitReflections } from '../world/Reflections';
 import { ContactShadows } from '../world/ContactShadows';
 import { updateRivalVisibility } from '../systems/RivalVisibility';
-import { Environment } from '../world/Environment';
+import { Environment, buildHeadlight } from '../world/Environment';
 import { Cockpit } from '../entities/Cockpit';
 import { Car, nextLodDetail } from '../entities/Car';
 import { FixedStepClock, FIXED_STEP } from '../sim/FixedStep';
@@ -671,10 +671,10 @@ export class Game {
     if (config.timeTrial) this.setupGhost();
 
     // Headlights make night circuits readable and look good on the road.
-    if (this.renderer && this.quality > 1 && trackSpec.theme.night) {
-      const head = new THREE.SpotLight(0xd6e6ff, 110, 80, 0.6, 0.6, 1.2);
-      head.position.set(0, 1.2, 2.6);
-      head.target.position.set(0, -1.6, 20);
+    // Kept on level 1 too: the auto watchdog drops to 1 on weak GPUs, and a
+    // night race without a cone is unreadable.
+    if (this.renderer && this.quality >= 1 && trackSpec.theme.night) {
+      const head = buildHeadlight();
       player.group.add(head);
       player.group.add(head.target);
     }

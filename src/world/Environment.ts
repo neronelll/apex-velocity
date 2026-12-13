@@ -13,6 +13,18 @@ import {
 import { Rng } from '../utils/math';
 import { buildSky, Rain } from './Atmosphere';
 
+/**
+ * Headlight rig for night circuits (33.04). Mounted on the player car so the
+ * cone follows the nose; the wet asphalt picks it up through its low
+ * roughness. Kept cheap: one spot light per night race.
+ */
+export function buildHeadlight(): THREE.SpotLight {
+  const light = new THREE.SpotLight(0xd6e6ff, 110, 80, 0.6, 0.6, 1.2);
+  light.position.set(0, 1.2, 2.6);
+  light.target.position.set(0, -1.6, 20);
+  return light;
+}
+
 export class Environment {
   readonly group = new THREE.Group();
   readonly sun: THREE.DirectionalLight;

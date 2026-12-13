@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { getTrack } from '../src/data/tracks';
 import { Track } from '../src/world/Track';
 import { buildCircuit } from '../src/world/TrackBuilder';
-import { Environment } from '../src/world/Environment';
+import { Environment, buildHeadlight } from '../src/world/Environment';
+import { Rain } from '../src/world/Atmosphere';
 import { SkidMarks } from '../src/systems/SkidMarks';
 import { ensureCanvasStub } from '../tools/test-stand';
 
@@ -97,6 +98,39 @@ describe('09.05 light and surface (base profile = medium, quality 2)', () => {
     expect(m.polygonOffsetFactor).toBeLessThan(-1);
     expect(skids.mesh.renderOrder).toBeGreaterThan(0);
     skids.dispose();
+  }, 300000);
+
+  it('night rain race (33.04): headlight cone, visible rain and a glossy wet road', () => {
+    ensureCanvasStub();
+    const light = buildHeadlight();
+    expect(light).toBeInstanceOf(THREE.SpotLight);
+    expect(light.distance).toBeGreaterThanOrEqual(80);
+    expect(light.intensity).toBeGreaterThanOrEqual(100);
+    expect(light.angle).toBeGreaterThan(0.5);
+    expect(light.target.position.z).toBeGreaterThan(10);
+
+    const rain = new Rain();
+    const rainMat = rain.lines.material as THREE.LineBasicMaterial;
+    expect(rainMat.opacity).toBeGreaterThanOrEqual(0.42);
+    expect(rain.lines.visible).toBe(true);
+    rain.dispose();
+
+    const wetTrack = new Track(getTrack('tokyo-spiral'));
+    const dryTrack = new Track(getTrack('costa-aurora'));
+    const wet = new Environment(wetTrack, new THREE.Scene());
+    const dry = new Environment(dryTrack, new THREE.Scene());
+    const wetRoad = meshNamed(buildCircuit(wetTrack), 'road').material as THREE.MeshStandardMaterial;
+    const dryRoad = meshNamed(buildCircuit(dryTrack), 'road').material as THREE.MeshStandardMaterial;
+    // Wet asphalt is glossy and mirror-like; dry asphalt stays rough.
+    expect(wetRoad.roughness).toBeLessThan(0.5);
+    expect(wetRoad.metalness).toBeGreaterThan(dryRoad.metalness * 3);
+    expect(wetRoad.envMapIntensity).toBeGreaterThan(dryRoad.envMapIntensity * 1.5);
+    expect(wet.sun.intensity).toBeLessThan(dry.sun.intensity);
+    let streaks = 0;
+    wet.group.traverse((o) => { if (o instanceof THREE.LineSegments) streaks++; });
+    let dryStreaks = 0;
+    dry.group.traverse((o) => { if (o instanceof THREE.LineSegments) dryStreaks++; });
+    expect(streaks).toBeGreaterThan(dryStreaks);
   }, 300000);
 
   it('fog agrees with the sky haze and stays light at braking distance on the base profile', () => {
