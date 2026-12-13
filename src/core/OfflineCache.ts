@@ -67,7 +67,6 @@ export type UpdateState =
 export class OfflineUpdater {
   private registration: ServiceWorkerRegistration | null = null;
   private waiting: ServiceWorker | null = null;
-  private reloadArmed = false;
   state: UpdateState = 'none';
   /** Test/subscribe hook: called whenever a waiting update appears. */
   onWaiting: (() => void) | null = null;
@@ -75,14 +74,16 @@ export class OfflineUpdater {
   attach(registration: ServiceWorkerRegistration | null): void {
     this.registration = registration;
     if (!registration) { this.state = 'unsupported'; return; }
-    if (registration.waiting) this.markWaiting(registration.waiting);
+    const checkWaiting = () => {
+      if (registration.active === null || !registration.waiting) return;
+      this.markWaiting(registration.waiting);
+    };
+    checkWaiting();
     registration.addEventListener('updatefound', () => {
       const worker = registration.installing;
       if (!worker) return;
       worker.addEventListener('statechange', () => {
-        if (worker.state === 'installed' && registration.waiting) {
-          this.markWaiting(registration.waiting);
-        }
+        if (worker.state === 'installed') checkWaiting();
       });
     });
   }
@@ -90,16 +91,6 @@ export class OfflineUpdater {
   private markWaiting(worker: ServiceWorker): void {
     this.waiting = worker;
     this.state = 'waiting';
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && !this.reloadArmed) {
-      this.reloadArmed = true;
-      const onControllerChange = () => {
-        // New worker controls the page: reload into the new build
-        // exactly once. The game calls applyUpdate() only between
-        // races, so this never interrupts a race.
-        try { window.location.reload(); } catch { /* headless/test env */ }
-      };
-      navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
-    }
     this.onWaiting?.();
   }
 
@@ -109,6 +100,13 @@ export class OfflineUpdater {
   applyUpdate(): boolean {
     if (!this.hasUpdate() || !this.waiting) return false;
     this.state = 'applying';
+    // A first install can briefly look like a waiting update. clients.claim()
+    // must not reload the menu or a race already in progress.
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        window.location.reload();
+      }, { once: true });
+    }
     this.waiting.postMessage({ type: 'SKIP_WAITING' });
     return true;
   }

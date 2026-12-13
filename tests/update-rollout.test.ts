@@ -1,7 +1,7 @@
 /** 35.04: deferred worker activation, old cache kept while waiting,
  *  page-side updater posts only on request, Game applies only in
  *  the finished state, and update/rollback paths are documented. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 // @ts-ignore node types are not installed for tools/tests typecheck
 import { readFileSync as rf } from 'node:fs';
 import { OfflineUpdater, offlineUpdater, cacheName, staleCaches } from '../src/core/OfflineCache';
@@ -15,6 +15,7 @@ function fakeWorker() {
 function fakeRegistration(waiting: unknown) {
   return {
     waiting,
+    active: fakeWorker(),
     installing: null,
     listeners: {} as Record<string, () => void>,
     addEventListener(name: string, fn: () => void) { this.listeners[name] = fn; },
@@ -78,5 +79,39 @@ describe('35.04 wiring in Game', () => {
     expect(src).toContain('offlineUpdater.applyUpdate()');
     // both finish paths call it
     expect(src.match(/maybeApplyUpdate\(\)/g)?.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('first visit and race loading', () => {
+  it('only reloads once for an explicitly applied update', () => {
+    const events = new EventTarget();
+    const reload = vi.fn();
+    vi.stubGlobal('navigator', { serviceWorker: events });
+    vi.stubGlobal('window', { location: { reload } });
+    try {
+      const updater = new OfflineUpdater();
+      updater.attach(fakeRegistration(fakeWorker()) as never);
+      events.dispatchEvent(new Event('controllerchange'));
+      expect(reload).not.toHaveBeenCalled();
+      expect(updater.applyUpdate()).toBe(true);
+      events.dispatchEvent(new Event('controllerchange'));
+      events.dispatchEvent(new Event('controllerchange'));
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores a transient waiting worker during a fresh install', () => {
+    const updater = new OfflineUpdater();
+    const reg = fakeRegistration(fakeWorker());
+    updater.attach({ ...reg, active: null } as never);
+    expect(updater.hasUpdate()).toBe(false);
+  });
+
+  it('lets the active screen control loading visibility', () => {
+    const tag = read('index.html', 'utf8').match(/<div id="screen-loading"[^>]*>/)?.[0];
+    expect(tag).toBeDefined();
+    expect(tag).not.toMatch(/\bhidden\b/);
   });
 });
