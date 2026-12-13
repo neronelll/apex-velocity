@@ -204,6 +204,12 @@ export interface GameSettings {
   comfortFlashes?: boolean;
   /** 10.05 comfort: haptic vibration where the device supports it. */
   comfortVibration?: boolean;
+  /** 34.03 tilt steering: on/off, neutral angle and full-lock angle (deg). */
+  tiltEnabled?: boolean;
+  tiltNeutralDeg?: number;
+  tiltFullLockDeg?: number;
+  /** 34.03 touch layout for both hands: standard or mirrored clusters. */
+  touchLayout?: 'standard' | 'mirrored';
 }
 
 export interface PlayerStats {

@@ -82,6 +82,10 @@ export class HUD {
   private wrongWay = el('wrong-way');
   private flashBox = el('race-flash');
   private hintBar = el('hint-bar');
+  private tutorialPromptBox: HTMLElement | null = document.getElementById('tutorial-prompt');
+  private tutorialSkipBtn: HTMLButtonElement | null =
+    document.getElementById('tutorial-skip') as HTMLButtonElement | null;
+  private tutorialShown = '';
 
   private minimap: Minimap;
   private dash: RaceDash | null = null;
@@ -181,6 +185,27 @@ export class HUD {
     this.lastBoost = -1;
     this.marker.hidden = true;
     this.dash?.reset();
+  }
+
+  /** First-lap tutorial prompt (34.02): text, or null to hide. The skip
+   *  button is wired by Game (it owns the save). */
+  showTutorialPrompt(text: string | null, onSkip?: () => void): void {
+    if (!this.tutorialPromptBox) return;
+    if (onSkip && this.tutorialSkipBtn) {
+      this.tutorialSkipBtn.onclick = onSkip;
+    }
+    if (!text) {
+      this.tutorialPromptBox.hidden = true;
+      if (this.tutorialSkipBtn) this.tutorialSkipBtn.hidden = true;
+      this.tutorialShown = '';
+      return;
+    }
+    if (this.tutorialShown !== text) {
+      this.tutorialPromptBox.textContent = text;
+      this.tutorialShown = text;
+    }
+    this.tutorialPromptBox.hidden = false;
+    if (this.tutorialSkipBtn) this.tutorialSkipBtn.hidden = false;
   }
 
   flash(text: string): void {

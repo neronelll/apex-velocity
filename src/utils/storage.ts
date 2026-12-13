@@ -4,6 +4,7 @@ import type { CarUpgrades, CareerState, Difficulty, GameSettings, PlayerStats, R
 import { UPGRADE_DEFS } from '../data/upgrades';
 import { isRulesetId, rulesetFromProfile } from '../sim/Ruleset';
 import { storeDamage } from '../sim/Damage';
+import { sanitizeTilt } from '../core/Tilt';
 
 /** Storage failed (quota, private mode, unavailable). The game keeps running
  *  on the in-memory save; the UI shows `warning` and offers an export. */
@@ -35,8 +36,8 @@ function freshDefaults(): SaveData {
     schemaVersion: SAVE_SCHEMA,
     bestLaps: {}, bestPositions: {}, lastCar: 'vipr', lastTrack: 'costa-aurora',
     difficulty: 'pro', laps: 3, volume: 0.7, fxEnabled: true, races: 0, wins: 0,
-    money: 500, upgrades: {}, career: null, paints: {}, achievements: [],
-    paidRaceIds: [], damage: {},
+    money: 500,     upgrades: {}, career: null, paints: {}, achievements: [],
+    paidRaceIds: [], damage: {}, tutorial: {},
     stats: emptyStats(), settings: defaultSettings(),
   };
 }
@@ -69,6 +70,16 @@ function sanitizeDamage(raw: unknown): Record<string, number> {
     const d = storeDamage(value);
     if (d > 0) out[carId] = d;
   }
+  return out;
+}
+
+/** Tutorial outcome (34.02): only the two flags survive, anything else is dropped. */
+function sanitizeTutorial(raw: unknown): { done?: boolean; skipped?: boolean } {
+  if (!raw || typeof raw !== 'object') return {};
+  const src = raw as Record<string, unknown>;
+  const out: { done?: boolean; skipped?: boolean } = {};
+  if (src.done === true) out.done = true;
+  if (src.skipped === true) out.skipped = true;
   return out;
 }
 
@@ -113,6 +124,16 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
   if (typeof settings.comfortShake !== 'boolean') settings.comfortShake = true;
   if (typeof settings.comfortFlashes !== 'boolean') settings.comfortFlashes = true;
   if (typeof settings.comfortVibration !== 'boolean') settings.comfortVibration = true;
+  // 34.03 tilt + layout: sanitized once here, the single load boundary.
+  const tilt = sanitizeTilt({
+    neutralDeg: settings.tiltNeutralDeg,
+    fullLockDeg: settings.tiltFullLockDeg,
+    enabled: settings.tiltEnabled,
+  });
+  settings.tiltEnabled = tilt.enabled;
+  settings.tiltNeutralDeg = tilt.neutralDeg;
+  settings.tiltFullLockDeg = tilt.fullLockDeg;
+  if (settings.touchLayout !== 'standard' && settings.touchLayout !== 'mirrored') settings.touchLayout = 'standard';
   const stats = { ...emptyStats(), ...(parsed.stats ?? {}) };
   stats.tracksWon = Array.isArray(stats.tracksWon) ? stats.tracksWon.filter((t) => typeof t === 'string') : [];
   return {
@@ -130,6 +151,7 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
     money: parsed.money === undefined ? 500 : clampInt(Number(parsed.money) || 0, 0, 1_000_000_000, 0),
     upgrades: sanitizeUpgrades(parsed.upgrades),
     damage: sanitizeDamage(parsed.damage),
+    tutorial: sanitizeTutorial(parsed.tutorial),
     career: sanitizeCareer(parsed.career),
     paints: sanitizePaints(parsed.paints),
     achievements: Array.isArray(parsed.achievements) ? parsed.achievements.filter((a) => typeof a === 'string') : [],
@@ -230,6 +252,8 @@ export interface SaveData {
   paidRaceIds: string[];
   /** Per-car damage carried between Circuit events (31.05), 0..1. */
   damage: Record<string, number>;
+  /** First-lap tutorial outcome (34.02): done or skipped keeps it off later laps. */
+  tutorial?: { done?: boolean; skipped?: boolean };
   upgrades: Record<string, CarUpgrades>;
   career: CareerState | null;
   paints: Record<string, number>;
@@ -278,6 +302,7 @@ const DEFAULTS: SaveData = {
   money: 500,
   paidRaceIds: [],
   damage: {},
+  tutorial: {},
   upgrades: {},
   career: null,
   paints: {},
@@ -506,6 +531,16 @@ export class SaveStore {
     const d = storeDamage(damage);
     if (d > 0) this.data.damage[carId] = d;
     else delete this.data.damage[carId];
+  }
+
+  /** First-lap tutorial outcome (34.02). */
+  getTutorial(): { done?: boolean; skipped?: boolean } {
+    return this.data.tutorial ?? {};
+  }
+
+  setTutorial(outcome: { done?: boolean; skipped?: boolean }): void {
+    this.data.tutorial = { ...outcome };
+    this.save();
   }
 
   setBestPosition(trackId: string, pos: number): void {

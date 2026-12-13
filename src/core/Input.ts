@@ -62,6 +62,10 @@ export class Input {
 
   /** Analog steering smoothing so keyboard input feels like a stick. */
   steerValue = 0;
+  /** 34.03 tilt steering, fed by Game from DeviceOrientation (-1..1, 0 off). */
+  tiltValue = 0;
+  /** Whether the tilt source is currently providing steering. */
+  tiltActive = false;
   /** Frames since a boost key was pressed, used for edge detection. */
   boostPressed = false;
   boostReleased = false;
@@ -194,6 +198,13 @@ export class Input {
     if (this.isDown('right')) steerTarget += 1;
     const touchSteer = (this.isTouchDown('right') ? 1 : 0) - (this.isTouchDown('left') ? 1 : 0);
     if (touchSteer !== 0) steerSource = 'touch';
+    // 34.03: tilt is an extra steering source for phones. Buttons still
+    // win when held; tilt only fills an otherwise neutral stick, so a
+    // thumb tap never fights the lean.
+    if (touchSteer === 0 && this.tiltActive && Math.abs(this.tiltValue) > 0.001) {
+      steerTarget = clamp(this.tiltValue, -1, 1);
+      steerSource = 'touch';
+    }
     if (Math.abs(pad.steer) > 0.12) {
       steerTarget = clamp(pad.steer, -1, 1);
       steerSource = 'gamepad';
@@ -241,6 +252,10 @@ export class Input {
   reset(): void {
     this.steerValue = 0;
     this.nitroPulse = 0;
+    // 34.03: held tilt must not steer the car through a pause/restart;
+    // the next sensor event re-feeds the lean.
+    this.tiltValue = 0;
+    this.tiltActive = false;
     this.keys.clear();
     this.touch.clear();
     this.prevKeys.clear();

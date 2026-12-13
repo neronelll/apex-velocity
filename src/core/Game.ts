@@ -40,6 +40,11 @@ import { SessionCounter } from './GameState';
 import { SkidMarks, skidActive } from '../systems/SkidMarks';
 import { GhostCar, GhostRecorder } from '../systems/Ghost';
 import { HUD } from '../ui/HUD';
+import { calibrateTilt, tiltSteer, type TiltCalibration } from './Tilt';
+import {
+  newTutorialState, skipTutorial, tickTutorial, tutorialFinished,
+  type TutorialFacts, type TutorialState,
+} from '../ui/Tutorial';
 import { UIManager } from '../ui/UIManager';
 import { CareerUI } from '../ui/CareerUI';
 import { ProfileUI } from '../ui/ProfileUI';
@@ -177,6 +182,14 @@ export class Game {
   private quality = 3;
   private fpsAvg = 60;
   private qualityCooldown = 0;
+  /** First-lap tutorial (34.02): the step machine and its frame facts. */
+  private tutorial: TutorialState = newTutorialState();
+  private tutorialActive = false;
+  private tutorialPrevPosition = 0;
+  private tutorialDistanceM = 0;
+  /** 34.03 tilt calibration + last gamma; null gamma = no sensor yet. */
+  private tiltCal: TiltCalibration = { neutralDeg: 0, fullLockDeg: 22, enabled: false };
+  private tiltGamma: number | null = null;
 
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -304,11 +317,26 @@ export class Game {
     });
     document.getElementById('touch-flip')?.addEventListener('click', () => {
       const layout = this.input.toggleTouchLayout();
+      this.save.data.settings.touchLayout = layout;
+      this.save.save();
       this.hud.flash(layout === 'mirrored' ? 'CONTROLS MIRRORED' : 'CONTROLS STANDARD');
     });
     this.input.onTouchLayoutChange((layout) => {
       this.touchControls?.classList.toggle('mirrored', layout === 'mirrored');
     });
+    // 34.03: restore the saved hand layout and tilt calibration.
+    // Tilt is opt-in (sensor permission where required) and only
+    // fills a neutral stick; buttons stay the main control.
+    const savedLayout = this.save.data.settings.touchLayout;
+    if (savedLayout === 'mirrored') this.input.setTouchLayout('mirrored');
+    this.tiltCal = {
+      neutralDeg: this.save.data.settings.tiltNeutralDeg ?? 0,
+      fullLockDeg: this.save.data.settings.tiltFullLockDeg ?? 22,
+      enabled: this.save.data.settings.tiltEnabled === true,
+    };
+    if (this.tiltCal.enabled && typeof window !== 'undefined' && 'addEventListener' in window) {
+      window.addEventListener('deviceorientation', this.onTiltEvent);
+    }
 
     this.buildShowcase(this.ui.selection.trackId);
     this.ui.navigateTo('title');
@@ -608,6 +636,13 @@ export class Game {
           }
           this.hud.setExpert(!!this.save.data.settings.expertHud);
           this.hud.show();
+          // 34.02: a first-ever race (and the first lap) runs the tutorial.
+          // A finished/skipped save never starts it again; skipping and
+          // finishing are saved so the prompts stay off on later races.
+          this.tutorial = newTutorialState();
+          this.tutorialActive = !tutorialFinished(this.save.getTutorial()) && !config.timeTrial;
+          this.tutorialPrevPosition = 0;
+          this.tutorialDistanceM = 0;
           if (this.profileMode === 'nohud') document.getElementById('hud')?.classList.add('hidden');
           if (this.profileMode === 'nofx') { this.fxEnabled = false; this.setQuality(0); }
           this.hud.resetTransient();
@@ -956,6 +991,49 @@ export class Game {
     this.startRace(config);
   }
 
+  /** 34.02: skip the first-lap tutorial; the choice is saved once. */
+  private skipTutorial(): void {
+    if (!this.tutorialActive || this.tutorial.skipped) return;
+    skipTutorial(this.tutorial);
+    this.tutorialActive = false;
+    this.hud.showTutorialPrompt(null);
+    this.save.setTutorial({ skipped: true });
+  }
+
+  // ================================================================ tilt (34.03)
+  /** Feed the lean into Input; buttons still win when held. */
+  private onTiltEvent = (event: DeviceOrientationEvent): void => {
+    this.tiltGamma = typeof event.gamma === 'number' && Number.isFinite(event.gamma) ? event.gamma : null;
+    const steer = tiltSteer(this.tiltGamma, this.tiltCal);
+    this.input.tiltValue = steer;
+    this.input.tiltActive = this.tiltCal.enabled && this.tiltGamma !== null;
+  };
+
+  /** Enable/disable tilt and persist it. Returns false when no sensor path exists. */
+  setTiltEnabled(enabled: boolean): boolean {
+    this.tiltCal.enabled = enabled;
+    if (enabled && typeof window !== 'undefined' && 'addEventListener' in window) {
+      window.addEventListener('deviceorientation', this.onTiltEvent);
+    }
+    this.save.data.settings.tiltEnabled = enabled;
+    this.save.save();
+    if (!enabled) {
+      this.input.tiltValue = 0;
+      this.input.tiltActive = false;
+    }
+    return enabled;
+  }
+
+  /** Capture the current lean as neutral and persist it. */
+  calibrateTiltHere(): boolean {
+    if (this.tiltGamma === null) return false;
+    this.tiltCal = calibrateTilt(this.tiltGamma, this.tiltCal);
+    this.save.data.settings.tiltNeutralDeg = this.tiltCal.neutralDeg;
+    this.save.data.settings.tiltFullLockDeg = this.tiltCal.fullLockDeg;
+    this.save.save();
+    return true;
+  }
+
   quitToMenu(): void {
     this.sessions.cancel();
     this.state = 'menu';
@@ -1264,6 +1342,37 @@ export class Game {
 
     // ---------------- hud + speed effects ----------------
     const playerRacer = race.player;
+    // 34.02: first-lap tutorial ticks on real driving facts only while
+    // racing. A pause stops the ticks, so the step and its partial hold
+    // survive the pause and the prompt returns on resume. Gaining a
+    // place closes the overtake step; finishing saves the outcome once.
+    if (racing && playerRacer) {
+      const position = playerRacer.position;
+      this.tutorialDistanceM += Math.hypot(player.velocity.x, player.velocity.z) * dt;
+      if (this.tutorialActive && !this.tutorial.done && !this.tutorial.skipped) {
+        const facts: TutorialFacts = {
+          input: playerInput,
+          speedKmh: t.speedKmh,
+          slip: clamp(t.slip, 0, 1),
+          draft: clamp(player.draft, 0, 1),
+          gainedPlace:
+            this.tutorialPrevPosition > 0 && position < this.tutorialPrevPosition,
+          nitroActive: t.boostActive,
+          distanceM: this.tutorialDistanceM,
+        };
+        const prompt = tickTutorial(this.tutorial, facts, dt);
+        this.hud.showTutorialPrompt(prompt, () => this.skipTutorial());
+        if (this.tutorial.done) {
+          this.tutorialActive = false;
+          this.save.setTutorial({ done: true });
+        }
+      } else if (this.tutorialActive) {
+        this.hud.showTutorialPrompt(null);
+      }
+      this.tutorialPrevPosition = position;
+    } else if (!racing) {
+      this.hud.showTutorialPrompt(null);
+    }
     this.dashElapsed += dt;
     if (playerRacer && (this.dashElapsed >= 1/30 || t.driftBanked || t.driftLost)) {
       this.hud.update(this.dashElapsed, race, playerRacer);

@@ -588,6 +588,42 @@ body {
   opacity: 0;
 }
 
+/* First-lap tutorial prompt (34.02): centred above the hint bar so it
+   stays readable over the road without covering the car. */
+.tutorial-prompt {
+  position: absolute;
+  bottom: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(8, 14, 22, 0.78);
+  border: 1px solid rgba(198, 255, 46, 0.55);
+  color: #e8f4ff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tutorial-prompt[hidden] {
+  display: none;
+}
+
+.tutorial-skip {
+  position: absolute;
+  bottom: 64px;
+  right: 16px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(8, 14, 22, 0.6);
+  border: 1px solid rgba(232, 244, 255, 0.35);
+  color: rgba(232, 244, 255, 0.85);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
 /* ============================================================
    SCREENS
    ============================================================ */

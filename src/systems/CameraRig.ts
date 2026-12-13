@@ -47,6 +47,41 @@ export function cameraFx(fx: boolean, comfort?: ComfortFx): { rumbleOn: boolean;
 
 export const CAMERA_MODES: CameraMode[] = ['chase', 'cockpit', 'far', 'hood', 'side'];
 
+/**
+ * Per-view seating (34.01): base back/height/look distances in metres and
+ * the extra offsets that keep the same framing in a portrait window,
+ * where the horizontal field of view is narrow. Each view has its own
+ * seat instead of one shared offset.
+ */
+export interface ViewSeat {
+  /** Distance behind the car on the track frame (negative = ahead of it). */
+  backM: number;
+  /** Height above the track surface (chase/far) or above the car (hood/cockpit/side). */
+  heightM: number;
+  /** Look-ahead distance along the track, metres. */
+  lookM: number;
+  /** Extra back distance in portrait. */
+  portraitBackM: number;
+  /** Extra height in portrait. */
+  portraitHeightM: number;
+  /** Extra look-ahead in portrait. */
+  portraitLookM: number;
+  /**
+   * Lowest horizontal field of view kept in a portrait window, degrees.
+   * A portrait phone shrinks the horizontal view to a slit; the on-car
+   * views widen their vertical FOV so the corner ahead stays visible.
+   */
+  minHorizontalFovDeg: number;
+}
+
+export const VIEW_SEATS: Record<CameraMode, ViewSeat> = {
+  chase: { backM: 5.56, heightM: 1.93, lookM: 6, portraitBackM: 2.65, portraitHeightM: 0.85, portraitLookM: 1.5, minHorizontalFovDeg: 0 },
+  far: { backM: 12.5, heightM: 5.6, lookM: 8, portraitBackM: 3.4, portraitHeightM: 1.6, portraitLookM: 3, minHorizontalFovDeg: 0 },
+  cockpit: { backM: -0.16, heightM: 1.13, lookM: 24, portraitBackM: 0, portraitHeightM: 0.12, portraitLookM: 6, minHorizontalFovDeg: 46 },
+  hood: { backM: -0.88, heightM: 1.15, lookM: 24, portraitBackM: 0, portraitHeightM: 0.1, portraitLookM: 5, minHorizontalFovDeg: 48 },
+  side: { backM: 0, heightM: 3.2, lookM: 0, portraitBackM: 0, portraitHeightM: 0.45, portraitLookM: 0, minHorizontalFovDeg: 0 },
+};
+
 /** Minimum height of the camera above the track surface, per mode. */
 const MIN_GROUND_CLEARANCE: Record<CameraMode, number> = {
   chase: 0.9,
@@ -60,6 +95,7 @@ const MIN_GROUND_CLEARANCE: Record<CameraMode, number> = {
 const OCCLUSION_LIFT_MAX = 4.5;
 /** How far along the camera->car segment the occlusion test samples. */
 const OCCLUSION_SAMPLES = 8;
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 export class CameraRig {
   readonly camera: THREE.PerspectiveCamera;
@@ -107,6 +143,8 @@ export class CameraRig {
     const gate = cameraFx(fx, comfort);
     const speedKmh = car.telemetry.speedKmh;
     const speedRatio = clamp(speedKmh / 320, 0, 1);
+    // 0 in landscape, 1 in a tall portrait window (34.01).
+    const portrait = clamp((1.45 - this.camera.aspect) / 1.05, 0, 1);
     // Look-ahead: steer input + upcoming curvature point the camera into the turn.
     this.smoothedSteer = damp(this.smoothedSteer, clamp(car.telemetry.steer ?? 0, -1, 1), 8, dt);
     this.smoothedCurve = damp(this.smoothedCurve, clamp((car.telemetry.curvatureAhead ?? 0) * 90, -1, 1), 5, dt);
@@ -155,49 +193,64 @@ export class CameraRig {
         // Hood view follows the chassis exactly (it is bolted to the car);
         // slope comes from the car height itself.
         const cockpit = this.mode === 'cockpit';
-        desiredPos = carPos.clone().addScaledVector(chassisFwd, cockpit ? 0.16 : 0.88);
-        desiredPos.y = carPos.y + (cockpit ? 1.13 : 1.15);
-        desiredLook = carPos.clone().addScaledVector(chassisFwd, 24);
+        const seat = VIEW_SEATS[this.mode];
+        const forward = -seat.backM;
+        const look = seat.lookM + portrait * seat.portraitLookM;
+        desiredPos = carPos.clone().addScaledVector(chassisFwd, forward);
+        desiredPos.y = carPos.y + seat.heightM + portrait * seat.portraitHeightM;
+        // 34.01: in a slide the on-car views turn part-way back toward
+        // the road tangent, so the trajectory centre stays in the narrow
+        // frame instead of swinging out with the chassis.
+        const roadFwd = new THREE.Vector3(proj.tangent.x, 0, proj.tangent.z);
+        if (roadFwd.lengthSq() < 1e-6) roadFwd.copy(chassisFwd);
+        roadFwd.normalize();
+        const against = roadFwd.dot(chassisFwd) < 0 ? WORLD_UP.clone().multiplyScalar(-1) : WORLD_UP;
+        void against;
+        const lookDir = chassisFwd.clone().lerp(roadFwd, this.velBlend * 0.75).normalize();
+        desiredLook = carPos.clone().addScaledVector(lookDir, look);
         const rise = track.positionAt(proj.along + 12, proj.lateral).y - proj.surfaceY;
         desiredLook.y = desiredPos.y + clamp(rise * 2, -3.2, 3.2) - (cockpit ? 1.18 : 1.55);
         followLambda = 26;
-        lookAhead = 24;
+        lookAhead = look;
         break;
       }
       case 'far': {
-        const back = 12.5;
+        const seat = VIEW_SEATS.far;
+        const back = seat.backM + portrait * seat.portraitBackM;
         const along = proj.along - back;
         const lat = clamp(proj.lateral, -track.halfWidth * 0.6, track.halfWidth * 0.6) - lookBias * 1.2 - Math.sin(slip) * back * this.velBlend * 0.7;
         desiredPos = track.positionAt(along, lat);
-        desiredPos.y += 5.6 + speedRatio * 0.6;
-        desiredLook = track.positionAt(proj.along + lookAhead + speedRatio * 6, lat * 0.4 + lookBias * 2.0 + Math.sin(slip) * 4 * this.velBlend);
+        desiredPos.y += seat.heightM + speedRatio * 0.6 + portrait * seat.portraitHeightM;
+        desiredLook = track.positionAt(proj.along + lookAhead + portrait * seat.portraitLookM + speedRatio * 6, lat * 0.4 + lookBias * 2.0 + Math.sin(slip) * 4 * this.velBlend);
         desiredLook.y += 1.4;
         followLambda = 5;
         break;
       }
       case 'side': {
         const angle = this.orbit;
+        const seat = VIEW_SEATS.side;
         // 32.02: keep the orbit over the road. An 11–14 m radius put the
         // camera at the barrier line on a tight corner, inside the trees
         // and rocks beside the track; the car's line already fills the
-        // frame from inside the road width.
-        const radius = Math.min(11 + speedRatio * 3, track.halfWidth * 0.85);
+        // frame from inside the road width. 34.01: a portrait window is
+        // narrower, so the orbit tightens to keep the car large in frame.
+        const radius = Math.min(11 + speedRatio * 3, track.halfWidth * 0.85) * (1 - portrait * 0.12);
         desiredPos = carPos
           .clone()
           .addScaledVector(chassisFwd, Math.cos(angle) * radius)
           .addScaledVector(chassisRight, Math.sin(angle) * radius)
-          .add(new THREE.Vector3(0, 3.2, 0));
+          .add(new THREE.Vector3(0, seat.heightM + portrait * seat.portraitHeightM, 0));
         desiredLook = carPos.clone().add(new THREE.Vector3(0, 1, 0));
         followLambda = 4;
         break;
       }
       default: {
-        const portrait = clamp((1.45 - this.camera.aspect) / 1.05, 0, 1);
-        const back = 5.56 + 0.24 * speedRatio + portrait * 2.65;
+        const seat = VIEW_SEATS.chase;
+        const back = seat.backM + 0.24 * speedRatio + portrait * seat.portraitBackM;
         const lat = proj.lateral - lookBias * 0.34 - Math.sin(slip) * back * this.velBlend * 0.52;
         desiredPos = track.positionAt(proj.along - back, lat);
-        desiredPos.y += 1.93 + speedRatio * 0.14 + portrait * 0.85;
-        desiredLook = track.positionAt(proj.along + 6 + speedRatio * 3,
+        desiredPos.y += seat.heightM + speedRatio * 0.14 + portrait * seat.portraitHeightM;
+        desiredLook = track.positionAt(proj.along + seat.lookM + portrait * seat.portraitLookM + speedRatio * 3,
           proj.lateral * 0.95 + lookBias * 1.35 + Math.sin(slip) * 1.5 * this.velBlend);
         desiredLook.y += 0.88 + portrait * 0.2;
         followLambda = 9;
@@ -285,7 +338,15 @@ export class CameraRig {
     const nitroOn = gate.flashOn && car.telemetry.boostActive;
     this.fovKick = damp(this.fovKick, nitroOn ? 1 : 0, nitroOn ? 6 : 3, dt);
     const base = this.mode === 'chase' ? this.baseFov : this.mode === 'hood' ? 71 : 68;
-    const targetFov = base + (fx ? speedRatio * 7 : 0) + this.fovKick * 7;
+    let targetFov = base + (fx ? speedRatio * 7 : 0) + this.fovKick * 7;
+    // Portrait: keep a minimum horizontal field for the on-car views so a
+    // corner does not fall out of the narrow window (34.01).
+    const minH = VIEW_SEATS[this.mode].minHorizontalFovDeg;
+    if (portrait > 0 && minH > 0) {
+      const half = THREE.MathUtils.degToRad(minH) / 2;
+      const vertical = (2 * Math.atan(Math.tan(half) / this.camera.aspect) * 180) / Math.PI;
+      targetFov = Math.max(targetFov, vertical);
+    }
     this.camera.fov = snap ? targetFov : damp(this.camera.fov, targetFov, 4, dt);
     this.camera.updateProjectionMatrix();
   }
