@@ -2,6 +2,11 @@ import * as THREE from 'three';
 import { Rng } from '../utils/math';
 import type { TrackTheme } from '../types';
 
+/** Three.js equirectUv uses atan(z,x). Scene north is +Z, azimuth grows toward +X. */
+export function reflectionSunU(azimuth: number): number {
+  return THREE.MathUtils.euclideanModulo(.75 - azimuth / 360, 1);
+}
+
 /** Filter a single track panorama at load time. The yaw of its sun matches
  * the sky shader. All glossy materials share the same world-space map. */
 export function circuitReflections(renderer: THREE.WebGLRenderer, theme: TrackTheme): THREE.WebGLRenderTarget {
@@ -21,11 +26,12 @@ export function circuitReflections(renderer: THREE.WebGLRenderer, theme: TrackTh
   c.fillStyle = gradient;
   c.fillRect(0, 0, 1024, 512);
   if (!night) {
-    const x = ((1.25 - theme.sunAzimuth / 360) % 1) * 1024;
+    const x = reflectionSunU(theme.sunAzimuth) * 1024;
     const y = 256 - theme.sunElevation * 512 / 180;
     for (const center of [x - 1024, x, x + 1024]) {
       const sun = c.createRadialGradient(center, y, 4, center, y, 88);
       sun.addColorStop(0, '#fff9df');
+      sun.addColorStop(.14, '#fff1c8b5');
       sun.addColorStop(1, '#fff6db00');
       c.fillStyle = sun;
       c.fillRect(0, 0, 1024, 256);

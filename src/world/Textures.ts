@@ -57,7 +57,7 @@ function grain(ctx: CanvasRenderingContext2D, w: number, h: number, rng: Rng, am
 /** Seamless 16 m course layer. Fine aggregate is sampled at a separate
  * frequency so flecks never turn into large square stones in chase view. */
 export function asphaltTexture(color: number): THREE.Texture {
-  const key = `asphalt3-${color}`;
+  const key = `asphalt4-${color}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const n = 1024;
@@ -68,17 +68,15 @@ export function asphaltTexture(color: number): THREE.Texture {
   for (let x = 0; x < n; x++) {
     const u = x / n;
     const lane = Math.abs(u - 0.5);
-    wear[x] = 8 * Math.exp(-(((lane - 0.063) / 0.032) ** 2))
-      + 4 * Math.exp(-(((lane - 0.205) / 0.055) ** 2))
-      + 18 * (lane ** 8) * 256 + rng.range(-2.2, 2.2);
+    wear[x] = 14 * (lane ** 8) * 256 + rng.range(-2.4, 2.4);
   }
   for (let y = 0; y < n; y++) {
     const phase = 2 * Math.PI * y / n;
     const drift = Math.round(4 * Math.sin(phase) + 1.5 * Math.cos(phase * 2));
     for (let x = 0; x < n; x++) {
       const i = (y * n + x) * 4;
-      const grain = (rng.next() + rng.next() - 1) * 49;
-      const v = 21 - wear[(x + drift + n) % n] + grain + 2.4 * Math.sin(x * 0.043 + phase);
+      const grain = (rng.next() + rng.next() - 1) * 33;
+      const v = 15 - wear[(x + drift + n) % n] + grain + 2.4 * Math.sin(14 * Math.PI * x / n + phase);
       img.data[i] = (color >> 16) + v + 3;
       img.data[i + 1] = ((color >> 8) & 255) + v;
       img.data[i + 2] = (color & 255) + v - 4;
@@ -127,7 +125,20 @@ export function kerbTexture(a: number, b: number): THREE.Texture {
     ctx.fillStyle = '#ffffff52';
     ctx.fillRect(0, y + 2, 128, 1);
   }
-  grain(ctx, 128, 512, new Rng(41), 24);
+  // Rubber collects on the inside shoulder and in the expansion joints.
+  const rng = new Rng(41);
+  const edge = ctx.createLinearGradient(0, 0, 128, 0);
+  edge.addColorStop(0, '#1a191659');
+  edge.addColorStop(.33, '#27211d14');
+  edge.addColorStop(.8, '#221c1700');
+  edge.addColorStop(1, '#1e150f45');
+  ctx.fillStyle = edge;
+  ctx.fillRect(0, 0, 128, 512);
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = i % 4 ? '#18181927' : '#f6e1ba52';
+    ctx.fillRect(128 * rng.next() ** 2, rng.range(0, 512), rng.range(.6, 3), rng.range(2, 23));
+  }
+  grain(ctx, 128, 512, rng, 36);
   return finish(canvas, key);
 }
 
@@ -388,8 +399,8 @@ export function neonSignTexture(color: number, seed: number): THREE.Texture {
  * reflections on random panes, balconies, AC units, floor lines and grime.
  * Lit windows stay bright for night emissive use.
  */
-export function windowsTexture(base: number, lit: number, seed = 5): THREE.Texture {
-  const key = `windows3-${base}-${lit}-${seed}`;
+export function windowsTexture(base: number, lit: number, seed = 5, variant = 0, night = false): THREE.Texture {
+  const key = `windows4-${base}-${lit}-${seed}-${variant}-${night}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -410,7 +421,7 @@ export function windowsTexture(base: number, lit: number, seed = 5): THREE.Textu
   ctx.fillStyle = 'rgba(255,255,255,0.07)';
   for (let x = w / 4; x < w; x += w / 4) ctx.fillRect(x + 1, 0, 1, h);
   // Floor slabs.
-  const cols = 8, rows = 18;
+  const cols = [8,6,10][variant], rows = 18;
   const cw = w / cols, ch = h / rows;
   ctx.fillStyle = 'rgba(0,0,0,0.28)';
   for (let y = 0; y <= rows; y++) ctx.fillRect(0, y * ch - 1, w, 3);
@@ -419,6 +430,29 @@ export function windowsTexture(base: number, lit: number, seed = 5): THREE.Textu
 
   for (let yy = 0; yy < rows; yy++) {
     for (let xx = 0; xx < cols; xx++) {
+      if (variant !== 0) {
+        // Ribbon glazing on offices, vertical fins on hotel façades.
+        const x=xx*cw,y=yy*ch;
+        const office=variant===1;
+        const litRoom=night && rng.chance(office?.17:.31);
+        const glaze=ctx.createLinearGradient(x,y,x+cw*.23,y+ch);
+        const blue=night?0x213452:0x83a1b3;
+        glaze.addColorStop(0,litRoom?toCss(lit):mix(blue,base,.08+.64*yy/rows));
+        glaze.addColorStop(1,litRoom?'#956545':mix(blue,base,.81));
+        ctx.fillStyle=glaze;
+        ctx.fillRect(x+2,y+2,cw-4,ch*(office?.65:.89));
+        ctx.fillStyle='rgba(15,22,32,.74)';
+        ctx.fillRect(x+cw*.45,y+2,2,ch*.88);
+        ctx.fillStyle=night?'#354159':'#c3c6c1';
+        if(office) ctx.fillRect(x,y+ch*.75,cw,ch*.17);
+        else ctx.fillRect(x,y,cw*.12,ch);
+        if(night && (office ? yy%6===0 : xx===0)) {
+          ctx.fillStyle=office?'#60cbff':'#ff7167';
+          if(office) ctx.fillRect(x,y+ch*.72,cw,2.4);
+          else ctx.fillRect(x+1,y,3,ch);
+        }
+        continue;
+      }
       const x = xx * cw + cw * 0.16;
       const y = yy * ch + ch * 0.18;
       const ww = cw * 0.68, hh = ch * 0.58;
@@ -431,7 +465,7 @@ export function windowsTexture(base: number, lit: number, seed = 5): THREE.Textu
       ctx.fillStyle = 'rgba(255,255,255,0.16)';
       ctx.fillRect(x - 3, y + hh + 3, ww + 6, 2);
 
-      if (r < 0.3) {
+      if (r < (night ? .2 : .07)) {
         // Lit window with warm/cool tone and a darker mullion cross.
         const warm = rng.chance(0.75);
         ctx.fillStyle = warm ? toCss(lit) : '#bcd8ff';
@@ -470,12 +504,12 @@ export function windowsTexture(base: number, lit: number, seed = 5): THREE.Textu
         const g = ctx.createLinearGradient(x, y, x + ww, y + hh);
         const tone = rng.pick(['#1c2f4a', '#14202f', '#24384f', '#101b29']);
         g.addColorStop(0, tone);
-        g.addColorStop(0.45, '#3a5a7d');
+        g.addColorStop(0.45, night?'#28364d':'#576f89');
         g.addColorStop(0.62, tone);
         g.addColorStop(1, '#0c1622');
         ctx.fillStyle = g;
         ctx.fillRect(x, y, ww, hh);
-        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.fillStyle = 'rgba(255,255,255,0.046)';
         ctx.beginPath();
         ctx.moveTo(x, y + hh * 0.75);
         ctx.lineTo(x + ww * 0.55, y);
@@ -721,6 +755,36 @@ export function radiatorTexture(): THREE.Texture {
 }
 
 /** Tyre sidewall + tread texture (used on wheel cylinders). */
+/** Circumferential abrasion, rubber pickup and sidewall markings on a slick. */
+export function slickTexture(): THREE.Texture {
+  const key = 'prototype-slick';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(512, 256);
+  const rng = new Rng(2107);
+  ctx.fillStyle = '#181a1d';
+  ctx.fillRect(0, 0, 512, 256);
+  for (let y = 76; y < 180; y++) {
+    ctx.fillStyle = mix(0x17181a, 0x393a3b, rng.range(.18,.7));
+    ctx.fillRect(0, y, 512, 1);
+  }
+  for (let i = 0; i < 1450; i++) {
+    ctx.fillStyle = i % 2 ? '#07070870' : '#9d958d24';
+    ctx.fillRect(rng.range(0,512), rng.range(73,182), rng.range(1,12), rng.range(.6,2));
+  }
+  ctx.fillStyle = '#eed182';
+  for (const y of [51, 205]) {
+    for (let i = 0; i < 4; i++) {
+      const x = 128*i;
+      ctx.fillRect(x+12,y-2,83,4);
+      ctx.fillRect(x+100,y-2,5,4);
+      ctx.fillRect(x+110,y-2,5,4);
+    }
+  }
+  grain(ctx, 512, 256, rng, 11);
+  return finish(canvas, key);
+}
+
 export function tyreTexture(): THREE.Texture {
   const hit = cache.get('tyre-hq');
   if (hit) return hit;
@@ -1058,18 +1122,19 @@ export function pineTexture(): THREE.Texture {
   for (let i = 0; i < 290; i++) {
     const t = 1 - i / 290;
     const y = 10 + t * 412;
-    const length = (5 + 110 * t ** 0.84) * rng.range(0.35, 1.1);
+    const crown = 1 - .24 * Math.max(0, Math.sin(t * 67 + .8));
+    const length = (4 + 108 * t ** .81) * crown * rng.range(.38, 1.13);
     const side = i % 2 ? -1 : 1;
     const tip = rng.range(-0.15, 0.26);
-    const lit = rng.range(0.36, 1) * (1.12 - 0.18 * t) + (side < 0 ? 0.1 : 0);
-    ctx.strokeStyle = mix(0x10251c, 0x739451, lit);
+    const lit = rng.range(.24, .93) * (.99 - .17 * t) + (side < 0 ? .13 : 0);
+    ctx.strokeStyle = mix(0x0d2923, 0x88a45b, lit);
     ctx.lineWidth = 1 + t * 2;
     ctx.beginPath();
     for (let j = 0; j < 40; j++) {
       const k = j / 40;
       const x = 128 + side * k * length;
       const h = y + length * (k * .49 - k * k * .25 + tip * k);
-      const tuft = (2 + 17 * t) * (1.2 - .7 * k) * rng.range(.3, 1.45);
+      const tuft = (2 + 11 * t) * (1.2 - .7 * k) * rng.range(.3, 1.45);
       ctx.moveTo(x, h);
       ctx.lineTo(x + side * tuft * .42, h + tuft);
       ctx.moveTo(x, h);
@@ -1123,4 +1188,133 @@ export function spectatorsTexture(): THREE.Texture {
   ctx.fillRect(0, 0, 1024, 512);
   grain(ctx, 1024, 512, rng, 18);
   return finish(canvas, key);
+}
+
+/** One shared atlas. Each quarter has a glazed upper storey and a recessed garage. */
+export function pitFrontTexture(): THREE.Texture {
+  const key = 'pit-front';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const {canvas, ctx: c} = makeCanvas(2048,512);
+  const rng = new Rng(150);
+  for (let bay=0; bay<4; bay++) {
+    c.save();
+    c.translate(512*bay,0);
+    const stripe = ['#d64428','#257ea6','#edaf30','#41645c'][bay];
+    const glass = c.createLinearGradient(0,0,0,245);
+    glass.addColorStop(0,'#243444');
+    glass.addColorStop(.28,'#7595a9');
+    glass.addColorStop(.64,'#b4c6cc');
+    glass.addColorStop(.67,'#4e6770');
+    glass.addColorStop(1,'#24313e');
+    c.fillStyle = glass;
+    c.fillRect(0,0,512,256);
+    for (let i=0;i<60;i++) {
+      const h = rng.range(10,52);
+      c.fillStyle = '#0a1a2e47';
+      c.fillRect(rng.range(0,512),182-h,rng.range(8,38),h);
+    }
+    for (let i=0;i<6;i++) {
+      const x = 85*i;
+      c.fillStyle = i%3 ? '#09213c50' : '#1f3548a3';
+      c.fillRect(x,0,85,245);
+      c.fillStyle = '#f9f8dfa3';
+      c.fillRect(x+11,54,64,3);
+      c.fillStyle = '#122237';
+      c.fillRect(x,0,5,256);
+      c.fillStyle = '#c9e2f2';
+      c.fillRect(x+5,0,1,256);
+    }
+    for (const y of [16,88,214,242]) {
+      c.fillStyle = '#15232c'; c.fillRect(0,y,512,6);
+      c.fillStyle = '#b7c8ca'; c.fillRect(0,y,512,1);
+    }
+    const interior = c.createLinearGradient(0,256,0,512);
+    interior.addColorStop(0,'#121822');
+    interior.addColorStop(.55,'#495764');
+    interior.addColorStop(.87,'#1c2633');
+    interior.addColorStop(1,'#797976');
+    c.fillStyle = interior; c.fillRect(0,256,512,256);
+    for (let i=0;i<4;i++) {
+      c.fillStyle='#fffbda'; c.fillRect(34+i*120,324,85,5);
+      c.fillStyle='#c8e8ff20'; c.fillRect(28+i*120,313,98,28);
+      c.fillStyle='#18202a'; c.fillRect(22+i*123,382,111,105);
+      c.fillStyle=stripe; c.fillRect(22+i*123,382,111,9);
+      for (let j=0;j<5;j++) {
+        c.fillStyle='#6b737d'; c.fillRect(32+i*123,405+j*15,91,2);
+      }
+    }
+    if (bay===1) {
+      c.fillStyle='#46535c'; c.fillRect(0,313,512,196);
+      for(let y=313;y<510;y+=9){c.fillStyle='#253139';c.fillRect(0,y,512,2);}
+    }
+    c.fillStyle=stripe; c.fillRect(0,256,512,56);
+    c.fillStyle='#101b23'; c.fillRect(10,256,81,56);
+    c.fillStyle='#fff'; c.font='900 43px Arial'; c.fillText('0'+(bay+1),22,300);
+    c.font='italic 900 29px Arial'; c.fillText(['APEX','RIVET','ORBIT','VECTOR'][bay],113,295);
+    c.restore();
+  }
+  grain(c,2048,512,rng,9);
+  return finish(canvas,key,false);
+}
+
+/** Alpha-cut leaves, from the petiole (bottom) to the tip. */
+export function palmLeafTexture(): THREE.Texture {
+  const key='palm-leaf';
+  const hit=cache.get(key);
+  if (hit) return hit;
+  const {canvas,ctx:c}=makeCanvas(128,512);
+  const rng=new Rng(913);
+  c.fillStyle='#83923e'; c.fillRect(62,2,4,510);
+  for(const side of [-1,1]) for(let y=24;y<494;y+=rng.range(4,8)){
+    const width=side*58*Math.sin(Math.PI*y/512)**.6*rng.range(.73,1);
+    const h=rng.range(23,54);
+    c.fillStyle=mix(0x244527,0xa0b34a,rng.range(.1,.94));
+    c.beginPath(); c.moveTo(64,y);
+    c.quadraticCurveTo(64+width*.65,y-h*.9,64+width,y-h);
+    c.quadraticCurveTo(64+width*.54,y-h*.38,64,y+11);
+    c.fill();
+  }
+  return finish(canvas,key,false);
+}
+
+/** Layered Mediterranean crowns or verge shrubs. */
+export function canopyTexture(): THREE.Texture {
+  const key='broadleaf';
+  const hit=cache.get(key);
+  if (hit) return hit;
+  const {canvas,ctx:c}=makeCanvas(512);
+  const rng=new Rng(501);
+  for (let i=0;i<148;i++) {
+    const angle=rng.range(0,Math.PI*2), r=183*Math.sqrt(rng.next());
+    const x=256+Math.cos(angle)*r,y=254+Math.sin(angle)*r;
+    const k=rng.range(.37,1);
+    for(let j=0;j<102;j++){
+      const a=rng.range(0,Math.PI*2), d=58*Math.sqrt(rng.next());
+      const dx=d*Math.cos(a),dy=d*Math.sin(a);
+      const sun=THREE.MathUtils.clamp(k*.58+.28-(y+dy*3+dx)/572,0,1);
+      c.fillStyle=mix(0x132d20,0xa2b04c,sun);
+      c.beginPath(); c.ellipse(x+dx,y+dy,rng.range(3,14),rng.range(3,10),a,0,2*Math.PI); c.fill();
+    }
+  }
+  return finish(canvas,key,false);
+}
+
+export function cargoTexture(): THREE.Texture {
+  const key='corrugated-steel';
+  const hit=cache.get(key);
+  if (hit) return hit;
+  const {canvas,ctx:c}=makeCanvas(512,128);
+  c.fillStyle='#a2a3a2'; c.fillRect(0,0,512,128);
+  for(let x=6;x<505;x+=18){
+    c.fillStyle='#dddddc'; c.fillRect(x,5,12,116);
+    c.fillStyle='#727677'; c.fillRect(x+12,5,3,116);
+    c.fillStyle='#fff'; c.fillRect(x,5,2,116);
+  }
+  c.fillStyle='#e7e8e4'; c.fillRect(0,0,512,5);
+  c.fillStyle='#605c58'; c.fillRect(0,120,512,8);
+  c.fillStyle='#ffffffd0'; c.font='italic 900 38px Arial'; c.fillText('AV  //  CARGO',38,74);
+  c.fillRect(442,22,44,24); c.fillRect(442,49,44,3);
+  grain(c,512,128,new Rng(78),32);
+  return finish(canvas,key);
 }

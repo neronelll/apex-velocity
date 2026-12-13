@@ -1,4 +1,5 @@
 import { buildPaddock, buildWoodland } from './Paddock';
+import { Trackside, clearOfRoad } from './Trackside';
 import { buildCoast } from './Coast';
 /** Sky, lights and roadside scenery for a themed circuit. */
 
@@ -6,6 +7,7 @@ import * as THREE from 'three';
 import type { Track } from './Track';
 import {
   billboardTexture,
+  canopyTexture,
   concreteTexture,
   neonSignTexture,
   windowsTexture,
@@ -32,6 +34,8 @@ export class Environment {
   readonly ambient: THREE.AmbientLight;
   private atmosphere = new THREE.Group();
   private readonly sunOffset: THREE.Vector3;
+  private readonly trackside: Trackside;
+  private readonly tide = {value:0};
   private readonly rain: Rain | null;
   private sunTarget = new THREE.Object3D();
 
@@ -103,6 +107,11 @@ export class Environment {
     this.sun.target = this.sunTarget;
 
     this.sun.position.copy(this.sunOffset);
+    if (!theme.night) {
+      const warmth = THREE.MathUtils.clamp((32 - theme.sunElevation) / 18, 0, 1);
+      this.sun.color.lerp(new THREE.Color(0xffc48a), warmth);
+      this.hemi.color.setHex(0xbcdcff);
+    }
     if (theme.wet) this.sun.intensity *= 0.64;
 
     if (!theme.night) {
@@ -112,8 +121,9 @@ export class Environment {
       this.group.add(fill);
     }
 
-    this.group.add(buildPaddock(track));
-    if (theme.decor === 'coast') this.group.add(buildCoast(track));
+    this.trackside = new Trackside(track);
+    this.group.add(buildPaddock(track), this.trackside.root);
+    if (theme.decor === 'coast') this.group.add(buildCoast(track, canopyTexture(), this.tide));
     else this.buildScenery(track, rng);
   }
 
@@ -124,6 +134,8 @@ export class Environment {
     this.sunTarget.updateMatrixWorld();
     this.atmosphere.position.copy(camera.position);
     this.rain?.update(camera, dt, effects);
+    this.trackside.update(dt,effects);
+    if (effects) this.tide.value += Math.min(dt,.1);
   }
 
   private scatter(
@@ -146,6 +158,8 @@ export class Environment {
       const base = track.positionAt(along, lateral);
       const res = place(base, rng.range(0.7, 1.5));
       if (!res) continue;
+      const extent = Math.max(res.scale.x,res.scale.z);
+      if (!clearOfRoad(track,base,extent * (mesh.name === 'sandstone' ? 2 : 1))) continue;
       euler.set(0, res.rotY, res.tilt);
       quat.setFromEuler(euler);
       matrix.compose(base, quat, res.scale);
@@ -191,12 +205,33 @@ export class Environment {
 
     // ---------- canyon walls ----------
     if (decor === 'canyon') {
-      const wallGeo = new THREE.CylinderGeometry(1, 1.9, 12, 6);
-      const wallMat = new THREE.MeshStandardMaterial({ color: 0x7d4327, roughness: 1, flatShading: true });
-      const walls = new THREE.InstancedMesh(wallGeo, wallMat, 150);
-      this.scatter(walls, track, rng, 150, (_pos, scale) => {
-        const s = scale * rng.range(1.6, 3.4);
-        return { scale: new THREE.Vector3(s, s * rng.range(1, 2.4), s), rotY: rng.range(0, 6.28), tilt: 0 };
+      // Continuous rings give the mesas sharp strata and undercut ledges.
+      const wallGeo = new THREE.CylinderGeometry(1, 1, 12, 14, 9);
+      const verts=wallGeo.getAttribute('position');
+      const tones:number[]=[];
+      const widths=[.72,.80,.77,.86,.93,.87,1.04,1.19,1.33,1.52];
+      const strata=[0xd79257,0xb56239,0x964523,0x632f23,0xba6744,0xb5734b,0x874125,0x9b5439,0xc17b4a,0x7d4631];
+      for(let i=0;i<verts.count;i++) {
+        const x=verts.getX(i), y=verts.getY(i), z=verts.getZ(i);
+        const ring=Math.round((6-y)*.75);
+        const a=Math.atan2(z,x);
+        const f=widths[ring]*(.87+.09*Math.sin(3*a)+.06*Math.sin(5*a));
+        const elevation=[6,5.63,5.32,3.8,3.42,3.23,1.62,.45,-1,-6][ring];
+        verts.setXYZ(i,x*f,elevation+.11*Math.cos(3*a)+.19*x,z*f);
+        const col=new THREE.Color(strata[ring]);
+        tones.push(col.r,col.g,col.b);
+      }
+      wallGeo.setAttribute('color',new THREE.Float32BufferAttribute(tones,3));
+      const wallMat = new THREE.MeshStandardMaterial({ vertexColors:true, roughness: 1, flatShading: true });
+      const stone=concreteTexture(0xead8c8,39);
+      stone.repeat.set(5,3);
+      wallMat.map=stone;
+      const walls = new THREE.InstancedMesh(wallGeo, wallMat, 90);
+      walls.name='sandstone';
+      walls.castShadow=walls.receiveShadow=true;
+      this.scatter(walls, track, rng, 90, (_pos, scale) => {
+        const s = scale * rng.range(7, 22);
+        return { scale: new THREE.Vector3(s, rng.range(1.8,7.5), s*rng.range(.57,1.3)), rotY: rng.range(0, 6.28), tilt: 0 };
       });
       this.group.add(walls);
     }
@@ -209,13 +244,13 @@ export class Environment {
         ? [[0x141b2c, 0xffe6a8], [0x1c2438, 0xffd9a0], [0x101624, 0xcfe6ff]]
         : [[0x39434d, 0x8fb4c8], [0x323b44, 0xa8c8dc], [0x414a52, 0xffe0b8]];
       facadeDefs.forEach(([fc, lit], vi) => {
-        const face = windowsTexture(fc, lit, 11 + vi * 37);
-        face.repeat.set(decor === 'city' ? 2 : 1, decor === 'city' ? 4 : 2);
+        const face = windowsTexture(fc, lit, 11 + vi * 37,vi,theme.night);
+        face.repeat.set(1,1);
         variants.push({
           mat: new THREE.MeshStandardMaterial({
             color: 0xffffff,
             map: face,
-            roughness: 0.85,
+            roughness: 0.42,
             metalness: 0.08,
             emissive: new THREE.Color(0xffffff),
             emissiveMap: face,
@@ -235,13 +270,15 @@ export class Environment {
         const lateral =
           side * (track.halfWidth + (decor === 'city' ? rng.range(18, 68) : rng.range(42, 120)));
         const pos = track.positionAt(along, lateral);
-        if (Math.abs(track.project(pos, -1).lateral) < track.barrierOffset + 16) continue;
+        const w=rng.range(10,21), d=rng.range(10,21);
+        const radius=Math.hypot(w,d)*.5;
+        if(!clearOfRoad(track,pos,radius+(decor==='harbor'?28:9))) continue;
+        if(spots.some(b=>(b.pos.x-pos.x)**2+(b.pos.z-pos.z)**2 < (radius+Math.hypot(b.w,b.d)*.5)**2)) continue;
         const h = decor === 'city' ? rng.range(16, 52) : rng.chance(.16) ? rng.range(32, 64) : rng.range(9, 25);
         spots.push({
           pos, h,
-          w: rng.range(9, 22),
-          d: rng.range(9, 22),
-          yaw: decor === 'harbor' ? Math.PI / 12 : rng.range(0, Math.PI * 2),
+          w, d,
+          yaw: decor === 'harbor' ? Math.PI / 12 : Math.round(track.yawAt(track.frameAt(along).index)*6/Math.PI)*Math.PI/6,
           v: Math.floor(rng.range(0, 3)),
         });
       }
@@ -253,11 +290,19 @@ export class Environment {
       variants.forEach((variant, vi) => {
         const list = spots.filter((s) => s.v === vi);
         const inst = new THREE.InstancedMesh(bGeo, variant.mat, Math.max(1, list.length));
+        // Keep floor height consistent across short warehouses and towers.
+        variant.mat.onBeforeCompile=shader=>{
+          shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`#include <uv_vertex>
+            float floors=max(2.,floor(length(instanceMatrix[1].xyz)/3.1+.5));
+            vMapUv.y=1.-(1.-vMapUv.y)*floors/18.;
+            vEmissiveMapUv=vMapUv;
+          `);
+        };
         const roofs = new THREE.InstancedMesh(bGeo, variant.roof, Math.max(1, list.length));
         list.forEach((s, i) => {
           euler.set(0, s.yaw, 0);
           quat.setFromEuler(euler);
-          matrix.compose(s.pos.clone().add(new THREE.Vector3(0, s.h / 2 - 0.4, 0)), quat, new THREE.Vector3(s.w, s.h, s.d));
+          matrix.compose(s.pos.clone().add(new THREE.Vector3(0, s.h / 2 - 2.4, 0)), quat, new THREE.Vector3(s.w, s.h + 4.8, s.d));
           inst.setMatrixAt(i, matrix);
           col.setHSL(0.6, rng.range(0.02, 0.1), rng.range(0.82, 1.08));
           inst.setColorAt(i, col);
@@ -331,17 +376,26 @@ export class Environment {
       // Neon signs on some city buildings near the road.
       if (decor === 'city') {
         const neonColors = [0xff2e63, 0x00f0ff, 0xffb02e, 0xc6ff2e, 0x9d6bff];
-        const near = spots.filter((s) => s.h >= 20).slice(0, 10);
-        near.forEach((s, i) => {
-          const tex = neonSignTexture(neonColors[i % neonColors.length], i * 31 + 7);
-          const sign = new THREE.Mesh(
-            new THREE.PlaneGeometry(2.2, 6.5),
-            new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide }),
-          );
-          const off = new THREE.Vector3(s.w / 2 + 0.6, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), s.yaw);
-          sign.position.copy(s.pos).add(off);
-          sign.position.y = Math.min(s.h - 4, 10);
-          sign.rotation.y = s.yaw + Math.PI / 2;
+        const near = spots.filter(s=>s.h>=20 && Math.abs(track.project(s.pos).lateral)<48);
+        // Point each panel out of the street-facing wall, in five shared batches.
+        neonColors.forEach((color,k)=>{
+          const list=near.filter((_,i)=>i%5===k);
+          if(!list.length) return;
+          const sign = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.35,10),
+            new THREE.MeshBasicMaterial({map:neonSignTexture(color,k*31+7),toneMapped:false}),list.length);
+          const panel=new THREE.Object3D();
+          list.forEach((s,i)=>{
+            const road=track.samples[track.project(s.pos).index].pos;
+            const angle=Math.atan2(road.x-s.pos.x,road.z-s.pos.z)-s.yaw;
+            const side=Math.round(angle/(Math.PI/2));
+            panel.position.copy(s.pos);
+            panel.position.y+=9+(i%3)*1.8;
+            panel.rotation.y=s.yaw+side*Math.PI/2;
+            panel.translateZ((side%2?s.w:s.d)*.5+.18);
+            panel.translateX((i%2?1:-1)*2.8);
+            panel.updateMatrix();
+            sign.setMatrixAt(i,panel.matrix);
+          });
           this.group.add(sign);
         });
       }
@@ -378,7 +432,8 @@ export class Environment {
       const side = rng.chance(0.5) ? -1 : 1;
       const lateral = side * (track.halfWidth + rng.range(9, 16));
       const pos = track.positionAt(along, lateral);
-      const yaw = track.yawAt(Math.round(along / spacing));
+      if (!clearOfRoad(track,pos,5.9)) continue;
+      const yaw = track.yawAt(track.wrapIndex(Math.round(along / spacing)));
 
       const tex = billboardTexture(
         decor === 'city' ? 0x161a2a : 0x2b3440,

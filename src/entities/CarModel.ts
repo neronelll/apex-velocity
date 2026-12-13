@@ -230,8 +230,8 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
   const hi = detail === 'high';
   const bodyMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({
-        color: spec.bodyColor, roughness: 0.19, metalness: 0.59,
-        clearcoat: 1, clearcoatRoughness: 0.065, envMapIntensity: 1.26, flatShading: false,
+        color: spec.bodyColor, roughness: 0.16, metalness: 0.54,
+        clearcoat: 1, clearcoatRoughness: 0.052, envMapIntensity: 1.34, flatShading: false,
       })
     : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.21, metalness: 0.35 });
   const darkMat = new THREE.MeshStandardMaterial({ color: spec.accentColor, roughness: 0.7, metalness: 0.35 });
@@ -640,6 +640,27 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
     group.add(bore);
   }
 
+  if (hi && (spec.id === 'vipr' || spec.id === 'meridian')) {
+    // Recessed cooling slots below the lamps. All trims reuse the grille,
+    // valance and metal batches, leaving the animated lenses independent.
+    for (const sign of [-1, 1]) {
+      const inner = sign < 0 ? -.845 : .43;
+      const outer = sign < 0 ? -.43 : .845;
+      const ventY = baseY + chassisH * .72;
+      const inset = new THREE.Mesh(tailBand(W, inner, outer, .119, -.007), radMat);
+      inset.position.set(0, ventY, -L);
+      group.add(inset);
+      for (const dy of [-.045, -.009, .027]) {
+        const slat = new THREE.Mesh(tailBand(W, inner, outer, .013, -.023), valanceMat);
+        slat.position.set(0, ventY + dy, -L);
+        group.add(slat);
+      }
+    }
+    const edge = new THREE.Mesh(tailBand(W, -.45, .45, .009, .004), steel);
+    edge.position.set(0, baseY + .15, -L);
+    group.add(edge);
+  }
+
   // ---- splitter and diffuser ----
   const splitter = new THREE.Mesh(new THREE.BoxGeometry(W * 1.92, 0.06, 0.34), carbonMat);
   splitter.position.set(0, baseY - 0.01, L * 0.96);
@@ -725,7 +746,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
   for (const side of [-1, 0, 1]) {
     const x0 = side < 0 ? -0.91 : side > 0 ? 0.42 : -0.415;
     const x1 = side < 0 ? -0.42 : side > 0 ? 0.91 : 0.415;
-    const lamp = new THREE.Mesh(tailBand(W, x0, x1, side ? 0.036 : 0.017, -0.022),
+    const lamp = new THREE.Mesh(tailBand(W, x0, x1, side ? 0.043 : 0.015, -0.022),
       new THREE.MeshBasicMaterial({ color: 0x8a0d1c, toneMapped: false }));
     lamp.position.set(0, lightY + 0.012, -L);
     group.add(lamp);
@@ -735,10 +756,10 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
     if (hi) {
       for (let segment = 0; segment < 8; segment++) {
         const a = x0 + .015 + segment * .057;
-        const cell = new THREE.Mesh(new THREE.BoxGeometry(.035, .008, .005), steel);
+        const cell = new THREE.Mesh(new THREE.BoxGeometry(.009, .031, .005), housingMat);
         const mid = a + .02;
         cell.rotation.y = -Math.atan(.84 * mid ** 3 / W);
-        cell.position.set(W * mid, lightY + .017 + .095 * mid ** 6, -L - .036 + .21 * mid ** 4);
+        cell.position.set(W * mid, lightY + .012 + .095 * mid ** 6, -L - .036 + .21 * mid ** 4);
         group.add(cell);
       }
     }

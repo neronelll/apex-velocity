@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Track } from './Track';
-import { meshFenceTexture, sponsorTexture, pineTexture, spectatorsTexture, gantryTexture } from './Textures';
+import { pitFrontTexture, meshFenceTexture, sponsorTexture, pineTexture, spectatorsTexture, gantryTexture } from './Textures';
 import { Rng } from '../utils/math';
 
 /** Build in the local road frame. Long walls are ribbons, short structural
@@ -22,6 +22,21 @@ export function buildPaddock(track: Track): THREE.Group {
     pen.updateMatrix();
     blocks.push(pen.matrix.clone());
     colors.push(new THREE.Color(color));
+  };
+
+  const brace = (from: THREE.Vector3, to: THREE.Vector3, width: number, color: number) => {
+    const axis = to.clone().sub(from);
+    pen.position.lerpVectors(from,to,.5);
+    pen.scale.set(width,axis.length(),width);
+    pen.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),axis.normalize());
+    pen.updateMatrix();
+    blocks.push(pen.matrix.clone());
+    colors.push(new THREE.Color(color));
+  };
+  const raised = (at: number, side: number, height: number) => {
+    const v = track.positionAt(at,side);
+    v.y += height;
+    return v;
   };
 
   // Keep the entire footprint clear of the driving surface at switchbacks.
@@ -79,6 +94,18 @@ export function buildPaddock(track: Track): THREE.Group {
   // Glass hospitality floor, steel shelves and a row of individual garage bays.
   // Local -X is on the right when viewed from behind the car (+Z forward).
   const x = -wall - 6.8;
+  const faces: number[] = [], coords: number[] = [], triangles: number[] = [];
+  const face = (along: number, offset: number, bottom: number, top: number, width: number, bay: number, upper: boolean) => {
+    const at = faces.length/3, fr = track.frameAt(along);
+    const base = track.positionAt(along,x).addScaledVector(fr.right,offset);
+    for(const dir of [1,-1]) {
+      const pt = base.clone().addScaledVector(fr.tangent,width*.5*dir);
+      faces.push(pt.x,base.y+bottom,pt.z,pt.x,base.y+top,pt.z);
+      const u = ((bay%4)+(dir===1 ? .005 : .995)) / 4;
+      coords.push(u,upper ? .504 : .004,u,upper ? .996 : .496);
+    }
+    triangles.push(at,at+2,at+1,at+1,at+2,at+3);
+  };
   const bays = decor === 'coast' ? 23 : 12;
   for (let i = 0; i < bays; i++) {
     const along = i * 6 - 33;
@@ -86,7 +113,13 @@ export function buildPaddock(track: Track): THREE.Group {
     if (track.samples.some(s => s.pos.distanceToSquared(p) < (wall + 4.5) ** 2)) continue;
     block(along, x, 1.13, 7.3, 5.2, 6.15, 0xa39e92);
     block(along, x + 3.7, 1.64, .18, 3.25, 5.56, 0x25313c);
-    block(along, x + 3.84, 3.2, .14, .28, 5.7, i % 4 < 2 ? 0xbc1a21 : 0xdfe4e6);
+    face(along,3.825,.02,3.28,5.6,i,false);
+    face(along,4.19,4.23,6.91,6.03,i,true);
+    block(along, x + 4.65, 4.54, .08, .08, 6.18, 0x243241);
+    block(along, x + 4.65, 5.14, .075, .075, 6.18, 0xb7c5c6);
+    for (const z of [-2.95,0]) block(along+z,x+4.65,4.7,.065,.98,.065,0x35404b);
+    block(along,x+4.03,3.48,.81,.13,6.08,0x222d38);
+    block(along,x+4.28,3.39,.18,.045,4.4,0xfff0cc);
     block(along, x, 4.02, 9.5, .47, 6.23, 0xd3d1c7);
     block(along, x, 5.56, 8.32, 2.7, 6.05, i % 3 ? 0x385566 : 0x496773);
     block(along, x, 7.17, 10.1, .41, 6.28, 0xe9e6d9);
@@ -96,6 +129,22 @@ export function buildPaddock(track: Track): THREE.Group {
       block(along, x + 4.5, 8.95, .055, 4.5, .055, 0x303436);
       block(along + .71, x + 4.5, 10.54, .045, 1.11, 1.44, i % 4 ? 0xd62622 : 0x162938);
     }
+  }
+
+  if (triangles.length) {
+    const skin = new THREE.BufferGeometry();
+    skin.setAttribute('position',new THREE.Float32BufferAttribute(faces,3));
+    skin.setAttribute('uv',new THREE.Float32BufferAttribute(coords,2));
+    skin.setIndex(triangles);
+    skin.computeVertexNormals();
+    const map = pitFrontTexture();
+    const windows = new THREE.Mesh(skin,new THREE.MeshStandardMaterial({
+      map, metalness:.37, roughness:.25, envMapIntensity:.91,
+      emissiveMap:map, emissive:0xffffff, emissiveIntensity:night ? .9 : .2,
+    }));
+    windows.name='pit-glazing';
+    windows.receiveShadow=true;
+    result.add(windows);
   }
 
   // Cantilevered gallery opposite the pits. An inclined crowd strip shares
@@ -127,7 +176,21 @@ export function buildPaddock(track: Track): THREE.Group {
       block(along, wall + 3.32, 9.57, .09, .11, 6.3, 0xfd4231);
       block(along - 2.9, wall + 8.35, 9.09, 9.65, .34, .18, 0x282f34);
       block(along - 2.9, wall + 5, 5.31, .155, 7.57, .155, 0x536375);
+      // Open lattice cantilevers, guard rails and stair aisles.
+      const rib = along-2.9;
+      block(rib,wall+8.35,8.35,9.65,.095,.095,0x485867);
+      for (let k=0;k<6;k++) {
+        const a = wall+3.58+1.58*k;
+        brace(raised(rib,a,k%2 ? 8.35 : 9.1),raised(rib,a+1.58,k%2 ? 9.1 : 8.35),.087,0x78838a);
+      }
+      block(along,wall+4.98,2.95,.05,.05,6.2,0xa6b2b8);
+      for(const z of [-2.75,0]) block(along+z,wall+4.98,2.94,.054,.89,.054,0x434a56);
       if (i % 3 === 0) {
+        const stepAt = along - 2.45;
+        for(let j=0;j<12;j++) {
+          const y=2.57+j*.394;
+          block(stepAt,wall+5.25+j*.58,y, .6,.18,.91,0x999e9e);
+        }
         block(along, wall + 6.2, 11.45, .05, 4, .05, 0x33404b);
         block(along + .83, wall + 6.2, 12.77, .05, 1.24, 1.66, rng.pick([0xca1e22, 0x23425c, 0xf3ebd7]));
       }
@@ -179,10 +242,16 @@ export function buildPaddock(track: Track): THREE.Group {
 
 export function buildWoodland(track: Track): THREE.InstancedMesh {
   const rng = new Rng(2062);
-  const trees = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial({ map: pineTexture(), alphaTest: .39, side: THREE.DoubleSide, toneMapped: false }), 2400);
+  const foliage = new THREE.PlaneGeometry(1, 1);
+  // A shaded lower crown keeps the forest floor dark even without shadow maps.
+  foliage.setAttribute('color', new THREE.Float32BufferAttribute([
+    1,1,1, .9,.96,1, .22,.31,.36, .18,.26,.29,
+  ], 3));
+  const trees = new THREE.InstancedMesh(foliage,
+    new THREE.MeshBasicMaterial({ map: pineTexture(), vertexColors: true, alphaTest: .46, side: THREE.DoubleSide, toneMapped: false }), 2400);
   const pen = new THREE.Object3D();
   const tint = new THREE.Color();
+  const mist = new THREE.Color(0xacc7dd);
   let n = 0;
   for (let i = 0; i < 1200; i++) {
     const along = rng.range(0, track.length);
@@ -196,7 +265,8 @@ export function buildWoodland(track: Track): THREE.InstancedMesh {
     pen.position.set(p.x, nearest.surfaceY + height * .5 - 1.6, p.z);
     pen.scale.set(height * rng.range(.33, .53), height, 1);
     pen.rotation.y = rng.range(0, Math.PI);
-    tint.setHSL(rng.range(.19,.28), rng.range(.1,.34), rng.range(.41,.9));
+    tint.setHSL(rng.range(.15,.43), rng.range(.09,.29), rng.range(.53,.94));
+    tint.lerp(mist, .32 * distance / 90);
     for (let k = 0; k < 2; k++) {
       pen.rotation.y += Math.PI * .5;
       pen.updateMatrix();
@@ -204,6 +274,8 @@ export function buildWoodland(track: Track): THREE.InstancedMesh {
       trees.setColorAt(n++, tint);
     }
   }
+  trees.name = 'alpine-spruce';
+  trees.castShadow = true;
   trees.count = n;
   return trees;
 }

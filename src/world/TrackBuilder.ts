@@ -2,6 +2,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { applyRoadWear } from './RoadWear';
 import { Track } from './Track';
 import type { TrackSample } from './Track';
 import {
@@ -279,6 +280,7 @@ export function buildCircuit(track: Track): THREE.Group {
     lightMapIntensity: theme.wet ? 0.55 : 0.38,
     side: THREE.DoubleSide,
   });
+  if (!theme.night && !theme.wet) applyRoadWear(track, road.geometry, roadMat);
   // uv1 = rotated/scaled road UVs for the lightMap channel.
   {
     const uvA = road.geometry.getAttribute('uv');

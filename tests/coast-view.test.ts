@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { getTrack } from '../src/data/tracks';
 import { Track } from '../src/world/Track';
 import { buildCoast, coastHeight } from '../src/world/Coast';
+import { canopyTexture } from '../src/world/Textures';
 import { hintCorners } from '../src/world/TrackHints';
 import { ensureCanvasStub } from '../tools/test-stand';
 
@@ -22,7 +23,7 @@ describe('09.04 coast landscape', () => {
   it('entry sight lines stay clear: no coast object rises into the entry line at any corner', () => {
     ensureCanvasStub();
     const track = new Track(getTrack('costa-aurora'));
-    const coast = buildCoast(track);
+    const coast = buildCoast(track, canopyTexture());
     coast.updateMatrixWorld(true);
     const corners = hintCorners(track);
     // Real geometry, not bounding spheres: tree canopies are tall thin

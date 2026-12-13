@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { slickTexture } from '../world/Textures';
 import { strut } from './Prototype';
 import type { Car } from './Car';
 
@@ -15,6 +16,7 @@ export class PrototypeView {
   private rearTarget?: THREE.WebGLRenderTarget;
   private refreshAfter = 0;
   private readonly rearPoint = new THREE.Vector3();
+  private readonly tyres: THREE.Mesh[] = [];
   private readonly uprights: THREE.Group[] = [];
   private readonly wheel = new THREE.Group();
   private readonly paint = new THREE.MeshPhysicalMaterial({
@@ -24,7 +26,7 @@ export class PrototypeView {
   constructor(display: THREE.CanvasTexture, carbon: Material) {
     this.root.name = 'prototype-interior';
     const black = new THREE.MeshStandardMaterial({ color: 0x12161a, roughness: .8 });
-    const tyre = new THREE.MeshStandardMaterial({ color: 0x1d1d1f, roughness: .91 });
+    const tyre = new THREE.MeshStandardMaterial({ map: slickTexture(), roughness: .83 });
     const trim = new THREE.MeshStandardMaterial({ color: 0x00aca8, roughness: .26, metalness: .42 });
     const mirror = new THREE.MeshStandardMaterial({ color: 0xc3d2e8, roughness: .08, metalness: 1, envMapIntensity: 1.65 });
     const amber = new THREE.MeshBasicMaterial({ color: 0xffc72b });
@@ -71,7 +73,10 @@ export class PrototypeView {
       upright.name = sign < 0 ? 'driver-left-hub' : 'driver-right-hub';
       this.root.add(upright);
       this.uprights.push(upright);
-      upright.add(new THREE.Mesh(tread, tyre));
+      const wheel = new THREE.Mesh(tread, tyre);
+      wheel.name = 'slick';
+      this.tyres.push(wheel);
+      upright.add(wheel);
       const ring = new THREE.Mesh(stripe, amber);
       ring.position.x = -sign * .156;
       upright.add(ring);
@@ -159,6 +164,7 @@ export class PrototypeView {
     this.wheel.rotation.z = car.telemetry.steer * .64;
     for (const [i, hub] of this.uprights.entries()) {
       hub.rotation.y = car.sim.wheelSteerAngle;
+      this.tyres[i].rotation.x = car.sim.wheelAngle;
       hub.position.y = -.643 + THREE.MathUtils.clamp(car.sim.wheelTravel[i], -.07,.08);
     }
   }
