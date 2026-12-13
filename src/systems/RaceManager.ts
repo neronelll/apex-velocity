@@ -3,8 +3,14 @@
 import type { Vehicle } from '../sim/Vehicle';
 import type { AIDriver } from '../entities/AIDriver';
 import type { Track } from '../world/Track';
-import type { Difficulty, RacerState } from '../types';
+import type { Difficulty, RacerState, RulesetId } from '../types';
 import type { RaceEventBus } from '../sim/RaceEvents';
+import {
+  resolveRuleset,
+  TrackLimitsTracker,
+  type EventRuleset,
+  type TrackLimitEvent,
+} from '../sim/Ruleset';
 
 export interface Racer {
   id: number;
@@ -33,15 +39,26 @@ export interface Racer {
   sectorStart: number;
   /** 0|1|2 current sector index. */
   sector: number;
+  /** Accumulated time penalties in ms under the active ruleset (31.04). */
+  penaltyMs: number;
+  /** Track-limit warnings accumulated in this event (31.04). */
+  warnings: number;
+  /** Track-limit / rule violations accumulated in this event (31.04). */
+  violations: number;
+  /** True when the current lap is invalidated for records (circuit ruleset). */
+  lapInvalidated: boolean;
 }
 
 export interface RaceOptions {
   track: Track;
   laps: number;
   difficulty: Difficulty;
+  /** Event regulation set (31.04). Defaults to 'arcade'. */
+  ruleset?: RulesetId;
   onPlayerFinish?: () => void;
   onLapComplete?: (racer: Racer) => void;
   onLapStart?: (racer: Racer) => void;
+  onTrackLimitEvent?: (racer: Racer, event: TrackLimitEvent) => void;
   /** Optional event stream: start, sector, lap and finish go there. */
   events?: RaceEventBus;
 }
@@ -50,12 +67,15 @@ export class RaceManager {
   readonly track: Track;
   readonly laps: number;
   readonly difficulty: Difficulty;
+  readonly ruleset: EventRuleset;
+  readonly trackLimits: TrackLimitsTracker;
   racers: Racer[] = [];
   time = 0;
   state: 'countdown' | 'racing' | 'finished' = 'countdown';
   private onPlayerFinish?: () => void;
   private onLapComplete?: (racer: Racer) => void;
   private onLapStart?: (racer: Racer) => void;
+  private onTrackLimitEvent?: (racer: Racer, event: TrackLimitEvent) => void;
   private events?: RaceEventBus;
   private raceOverTimer = 0;
 
@@ -63,13 +83,16 @@ export class RaceManager {
     this.track = opts.track;
     this.laps = opts.laps;
     this.difficulty = opts.difficulty;
+    this.ruleset = resolveRuleset(opts.ruleset);
+    this.trackLimits = new TrackLimitsTracker(this.ruleset);
     this.onPlayerFinish = opts.onPlayerFinish;
     this.onLapComplete = opts.onLapComplete;
     this.onLapStart = opts.onLapStart;
+    this.onTrackLimitEvent = opts.onTrackLimitEvent;
     this.events = opts.events;
   }
 
-  addRacer(racer: Omit<Racer, 'position' | 'progress' | 'lapStarted' | 'prevAlong' | 'wrongWayTimer' | 'sectorTimes' | 'bestSectors' | 'sectorStart' | 'sector'>): Racer {
+  addRacer(racer: Omit<Racer, 'position' | 'progress' | 'lapStarted' | 'prevAlong' | 'wrongWayTimer' | 'sectorTimes' | 'bestSectors' | 'sectorStart' | 'sector' | 'penaltyMs' | 'warnings' | 'violations' | 'lapInvalidated'>): Racer {
     const full: Racer = {
       ...racer,
       position: this.racers.length + 1,
@@ -81,6 +104,10 @@ export class RaceManager {
       bestSectors: [],
       sectorStart: 0,
       sector: 0,
+      penaltyMs: 0,
+      warnings: 0,
+      violations: 0,
+      lapInvalidated: false,
     };
     this.racers.push(full);
     this.updatePositions();
@@ -152,6 +179,11 @@ export class RaceManager {
       }
 
       if (r.lapStarted) {
+        const limitEv = this.trackLimits.observe(r.id, this.track, proj.lateral, r.car.speedKmh / 3.6);
+        if (limitEv) {
+          this.syncLimitStatus(r);
+          this.onTrackLimitEvent?.(r, limitEv);
+        }
         while (r.sector < 2) {
           const boundary = lapBase + len * (r.sector + 1) / 3;
           if (!crossed(boundary)) break;
@@ -163,14 +195,14 @@ export class RaceManager {
           this.recordSector(r, finish);
           r.lastLap = finish - r.lapStart;
           r.lapTimes.push(r.lastLap);
-          if (!r.bestLap || r.lastLap < r.bestLap) r.bestLap = r.lastLap;
+          if (!r.lapInvalidated && (!r.bestLap || r.lastLap < r.bestLap)) r.bestLap = r.lastLap;
 
           r.lap++;
           this.events?.publish({ type: 'lap', racerId: r.id, lap: r.lap, ms: Math.round(r.lastLap) });
           this.onLapComplete?.(r);
           if (r.lap > this.laps) {
             r.finished = true;
-            r.finishTime = finish;
+            r.finishTime = finish + r.penaltyMs;
             r.lap = this.laps;
             r.progress = lapBase + len;
             this.events?.publish({ type: 'finish', racerId: r.id, position: r.position, ms: Math.round(r.finishTime) });
@@ -179,6 +211,8 @@ export class RaceManager {
             r.lapStart = r.sectorStart = finish;
             r.sector = 0;
             r.sectorTimes = [];
+            this.trackLimits.onNewLap(r.id);
+            this.syncLimitStatus(r);
             this.onLapStart?.(r);
           }
         }
@@ -251,6 +285,36 @@ export class RaceManager {
     return distance / speed;
   }
 
+  applyRecoveryPenalty(racerId: number): TrackLimitEvent | null {
+    const racer = this.racers.find((r) => r.id === racerId);
+    if (!racer || racer.finished) return null;
+    const ev = this.trackLimits.applyRecoveryPenalty(racerId);
+    if (ev) {
+      this.syncLimitStatus(racer);
+      this.onTrackLimitEvent?.(racer, ev);
+    }
+    return ev;
+  }
+
+  applyCollisionPenalty(racerId: number): TrackLimitEvent | null {
+    const racer = this.racers.find((r) => r.id === racerId);
+    if (!racer || racer.finished) return null;
+    const ev = this.trackLimits.applyCollisionPenalty(racerId);
+    if (ev) {
+      this.syncLimitStatus(racer);
+      this.onTrackLimitEvent?.(racer, ev);
+    }
+    return ev;
+  }
+
+  private syncLimitStatus(r: Racer): void {
+    const st = this.trackLimits.status(r.id);
+    r.warnings = st.warnings;
+    r.violations = st.violations;
+    r.penaltyMs = st.penaltyMs;
+    r.lapInvalidated = st.lapInvalidated;
+  }
+
   toStates(): RacerState[] {
     return this.standings().map((r) => ({
       id: r.id,
@@ -263,7 +327,7 @@ export class RaceManager {
       finishTime: r.finishTime,
       lastLapTime: r.lastLap,
       bestLapTime: r.bestLap,
-      totalTime: r.finished ? r.finishTime : this.time,
+      totalTime: r.finished ? r.finishTime : this.time + r.penaltyMs,
       position: r.position,
     }));
   }

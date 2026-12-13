@@ -9,6 +9,8 @@ import { ACHIEVEMENTS } from '../systems/Achievements';
 import { TRACKS } from '../data/tracks';
 import { formatShortTime } from '../utils/math';
 import { assistProfileFor, ASSIST_PROFILES } from '../core/Driving';
+import { resolveRuleset } from '../sim/Ruleset';
+import type { RulesetId } from '../types';
 import type { AssistProfile } from '../types';
 
 export interface SettingsActions {
@@ -138,6 +140,17 @@ export class ProfileUI {
       };
     });
     this.syncAssistProfileChips();
+
+    // Event ruleset (31.04): arcade (drift/nitro/relaxed limits) vs circuit (strict limits/penalties).
+    document.querySelectorAll<HTMLButtonElement>('[data-ruleset]').forEach((chip) => {
+      chip.onclick = () => {
+        settings.ruleset = chip.dataset.ruleset as RulesetId;
+        this.save.save();
+        this.syncRulesetChips();
+        this.actions.settingsChanged({ ...this.save.data.settings });
+      };
+    });
+    this.syncRulesetChips();
 
     if (this.volume) {
       this.volume.value = String(Math.round(this.save.data.volume * 100));
@@ -279,11 +292,27 @@ export class ProfileUI {
       this.infoEl.textContent = 'AUTO drops shadows and particles when the frame rate falls.';
     }
     this.syncAssistProfileChips();
+    this.syncRulesetChips();
     const note = document.getElementById('set-assist-profile-note');
     if (note) {
       const p = assistProfileFor(s);
       const limits = ASSIST_PROFILES[p];
       note.textContent = `${p.toUpperCase()} · steering ${Math.round(limits.steeringCorrection * 100)}% · brake ${limits.brakeLateral}m/s²`;
+    }
+  }
+
+  private syncRulesetChips(): void {
+    const active = resolveRuleset(this.save.data.settings.ruleset);
+    document.querySelectorAll<HTMLButtonElement>('[data-ruleset]').forEach((chip) => {
+      const on = chip.dataset.ruleset === active.id;
+      chip.classList.toggle('active', on);
+      chip.setAttribute('aria-pressed', String(on));
+    });
+    const note = document.getElementById('set-ruleset-note');
+    if (note) {
+      note.textContent = active.id === 'circuit'
+        ? 'CIRCUIT · no nitro/handbrake, strict track limits, penalties & separate records.'
+        : 'ARCADE · drift, nitro, all assists & relaxed limits.';
     }
   }
 

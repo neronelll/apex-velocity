@@ -4,6 +4,7 @@ import type * as THREE from 'three';
 
 export type Difficulty = 'rookie' | 'pro' | 'elite';
 export type Surface = 'road' | 'kerb' | 'grass';
+export type RulesetId = 'arcade' | 'circuit';
 
 export type UpgradeType = 'engine' | 'tires' | 'brakes' | 'nitro';
 
@@ -170,6 +171,8 @@ export interface RaceConfig {
   catalogueVersion?: number;
   /** Rules profile for records: assists/difficulty bucket. */
   rulesProfile?: string;
+  /** Event regulation set (31.04): 'arcade' (default) or 'circuit'. */
+  ruleset?: RulesetId;
 }
 
 export type QualityMode = 'auto' | 'low' | 'medium' | 'high';
@@ -182,6 +185,8 @@ export interface GameSettings {
   brakeAssist: 'off' | 'low' | 'high';
   /** Assist profile preset applied on top of the toggles (04.03). */
   assistProfile?: AssistProfile;
+  /** Preferred event ruleset (31.04): 'arcade' or 'circuit'. */
+  ruleset?: RulesetId;
   quality: QualityMode;
   ghost: boolean;
   speedFx: boolean;

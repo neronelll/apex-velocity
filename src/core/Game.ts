@@ -26,6 +26,7 @@ import { RaceEventFeed } from '../sim/RaceEventFeed';
 import { resolveCarContacts } from '../sim/Contact';
 import { raceReward } from '../sim/RaceReward';
 import { RacePayout, type PayoutSaveData } from '../sim/RacePayout';
+import { buildRulesProfile, resolveRuleset, type EventRuleset } from '../sim/Ruleset';
 import { AIDriver } from '../entities/AIDriver';
 import { ParticleSystem, PARTICLE_COLORS, PARTICLE_BUDGET_PER_CAR, PARTICLE_BUDGET_PLAYER, sprayActive } from '../systems/Particles';
 import { CameraRig } from '../systems/CameraRig';
@@ -296,6 +297,7 @@ export class Game {
       if (!this.playerCar || !this.track) return;
       if (this.state !== 'racing' && this.state !== 'finished') return;
       this.playerCar.resetToTrack(this.track);
+      this.race?.applyRecoveryPenalty(0);
       this.lapClean = false;
       this.audio.click(400, 0.18, 0.14);
     });
@@ -671,11 +673,21 @@ export class Game {
       player.group.add(head.target);
     }
 
+    const ruleset = this.activeRuleset(config);
     this.race = new RaceManager({
       track,
       laps: config.laps,
       difficulty: config.difficulty,
+      ruleset: ruleset.id,
       events: this.events,
+      onTrackLimitEvent: (racer, ev) => {
+        if (!racer.isPlayer) return;
+        if (ev.kind === 'warning') {
+          this.hud.feed(`TRACK LIMITS WARNING ${ev.warnings}/${ruleset.trackLimits.warningsBeforePenalty}`, 'warn');
+        } else if (ev.penaltyMs > 0) {
+          this.hud.feed(`+${(ev.penaltyMs / 1000).toFixed(1)}s PENALTY`, 'warn');
+        }
+      },
       onPlayerFinish: () => {
         this.state = 'finished';
         this.setRaceControls(false);
@@ -692,15 +704,19 @@ export class Game {
       onLapComplete: (racer) => {
         if (!racer.isPlayer) return;
         if (racer.lastLap > 0) {
-          const isBest = this.save.setBestLap(config.trackId, racer.lastLap, getCar(config.carId).className, this.rulesProfileFor(config));
-          if (isBest) {
-            const ghost = this.ghostRec.finish(racer.lastLap, config.carId);
-            if (ghost) this.save.setGhost(config.trackId, ghost, getCar(config.carId).className, this.rulesProfileFor(config));
-            this.audio.record();
-            this.ui.toast('NEW BEST LAP', formatShortTime(racer.lastLap), '⏱');
-            this.hud.feed(`NEW BEST LAP  ${formatShortTime(racer.lastLap)}`, 'good');
-          } else if (this.lapClean) {
-            this.hud.feed('CLEAN LAP', 'info');
+          if (racer.lapInvalidated) {
+            this.hud.feed('LAP INVALIDATED (TRACK LIMITS)', 'warn');
+          } else {
+            const isBest = this.save.setBestLap(config.trackId, racer.lastLap, getCar(config.carId).className, this.rulesProfileFor(config));
+            if (isBest) {
+              const ghost = this.ghostRec.finish(racer.lastLap, config.carId);
+              if (ghost) this.save.setGhost(config.trackId, ghost, getCar(config.carId).className, this.rulesProfileFor(config));
+              this.audio.record();
+              this.ui.toast('NEW BEST LAP', formatShortTime(racer.lastLap), '⏱');
+              this.hud.feed(`NEW BEST LAP  ${formatShortTime(racer.lastLap)}`, 'good');
+            } else if (this.lapClean) {
+              this.hud.feed('CLEAN LAP', 'info');
+            }
           }
         }
         if (racer.lap <= config.laps) {
@@ -821,18 +837,20 @@ export class Game {
     }
   }
 
+  private activeRuleset(config: RaceConfig | null | undefined): EventRuleset {
+    return resolveRuleset(config?.ruleset ?? this.save.data.settings.ruleset);
+  }
+
   /** Load the stored best-lap ghost for the current circuit. */
   private rulesProfileFor(config: RaceConfig | null | undefined): string {
-    if (!config) return 'standard';
-    const parts: string[] = [];
-    if (config.career) parts.push('career');
-    if (config.timeTrial) parts.push('timetrial');
-    parts.push(config.difficulty ?? 'pro');
-    const s = this.save.data.settings;
-    if (s.autoGas) parts.push('autogas');
-    if (s.steeringAssist) parts.push('steerassist');
-    if (s.brakeAssist !== 'off') parts.push(`brake-${s.brakeAssist}`);
-    return parts.join('+');
+    if (!config) return 'arcade';
+    const ruleset = this.activeRuleset(config);
+    return buildRulesProfile(ruleset.id, {
+      difficulty: config.difficulty,
+      career: config.career,
+      timeTrial: config.timeTrial,
+      settings: this.save.data.settings,
+    });
   }
 
   private setupGhost(): void {
@@ -966,6 +984,7 @@ export class Game {
       this.hud.flash(mode.toUpperCase());
     } else if (e.code === 'KeyR' && this.playerCar && this.track) {
       this.playerCar.resetToTrack(this.track);
+      this.race?.applyRecoveryPenalty(0);
       this.lapClean = false;
       this.audio.click(400, 0.18, 0.14);
     } else if (e.code === 'KeyM') {
@@ -1154,7 +1173,7 @@ export class Game {
       if (racing) {
         const rawInput = this.input.sample(step);
         this.driverActivity.observe(rawInput, step);
-        playerInput = this.driving.sample(rawInput, player, track, this.save.data.settings, step);
+        playerInput = this.driving.sample(rawInput, player, track, this.save.data.settings, step, race.ruleset);
         updateDrafts(this.cars, step);
       }
       for (const racer of this.racers) {
@@ -1324,8 +1343,8 @@ export class Game {
               trackId,
               topSpeed: playerRacerState.car.topSpeedReached,
               distanceKm: (cfg.laps * track.length) / 1000,
-              driftPoints: playerRacerState.car.driftScore,
-              bestDrift: playerRacerState.car.bestDrift,
+              driftPoints: Math.round(playerRacerState.car.driftScore * race.ruleset.drift.scoreMultiplier),
+              bestDrift: Math.round(playerRacerState.car.bestDrift * race.ruleset.drift.scoreMultiplier),
               earned,
               earnedTotal: earned,
               difficulty: cfg.difficulty,

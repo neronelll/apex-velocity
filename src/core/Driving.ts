@@ -3,6 +3,11 @@ import type { AssistProfile, CarInput, GameSettings } from '../types';
 import type { Track } from '../world/Track';
 import { clamp } from '../utils/math';
 import { brakingDecel, surfaceGrip, tyreFor } from '../sim/Tyres';
+import {
+  clampSettingsForRuleset,
+  sanitizeInputForRuleset,
+  type EventRuleset,
+} from '../sim/Ruleset';
 
 export interface AssistLimits {
   steeringCorrection: number;
@@ -97,7 +102,16 @@ export class Driving {
     return 1 - 0.22 * ratio;
   }
 
-  sample(raw: CarInput, car: Vehicle, track: Track, settings: GameSettings, dt: number): CarInput {
+  sample(
+    raw: CarInput,
+    car: Vehicle,
+    track: Track,
+    settings: GameSettings,
+    dt: number,
+    ruleset?: EventRuleset,
+  ): CarInput {
+    const effectiveSettings = ruleset ? clampSettingsForRuleset(settings, ruleset) : settings;
+    const effectiveRaw = ruleset ? sanitizeInputForRuleset(raw, ruleset) : raw;
     const speed = car.speedKmh / 3.6;
     const wet = !!track.spec.theme.wet;
     // 31.03: same tyre/surface model as the simulation.
@@ -107,13 +121,13 @@ export class Driving {
     const step = track.length / track.sampleCount;
     const heading = track.yawAt(index) - car.yaw;
     const aligned = Math.cos(heading) > .55;
-    const manualBrake = raw.brake > .02;
-    const limits = assistLimitsFor(settings);
-    let steer = raw.steer;
+    const manualBrake = effectiveRaw.brake > .02;
+    const limits = assistLimitsFor(effectiveSettings);
+    let steer = effectiveRaw.steer;
     // Opposing input explicitly cancels assist: a driver steering against
     // the road correction wins outright (04.02).
-    const driverSteer = raw.steer;
-    if (limits.steeringCorrection > 0 && aligned && !raw.handbrake && speed > 2) {
+    const driverSteer = effectiveRaw.steer;
+    if (limits.steeringCorrection > 0 && aligned && !effectiveRaw.handbrake && speed > 2) {
       // Preview a point on the road. Fade guidance as the driver takes the wheel.
       const look = 7 + speed * .42;
       const goal = track.sampleAt(index + Math.round(look / step)).pos;
@@ -128,8 +142,8 @@ export class Driving {
     // bicycle-model understeer in CarSim), so high-speed lock stays calm.
     steer = clamp(steer * Driving.speedSteerScale(speed, car.spec.topSpeed), -1, 1);
     let limit = Infinity;
-    if (limits.brakeHorizonScale > 0 && aligned && !raw.handbrake && !manualBrake) {
-      const high = settings.brakeAssist === 'high';
+    if (limits.brakeHorizonScale > 0 && aligned && !effectiveRaw.handbrake && !manualBrake) {
+      const high = effectiveSettings.brakeAssist === 'high';
       const decel = brakingDecel(car.spec, surface, wet) * 0.79;
       const lateral = limits.brakeLateral * grip;
       const horizon = Math.min(300, (speed*speed/(2*decel)+speed*.5+14) * limits.brakeHorizonScale);
@@ -145,11 +159,18 @@ export class Driving {
     const target = clamp((speed-limit+.6)/3.2,0,1);
     this.pressure += (target-this.pressure)*(1-Math.exp(-dt*(target>this.pressure?16:10)));
     if (!Number.isFinite(limit) || speed < 6) this.reset();
-    const brake = manualBrake ? raw.brake : this.pressure > .025 ? this.pressure : 0;
-    const sliding = raw.handbrake && speed > 10 && Math.abs(steer) > .08;
-    const gas = settings.autoGas ? (raw.handbrake ? (sliding ? limits.autoGasHandbrake : 0) : 1) : raw.throttle;
+    const brake = manualBrake ? effectiveRaw.brake : this.pressure > .025 ? this.pressure : 0;
+    const sliding = effectiveRaw.handbrake && speed > 10 && Math.abs(steer) > .08;
+    const gas = effectiveSettings.autoGas ? (effectiveRaw.handbrake ? (sliding ? limits.autoGasHandbrake : 0) : 1) : effectiveRaw.throttle;
     const throttle = brake ? 0 : gas*clamp((limit-speed)/2.8,0,1);
-    return { ...raw, steer, throttle, brake, boost: raw.boost && !raw.handbrake && !brake && speed+2<limit };
+    const out: CarInput = {
+      ...effectiveRaw,
+      steer,
+      throttle,
+      brake,
+      boost: effectiveRaw.boost && !effectiveRaw.handbrake && !brake && speed+2<limit,
+    };
+    return ruleset ? sanitizeInputForRuleset(out, ruleset) : out;
   }
 }
 

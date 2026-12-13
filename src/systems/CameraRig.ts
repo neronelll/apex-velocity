@@ -206,9 +206,9 @@ export class CameraRig {
 
     // --- Wall clamp ---------------------------------------------------
     // Keep the camera inside the barrier line: a camera swung outside
-    // the wall in a turn would clip into it. Only the driving views are
-    // clamped; hood sits over the bonnet and side is a showroom orbit.
-    if (this.mode === 'chase' || this.mode === 'far') {
+    // the wall in a turn would clip into trackside scenery. Only hood
+    // and cockpit sit on the car itself; chase, far and side are clamped.
+    if (this.mode === 'chase' || this.mode === 'far' || this.mode === 'side') {
       this.clampInsideBarrier(desiredPos, track, car.sampleIndex);
     }
 
@@ -236,7 +236,12 @@ export class CameraRig {
 
     // Floor the smoothed camera above the surface below it — over a
     // crest the lagging smoothed Y must not dip through the brow.
-    if (this.mode !== 'side') {
+    // Also keep the smoothed chase/far/side camera inside the barrier
+    // so smoothing lag on tight hairpins never swings through walls or trees.
+    if (this.mode === 'chase' || this.mode === 'far' || this.mode === 'side') {
+      this.clampInsideBarrier(this.currentPos, track, car.sampleIndex);
+    }
+    {
       const below = track.project(this.currentPos, car.sampleIndex);
       const floorY = below.surfaceY + clearance;
       if (this.currentPos.y < floorY) this.currentPos.y = floorY;

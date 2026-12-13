@@ -1,7 +1,8 @@
 /** Local storage wrapper for records, settings, career and ghosts. */
 
-import type { CarUpgrades, CareerState, Difficulty, GameSettings, PlayerStats } from '../types';
+import type { CarUpgrades, CareerState, Difficulty, GameSettings, PlayerStats, RulesetId } from '../types';
 import { UPGRADE_DEFS } from '../data/upgrades';
+import { isRulesetId, rulesetFromProfile } from '../sim/Ruleset';
 
 /** Storage failed (quota, private mode, unavailable). The game keeps running
  *  on the in-memory save; the UI shows `warning` and offers an export. */
@@ -88,6 +89,7 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
   const settings = { ...defaultSettings(), speedFx: parsed.fxEnabled ?? DEFAULTS.fxEnabled, ...(parsed.settings ?? {}) };
   if (settings.quality !== 'auto' && settings.quality !== 'low' && settings.quality !== 'medium' && settings.quality !== 'high') settings.quality = 'auto';
   if (settings.assistProfile !== 'comfort' && settings.assistProfile !== 'sport' && settings.assistProfile !== 'pure') delete settings.assistProfile;
+  if (settings.ruleset !== undefined && !isRulesetId(settings.ruleset)) delete settings.ruleset;
   if (settings.brakeAssist !== 'off' && settings.brakeAssist !== 'low' && settings.brakeAssist !== 'high') settings.brakeAssist = 'high';
   if (settings.cameraMode !== undefined && settings.cameraMode !== 'chase' && settings.cameraMode !== 'far' && settings.cameraMode !== 'cockpit' && settings.cameraMode !== 'hood' && settings.cameraMode !== 'side') settings.cameraMode = 'chase';
   settings.expertHud = settings.expertHud === true;
@@ -428,20 +430,42 @@ export class SaveStore {
       return this.setBestLapAt(trackId, ms);
     }
     const key = recordKey(trackId, carClass, rulesProfile);
-    // The scoped bucket starts empty; the legacy plain key is a display
-    // aggregate only, so a first lap in a new class/rules bucket is a best
-    // there even if another bucket already has a faster legacy time.
+    // The scoped bucket starts empty; the legacy plain key is an arcade/legacy
+    // display aggregate only. Circuit records never mix into the legacy key (31.04).
     const scopedBest = this.data.bestLaps[key] ?? 0;
     const improvedScoped = scopedBest === 0 || ms < scopedBest;
     let improvedLegacy = false;
-    const legacyBest = this.data.bestLaps[trackId] ?? 0;
-    if (legacyBest === 0 || ms < legacyBest) {
-      this.data.bestLaps[trackId] = ms;
-      improvedLegacy = true;
+    if (rulesetFromProfile(rulesProfile) === 'arcade') {
+      const legacyBest = this.data.bestLaps[trackId] ?? 0;
+      if (legacyBest === 0 || ms < legacyBest) {
+        this.data.bestLaps[trackId] = ms;
+        improvedLegacy = true;
+      }
     }
     if (improvedScoped) this.data.bestLaps[key] = ms;
     if (improvedScoped || improvedLegacy) this.save();
     return improvedScoped;
+  }
+
+  /**
+   * Inspect all stored lap records for a track, separated into legacy plain-key
+   * records and per-ruleset buckets (arcade vs circuit) (31.04).
+   */
+  getRecordsForTrack(trackId: string): {
+    legacy: number;
+    byRuleset: Record<RulesetId, Record<string, number>>;
+  } {
+    const legacy = this.data.bestLaps[trackId] ?? 0;
+    const byRuleset: Record<RulesetId, Record<string, number>> = { arcade: {}, circuit: {} };
+    const prefix = `${trackId}|`;
+    for (const [k, ms] of Object.entries(this.data.bestLaps)) {
+      if (!k.startsWith(prefix)) continue;
+      const parts = k.split('|');
+      const rulesProfile = parts[2] ?? '';
+      const bucket = rulesetFromProfile(rulesProfile);
+      byRuleset[bucket][k] = ms;
+    }
+    return { legacy, byRuleset };
   }
 
   /** Legacy single-key best lap (route only). */
@@ -472,8 +496,10 @@ export class SaveStore {
   // ------------------------------------------------------------- ghosts
   getGhost(trackId: string, carClass?: string, rulesProfile?: string): GhostData | null {
     if (carClass && rulesProfile) {
-      const scoped = this.getGhost(recordKey(trackId, carClass, rulesProfile));
+      const scoped = this.getGhostAt(recordKey(trackId, carClass, rulesProfile));
       if (scoped) return scoped;
+      // Circuit ghosts never fall back to legacy/arcade plain-key ghosts (31.04).
+      if (rulesetFromProfile(rulesProfile) === 'circuit') return null;
     }
     return this.getGhostAt(trackId);
   }
@@ -494,7 +520,9 @@ export class SaveStore {
   setGhost(trackId: string, ghost: GhostData, carClass?: string, rulesProfile?: string): void {
     if (carClass && rulesProfile) {
       this.setGhostAt(recordKey(trackId, carClass, rulesProfile), ghost);
-      this.setGhostAt(trackId, ghost);
+      if (rulesetFromProfile(rulesProfile) === 'arcade') {
+        this.setGhostAt(trackId, ghost);
+      }
       return;
     }
     this.setGhostAt(trackId, ghost);

@@ -28,6 +28,8 @@ interface RibbonOptions {
   color?: (i: number) => THREE.Color | null;
   /** Custom height: (lateral, bank) -> y offset from centre height. */
   customY?: (lateral: number, bank: number) => number;
+  /** Clamp columns beyond the verge edge on the inside of tight curves so wide aprons never fold past the centre of curvature. */
+  clampInnerRadius?: boolean;
 }
 
 interface RibbonResult {
@@ -66,7 +68,16 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
     step = 1,
     color,
     customY,
+    clampInnerRadius = false,
   } = opts;
+  const vergeOuter = track.halfWidth + Track.KERB_W + Track.VERGE_W;
+  const effectiveLat = (lat: number, curvature: number): number => {
+    if (!clampInnerRadius || Math.abs(lat) <= vergeOuter) return lat;
+    if (lat * curvature <= 0) return lat;
+    const radius = 1 / Math.max(1e-4, Math.abs(curvature));
+    const maxLat = Math.max(vergeOuter, radius * 0.92);
+    return Math.sign(lat) * Math.min(Math.abs(lat), maxLat);
+  };
 
   const samples = track.samples;
   const n = samples.length;
@@ -96,9 +107,10 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
     for (let r = 0; r < dists.length; r++) {
       const fr = track.frameAt(dists[r]);
       const bank = followBank ? fr.bank : 0;
+      const curv = samples[fr.index].curvature;
       let first: THREE.Vector3 | null = null;
       for (let c = 0; c < perRow; c++) {
-        const lat = cols[c];
+        const lat = effectiveLat(cols[c], curv);
         const pt = fr.pos.clone().addScaledVector(fr.right, lat);
         pt.y += yAt(lat, bank);
         if (c === 0) {
@@ -377,6 +389,7 @@ export function buildCircuit(track: Track): THREE.Group {
     uScale: 4,
     step: 1,
     customY: apronY,
+    clampInnerRadius: true,
   });
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
@@ -395,6 +408,7 @@ export function buildCircuit(track: Track): THREE.Group {
       const wall = buildRibbon(track, {
         inner: side * apronExtent, outer: side * (apronExtent + 6),
         customY: (lat, bank) => apronY(side * apronExtent, bank) - 25 * (Math.abs(lat) - apronExtent) / 6,
+        clampInnerRadius: true,
       });
       const skirtMesh = new THREE.Mesh(wall.geometry, new THREE.MeshLambertMaterial({
         color: theme.decor === 'coast' ? 0x9a815f : theme.ground, side: THREE.DoubleSide
@@ -435,7 +449,9 @@ export function buildCircuit(track: Track): THREE.Group {
   const start = surfaceMarker(track, 0, 0, track.spec.width, 2.4);
   const uv = start.getAttribute('uv');
   for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * Math.round(track.spec.width / 2));
-  group.add(new THREE.Mesh(start, lineMat));
+  const startMesh = new THREE.Mesh(start, lineMat);
+  startMesh.name = 'start-line';
+  group.add(startMesh);
 
   const gridMat = new THREE.MeshStandardMaterial({
     color: 0xe9e9df, roughness: 0.9, transparent: true, opacity: 0.72, depthWrite: false,
@@ -451,6 +467,7 @@ export function buildCircuit(track: Track): THREE.Group {
   }
   const gridPaint = new THREE.Mesh(mergeGeometries(gridLines), gridMat);
   gridPaint.receiveShadow = true;
+  gridPaint.name = 'grid-lines';
   group.add(gridPaint);
 
   return group;

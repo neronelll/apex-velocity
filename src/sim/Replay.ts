@@ -8,9 +8,16 @@
  * the platform is recorded and a different one only produces a warning.
  */
 
-import type { CarInput } from '../types';
+import type { CarInput, RulesetId } from '../types';
 import type { Track } from '../world/Track';
 import type { CarSim } from './CarSim';
+import {
+  DEFAULT_RULESET,
+  isRulesetId,
+  resolveRuleset,
+  rulesCompatible,
+  sanitizeInputForRuleset,
+} from './Ruleset';
 
 export interface EngineVersions {
   physics: string;
@@ -40,6 +47,8 @@ export interface ReplayHeader {
   checkpointEvery: number;
   /** Where the replay was recorded. Equality with another platform is not assumed. */
   platform: string;
+  /** Event regulation set (31.04). Omitted in legacy replays (treated as 'arcade'). */
+  ruleset?: RulesetId;
 }
 
 export interface ReplayFrame extends CarInput {
@@ -57,7 +66,7 @@ export interface Replay {
   checkpoints: Checkpoint[];
 }
 
-export type ReplayErrorCode = 'format' | 'physics' | 'track' | 'car' | 'input' | 'step';
+export type ReplayErrorCode = 'format' | 'physics' | 'track' | 'car' | 'input' | 'step' | 'ruleset';
 
 export class ReplayFormatError extends Error {
   readonly code: ReplayErrorCode;
@@ -99,6 +108,7 @@ export interface HeaderOptions {
   step?: number;
   checkpointEvery?: number;
   versions?: EngineVersions;
+  ruleset?: RulesetId;
 }
 
 export function createHeader(options: HeaderOptions): ReplayHeader {
@@ -111,7 +121,13 @@ export function createHeader(options: HeaderOptions): ReplayHeader {
     step: options.step ?? 1 / 60,
     checkpointEvery: Math.max(1, Math.floor(options.checkpointEvery ?? 30)),
     platform: options.platform ?? 'unknown',
+    ruleset: isRulesetId(options.ruleset) ? options.ruleset : DEFAULT_RULESET,
   };
+}
+
+/** Resolve the effective ruleset of a replay header (legacy headers default to 'arcade'). */
+export function replayRuleset(header: Pick<ReplayHeader, 'ruleset'>): RulesetId {
+  return isRulesetId(header.ruleset) ? header.ruleset : DEFAULT_RULESET;
 }
 
 /**
@@ -122,6 +138,7 @@ export function assertCompatible(
   replay: Replay,
   versions: EngineVersions = ENGINE_VERSIONS,
   platform = replay.header.platform,
+  expectedRuleset?: RulesetId,
 ): string[] {
   const header = replay.header;
   if (header.format !== REPLAY_FORMAT) {
@@ -139,7 +156,20 @@ export function assertCompatible(
   if (!(header.step > 0)) {
     throw new ReplayFormatError('step', `Replay step ${header.step} is not a positive number`);
   }
+  if (header.ruleset !== undefined && !isRulesetId(header.ruleset)) {
+    throw new ReplayFormatError('ruleset', `Unknown replay ruleset "${String(header.ruleset)}"`);
+  }
+  const actualRuleset = replayRuleset(header);
+  if (expectedRuleset !== undefined && !rulesCompatible(actualRuleset, expectedRuleset)) {
+    throw new ReplayFormatError(
+      'ruleset',
+      `Replay ruleset "${actualRuleset}" is incompatible with "${expectedRuleset}"`,
+    );
+  }
   const warnings: string[] = [];
+  if (header.ruleset === undefined) {
+    warnings.push('Legacy replay has no ruleset tag: treating as arcade');
+  }
   if (header.platform !== platform) {
     warnings.push(
       `Replay was recorded on ${header.platform}, replay runs on ${platform}: equality across platforms is not checked`,
@@ -155,9 +185,10 @@ export function recordReplay(
   frames: ReplayFrame[],
   header: ReplayHeader,
 ): Replay {
+  const ruleset = resolveRuleset(replayRuleset(header));
   const checkpoints: Checkpoint[] = [];
   for (const frame of frames) {
-    sim.step(header.step, frame, track);
+    sim.step(header.step, sanitizeInputForRuleset(frame, ruleset), track);
     if (frame.tick % header.checkpointEvery === 0) {
       checkpoints.push({ tick: frame.tick, checksum: poseChecksum([sim]) });
     }
@@ -189,11 +220,13 @@ export function verifyReplay(
   replay: Replay,
   sim: CarSim,
   track: Track,
+  expectedRuleset?: RulesetId,
 ): { ok: boolean; divergence: Divergence | null; warnings: string[] } {
-  const warnings = assertCompatible(replay);
+  const warnings = assertCompatible(replay, ENGINE_VERSIONS, replay.header.platform, expectedRuleset);
+  const ruleset = resolveRuleset(replayRuleset(replay.header));
   const checkpoints: Checkpoint[] = [];
   for (const frame of replay.frames) {
-    sim.step(replay.header.step, frame, track);
+    sim.step(replay.header.step, sanitizeInputForRuleset(frame, ruleset), track);
     if (frame.tick % replay.header.checkpointEvery === 0) {
       checkpoints.push({ tick: frame.tick, checksum: poseChecksum([sim]) });
     }

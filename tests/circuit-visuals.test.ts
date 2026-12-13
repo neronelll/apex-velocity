@@ -7,6 +7,7 @@ import { Cockpit } from '../src/entities/Cockpit';
 import { CameraRig } from '../src/systems/CameraRig';
 import { Track } from '../src/world/Track';
 import { buildPaddock } from '../src/world/Paddock';
+import { auditCircuitFullLap } from '../tools/circuit-lap-audit';
 import { ensureCanvasStub } from '../tools/test-stand';
 
 beforeAll(ensureCanvasStub);
@@ -89,4 +90,25 @@ describe('circuit visuals', () => {
     const bounds = new THREE.Box3().setFromObject(sign);
     expect(bounds.min.y - coast.project(sign.position).surfaceY).toBeGreaterThan(6);
   });
+
+  it('passes full-lap five-camera, seam, corridor and LOD audit on Costa Aurora and Alpine Pass (33.03)', () => {
+    for (const [trackId, carId] of [
+      ['costa-aurora', 'vipr'],
+      ['alpine-pass', 'titan'],
+    ] as const) {
+      const report = auditCircuitFullLap(trackId, carId);
+      expect(report.passed).toBe(true);
+      expect(report.surface.drivableDefectCount).toBe(0);
+      expect(report.wrapSeam.clean).toBe(true);
+      expect(report.corridorIntersections).toHaveLength(0);
+      expect(report.lod.clean).toBe(true);
+      expect(report.cameras).toHaveLength(5);
+      for (const cam of report.cameras) {
+        expect(cam.clean).toBe(true);
+        expect(cam.maxBarrierExceedM).toBe(0);
+        expect(cam.sceneryClipSamples).toBe(0);
+        expect(cam.carOutOfFrameSamples).toBe(0);
+      }
+    }
+  }, 60000);
 });
