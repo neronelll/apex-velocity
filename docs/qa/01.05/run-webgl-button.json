@@ -1,0 +1,33 @@
+{
+  "mode": "webgl",
+  "fault": "button",
+  "url": "https://pv-1094f1f4ec12-a37l-04851741-36b2-4c6b-8f94-a3221fcb3f25.freebuff.site/",
+  "ok": false,
+  "failure": "START RACE did not start the race: the button did nothing",
+  "checks": [
+    {
+      "name": "menu boots with a live game",
+      "ms": 999,
+      "detail": "menu"
+    },
+    {
+      "name": "garage opens and selects a car",
+      "ms": 646,
+      "detail": "wasp → WASP R"
+    },
+    {
+      "name": "circuit list selects Costa Aurora and 2 laps",
+      "ms": 1293,
+      "detail": "costa-aurora · 7 circuits"
+    },
+    {
+      "name": "deliberate button fault is applied",
+      "ms": 18,
+      "detail": "replaced 2 start button clones without listeners"
+    }
+  ],
+  "issues": [],
+  "results": null,
+  "frames": null,
+  "drive": null
+}

@@ -1,0 +1,132 @@
+{
+  "version": "apex-lap-acceptance@1",
+  "trackId": "costa-aurora",
+  "trackLengthM": 2613.1,
+  "dryLap": [
+    {
+      "carId": "vipr",
+      "className": "Sport",
+      "finishMs": 184348,
+      "finished": true,
+      "topSpeedKmh": 191.2,
+      "recoveries": 0
+    },
+    {
+      "carId": "bolide",
+      "className": "Hyper",
+      "finishMs": 182920,
+      "finished": true,
+      "topSpeedKmh": 210.9,
+      "recoveries": 0
+    },
+    {
+      "carId": "kodiak",
+      "className": "Rally",
+      "finishMs": 190048,
+      "finished": true,
+      "topSpeedKmh": 171.7,
+      "recoveries": 0
+    },
+    {
+      "carId": "zephyr",
+      "className": "Electric",
+      "finishMs": 173710,
+      "finished": true,
+      "topSpeedKmh": 208.1,
+      "recoveries": 0
+    },
+    {
+      "carId": "wasp",
+      "className": "Lightweight",
+      "finishMs": 179012,
+      "finished": true,
+      "topSpeedKmh": 193.7,
+      "recoveries": 0
+    },
+    {
+      "carId": "titan",
+      "className": "Prototype",
+      "finishMs": 175528,
+      "finished": true,
+      "topSpeedKmh": 223.5,
+      "recoveries": 0
+    },
+    {
+      "carId": "gecko",
+      "className": "Touring",
+      "finishMs": 181145,
+      "finished": true,
+      "topSpeedKmh": 195.1,
+      "recoveries": 0
+    },
+    {
+      "carId": "nightowl",
+      "className": "Muscle",
+      "finishMs": 178446,
+      "finished": true,
+      "topSpeedKmh": 212.6,
+      "recoveries": 0
+    }
+  ],
+  "gridStart": {
+    "finished": 8,
+    "of": 8,
+    "finishMs": [
+      173763,
+      174283,
+      175138,
+      176166,
+      187004,
+      176351,
+      175213,
+      176945
+    ],
+    "contacts": 0,
+    "overtakes": 0,
+    "stuck": 0
+  },
+  "excursion": {
+    "recovered": true,
+    "maxLateralM": 7.9,
+    "continued": true
+  },
+  "replay": {
+    "deterministic": true,
+    "finishMs": 173763
+  },
+  "geometry": {
+    "corners": 10,
+    "hazards": [
+      "blind-apex@611.28m (T2)",
+      "crest@1296.17m (T5)",
+      "crest@1412.99m (T6)",
+      "blind-apex@1816.24m (T8)",
+      "blind-apex@2065.88m (T9)"
+    ],
+    "surfaceDefects": 0,
+    "surfaceMaxErrorM": 0.05
+  },
+  "frameBudgetMs": {
+    "Main straight": 16.7,
+    "Lighthouse bend": 16.7,
+    "Hillside switchbacks": 16.7
+  },
+  "sectors": [
+    {
+      "name": "Main straight",
+      "fromM": 0,
+      "toM": 254.43
+    },
+    {
+      "name": "Lighthouse bend",
+      "fromM": 254.43,
+      "toM": 558.47
+    },
+    {
+      "name": "Hillside switchbacks",
+      "fromM": 558.47,
+      "toM": 2414.72
+    }
+  ],
+  "allPassed": true
+}

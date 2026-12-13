@@ -1,0 +1,197 @@
+{
+  "costa": {
+    "version": "apex-circuit-lap-audit@1",
+    "trackId": "costa-aurora",
+    "carId": "vipr",
+    "lengthM": 2613.1,
+    "surface": {
+      "pointsChecked": 19173,
+      "drivableDefectCount": 0,
+      "outerVergeOverlaps": 0,
+      "maxAbsHeightErrorM": 0.05,
+      "clean": true
+    },
+    "wrapSeam": {
+      "heightGapM": 0,
+      "lateralGapM": 0,
+      "tangentAngleDeg": 0,
+      "bankGapDeg": 0,
+      "clean": true
+    },
+    "corridorIntersections": [],
+    "cameras": [
+      {
+        "mode": "chase",
+        "samples": 1825,
+        "minGroundClearanceM": 1.969,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0.095,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      },
+      {
+        "mode": "cockpit",
+        "samples": 1825,
+        "minGroundClearanceM": 1.064,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      },
+      {
+        "mode": "far",
+        "samples": 1825,
+        "minGroundClearanceM": 5.601,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      },
+      {
+        "mode": "hood",
+        "samples": 1825,
+        "minGroundClearanceM": 1.038,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      },
+      {
+        "mode": "side",
+        "samples": 1825,
+        "minGroundClearanceM": 1.85,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      }
+    ],
+    "lod": {
+      "transitions": [
+        {
+          "rivalIndex": 3,
+          "carId": "zephyr",
+          "atStep": 5409,
+          "atLapDistM": 2549.7,
+          "from": "low",
+          "to": "far",
+          "distanceM": 131.1
+        }
+      ],
+      "toFarCount": 1,
+      "toLowCount": 0,
+      "minIntervalBetweenFlipsSec": null,
+      "chatterViolations": 0,
+      "clean": true
+    },
+    "passed": true
+  },
+  "alpine": {
+    "version": "apex-circuit-lap-audit@1",
+    "trackId": "alpine-pass",
+    "carId": "titan",
+    "lengthM": 1097.1,
+    "surface": {
+      "pointsChecked": 8052,
+      "drivableDefectCount": 0,
+      "outerVergeOverlaps": 14,
+      "maxAbsHeightErrorM": 1.51,
+      "clean": true
+    },
+    "wrapSeam": {
+      "heightGapM": 0,
+      "lateralGapM": 0,
+      "tangentAngleDeg": 0,
+      "bankGapDeg": 0,
+      "clean": true
+    },
+    "corridorIntersections": [],
+    "cameras": [
+      {
+        "mode": "chase",
+        "samples": 854,
+        "minGroundClearanceM": 1.988,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0.097,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      },
+      {
+        "mode": "cockpit",
+        "samples": 854,
+        "minGroundClearanceM": 1.138,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      },
+      {
+        "mode": "far",
+        "samples": 854,
+        "minGroundClearanceM": 5.596,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      },
+      {
+        "mode": "hood",
+        "samples": 854,
+        "minGroundClearanceM": 1.113,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      },
+      {
+        "mode": "side",
+        "samples": 854,
+        "minGroundClearanceM": 1.608,
+        "maxBarrierExceedM": 0,
+        "occlusionEvents": 0,
+        "maxOcclusionLiftM": 0,
+        "occlusionLocationsM": [],
+        "carOutOfFrameSamples": 0,
+        "sceneryClipSamples": 0,
+        "clean": true
+      }
+    ],
+    "lod": {
+      "transitions": [],
+      "toFarCount": 0,
+      "toLowCount": 0,
+      "minIntervalBetweenFlipsSec": null,
+      "chatterViolations": 0,
+      "clean": true
+    },
+    "passed": true
+  },
+  "allPassed": true
+}

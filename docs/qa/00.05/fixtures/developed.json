@@ -1,0 +1,50 @@
+{
+  "bestLaps": { "costa-aurora": 93210, "neon-bay": 88450 },
+  "bestPositions": { "costa-aurora": 1, "neon-bay": 2 },
+  "lastCar": "vipr",
+  "lastTrack": "costa-aurora",
+  "difficulty": "elite",
+  "laps": 3,
+  "volume": 0.55,
+  "fxEnabled": true,
+  "races": 24,
+  "wins": 9,
+  "money": 4200,
+  "upgrades": {
+    "vipr": { "engine": 2, "tires": 1, "brakes": 0, "nitro": 3 }
+  },
+  "career": {
+    "stage": 2,
+    "standings": [
+      { "name": "YOU", "isPlayer": true, "points": 46 },
+      { "name": "A. KRAUS", "isPlayer": false, "points": 40 }
+    ],
+    "results": [
+      { "trackId": "neon-bay", "position": 1, "points": 25, "totalTime": 182340 },
+      { "trackId": "salt-flats", "position": 2, "points": 21, "totalTime": 201880 }
+    ],
+    "completed": false,
+    "won": false
+  },
+  "paints": { "vipr": 16711680 },
+  "achievements": ["first-win"],
+  "stats": {
+    "races": 24,
+    "wins": 9,
+    "podiums": 15,
+    "driftPoints": 5200,
+    "distanceKm": 96.4,
+    "topSpeed": 312,
+    "earned": 12400,
+    "tracksWon": ["costa-aurora", "neon-bay"]
+  },
+  "settings": {
+    "autoGas": false,
+    "steeringAssist": false,
+    "brakeAssist": "low",
+    "quality": "medium",
+    "ghost": true,
+    "speedFx": false,
+    "showFps": true
+  }
+}
