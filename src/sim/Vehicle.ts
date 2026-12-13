@@ -64,8 +64,8 @@ export interface Vehicle {
   readonly driftTierLabel: string;
   readonly tyreTemps: TyreTemps;
   readonly damage: number;
-  /** Contact response hooks (06.04): impulse applies damage and a yaw kick. */
-  applyContactDamage(impact: number): void;
+  /** Contact response hooks (06.04, class-aware 31.05): impulse applies damage and a yaw kick. */
+  applyContactDamage(impact: number, impactAngleRad?: number): void;
   applyContactYawKick(kick: number): void;
   /** Recovery contact protection (06.05): true shortly after a reposition. */
   contactProtected: boolean;

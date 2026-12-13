@@ -177,7 +177,11 @@ export class CameraRig {
       }
       case 'side': {
         const angle = this.orbit;
-        const radius = 11 + speedRatio * 3;
+        // 32.02: keep the orbit over the road. An 11–14 m radius put the
+        // camera at the barrier line on a tight corner, inside the trees
+        // and rocks beside the track; the car's line already fills the
+        // frame from inside the road width.
+        const radius = Math.min(11 + speedRatio * 3, track.halfWidth * 0.85);
         desiredPos = carPos
           .clone()
           .addScaledVector(chassisFwd, Math.cos(angle) * radius)
@@ -209,7 +213,11 @@ export class CameraRig {
     // the wall in a turn would clip into trackside scenery. Only hood
     // and cockpit sit on the car itself; chase, far and side are clamped.
     if (this.mode === 'chase' || this.mode === 'far' || this.mode === 'side') {
-      this.clampInsideBarrier(desiredPos, track, car.sampleIndex);
+      // 32.02: the side orbit also stays over the road surface. A point on
+      // the barrier line can sit inside the grandstand or bridge beside
+      // the track when the car takes a wider line; the road edge cannot.
+      const limit = this.mode === 'side' ? track.halfWidth + 1.0 : track.barrierOffset - 0.4;
+      this.clampInsideBarrier(desiredPos, track, car.sampleIndex, limit);
     }
 
     // --- Slope / surface clearance ------------------------------------
@@ -239,7 +247,8 @@ export class CameraRig {
     // Also keep the smoothed chase/far/side camera inside the barrier
     // so smoothing lag on tight hairpins never swings through walls or trees.
     if (this.mode === 'chase' || this.mode === 'far' || this.mode === 'side') {
-      this.clampInsideBarrier(this.currentPos, track, car.sampleIndex);
+      const limit = this.mode === 'side' ? track.halfWidth + 1.0 : track.barrierOffset - 0.4;
+      this.clampInsideBarrier(this.currentPos, track, car.sampleIndex, limit);
     }
     {
       const below = track.project(this.currentPos, car.sampleIndex);
@@ -286,9 +295,9 @@ export class CameraRig {
    * onto the track; if it sits beyond the barrier offset, its lateral
    * coordinate is clamped and the point replanted on the surface frame.
    */
-  private clampInsideBarrier(point: THREE.Vector3, track: Track, hint: number): void {
+  private clampInsideBarrier(point: THREE.Vector3, track: Track, hint: number, limitM?: number): void {
     const p = track.project(point, hint);
-    const limit = track.barrierOffset - 0.4;
+    const limit = limitM ?? track.barrierOffset - 0.4;
     if (Math.abs(p.lateral) <= limit) return;
     const lat = Math.sign(p.lateral) * limit;
     const fixed = track.positionAt(p.along, lat);

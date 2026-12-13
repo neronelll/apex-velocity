@@ -3,6 +3,7 @@
 import type { CarUpgrades, CareerState, Difficulty, GameSettings, PlayerStats, RulesetId } from '../types';
 import { UPGRADE_DEFS } from '../data/upgrades';
 import { isRulesetId, rulesetFromProfile } from '../sim/Ruleset';
+import { storeDamage } from '../sim/Damage';
 
 /** Storage failed (quota, private mode, unavailable). The game keeps running
  *  on the in-memory save; the UI shows `warning` and offers an export. */
@@ -35,7 +36,7 @@ function freshDefaults(): SaveData {
     bestLaps: {}, bestPositions: {}, lastCar: 'vipr', lastTrack: 'costa-aurora',
     difficulty: 'pro', laps: 3, volume: 0.7, fxEnabled: true, races: 0, wins: 0,
     money: 500, upgrades: {}, career: null, paints: {}, achievements: [],
-    paidRaceIds: [],
+    paidRaceIds: [], damage: {},
     stats: emptyStats(), settings: defaultSettings(),
   };
 }
@@ -55,6 +56,18 @@ function sanitizeUpgrades(raw: unknown): Record<string, CarUpgrades> {
       levels[def.type] = typeof value === 'number' ? clampInt(value, 0, def.maxLevel, 0) : 0;
     }
     out[carId] = levels;
+  }
+  return out;
+}
+
+/** Per-car damage kept between Circuit events (31.05), 0..1. */
+function sanitizeDamage(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, number> = {};
+  for (const [carId, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!carId || typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const d = storeDamage(value);
+    if (d > 0) out[carId] = d;
   }
   return out;
 }
@@ -116,6 +129,7 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
     wins: clampInt(Number(parsed.wins) || 0, 0, 10_000_000, 0),
     money: parsed.money === undefined ? 500 : clampInt(Number(parsed.money) || 0, 0, 1_000_000_000, 0),
     upgrades: sanitizeUpgrades(parsed.upgrades),
+    damage: sanitizeDamage(parsed.damage),
     career: sanitizeCareer(parsed.career),
     paints: sanitizePaints(parsed.paints),
     achievements: Array.isArray(parsed.achievements) ? parsed.achievements.filter((a) => typeof a === 'string') : [],
@@ -214,6 +228,8 @@ export interface SaveData {
   money: number;
   /** Atomic payout ledger: race ids already paid (03.04). */
   paidRaceIds: string[];
+  /** Per-car damage carried between Circuit events (31.05), 0..1. */
+  damage: Record<string, number>;
   upgrades: Record<string, CarUpgrades>;
   career: CareerState | null;
   paints: Record<string, number>;
@@ -261,6 +277,7 @@ const DEFAULTS: SaveData = {
   wins: 0,
   money: 500,
   paidRaceIds: [],
+  damage: {},
   upgrades: {},
   career: null,
   paints: {},
@@ -477,6 +494,18 @@ export class SaveStore {
       return true;
     }
     return false;
+  }
+
+  /** Damage left on a car, 0..1 (Circuit events, 31.05). */
+  getDamage(carId: string): number {
+    return this.data.damage[carId] ?? 0;
+  }
+
+  /** Store the damage left on a car; a repaired car is dropped from the map. */
+  setDamage(carId: string, damage: number): void {
+    const d = storeDamage(damage);
+    if (d > 0) this.data.damage[carId] = d;
+    else delete this.data.damage[carId];
   }
 
   setBestPosition(trackId: string, pos: number): void {

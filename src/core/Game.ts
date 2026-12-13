@@ -27,6 +27,7 @@ import { resolveCarContacts } from '../sim/Contact';
 import { raceReward } from '../sim/RaceReward';
 import { RacePayout, type PayoutSaveData } from '../sim/RacePayout';
 import { buildRulesProfile, resolveRuleset, type EventRuleset } from '../sim/Ruleset';
+import { settleMaintenance } from '../sim/Damage';
 import { AIDriver } from '../entities/AIDriver';
 import { ParticleSystem, PARTICLE_COLORS, PARTICLE_BUDGET_PER_CAR, PARTICLE_BUDGET_PLAYER, sprayActive } from '../systems/Particles';
 import { CameraRig } from '../systems/CameraRig';
@@ -600,6 +601,11 @@ export class Game {
           this.resultsShown = false;
           this.bestBeforeRace = this.save.getBestLap(config.trackId, getCar(config.carId).className, this.rulesProfileFor(config));
           this.driverActivity.reset();
+          // 31.05: a Circuit event starts with the damage left on this car.
+          if (this.playerCar) {
+            const carried = this.activeRuleset(config).id === 'circuit' ? this.save.getDamage(config.carId) : 0;
+            this.playerCar.damage = carried;
+          }
           this.hud.setExpert(!!this.save.data.settings.expertHud);
           this.hud.show();
           if (this.profileMode === 'nohud') document.getElementById('hud')?.classList.add('hidden');
@@ -783,7 +789,10 @@ export class Game {
       this.cars.push(car);
       slot++;
 
-      const ai = new AIDriver(car, track, config.difficulty, deriveSeed(this.raceSeed, 'ai') + i + 1);
+      const ai = new AIDriver(car, track, config.difficulty, deriveSeed(this.raceSeed, 'ai') + i + 1, {
+        gridSlot: slot - 1,
+        gridSize: 8,
+      });
       this.fx.set(car, { smokeAccum: 0, sparkAccum: 0, lastImpact: 0, sprayAccum: 0 });
       this.race.addRacer({
         id: i + 1,
@@ -1359,6 +1368,24 @@ export class Game {
             this.achievements.check({ type: 'career-win' });
           }
 
+          // 31.05: damage and maintenance follow the event regulation.
+          // Arcade leaves no bill and no stored damage; Circuit repairs the
+          // car from the balance and keeps unpaid damage for the next event.
+          const maintenance = settleMaintenance({
+            className: playerRacerState.car.spec.className,
+            raceDamage: playerRacerState.car.damage,
+            carriedDamage: race.ruleset.id === 'circuit'
+              ? this.save.getDamage(playerRacerState.car.spec.id)
+              : 0,
+            ruleset: race.ruleset.id,
+            money: payout.balance,
+          });
+          if (payout.applied && race.ruleset.id === 'circuit') {
+            this.save.setDamage(playerRacerState.car.spec.id, maintenance.carried);
+            if (maintenance.charged > 0) this.save.data.money = maintenance.money;
+            this.save.save();
+          }
+
           this.ui.setMoney(this.progress.money);
           const assistSettings = this.save.data.settings;
           this.ui.showResults(race, playerRacerState, newBest, {
@@ -1369,6 +1396,12 @@ export class Game {
             assists: describeAssistProfile(assistSettings),
             fullAssists: isFullAssist(assistSettings),
             ratedWin: payout.ratedWin,
+            maintenance: {
+              bill: maintenance.bill,
+              charged: maintenance.charged,
+              carried: maintenance.carried,
+              label: maintenance.label,
+            },
           });
           this.hud.hide();
         }

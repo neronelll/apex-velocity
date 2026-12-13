@@ -58,6 +58,8 @@ export interface CameraLapReport {
   occlusionLocationsM: number[];
   carOutOfFrameSamples: number;
   sceneryClipSamples: number;
+  /** Names of the obstacles the camera point fell inside (capped). */
+  sceneryClipNames: string[];
   clean: boolean;
 }
 
@@ -295,7 +297,11 @@ export function auditCircuitFullLap(trackId: string, carId: string): CircuitLapA
     car.placeAt(track, proj.along, proj.lateral);
     car.alignToGrid(track);
     cars.push(car);
-    drivers.push(new AIDriver(car.sim, track, 'pro', deriveSeed(20261213 + i, 'ai')));
+    // The grid slot drives the 32.01 standing start, as in the game.
+    drivers.push(new AIDriver(car.sim, track, 'pro', deriveSeed(20261213 + i, 'ai'), {
+      gridSlot: i,
+      gridSize: gridSpecs.length,
+    }));
   }
   const player = cars[0];
   const sims = cars.map((c) => c.sim);
@@ -321,6 +327,7 @@ export function auditCircuitFullLap(trackId: string, carId: string): CircuitLapA
     occlusionLocationsM: number[];
     carOutOfFrameSamples: number;
     sceneryClipSamples: number;
+    sceneryClipNames: string[];
   }>();
   for (const mode of CAMERA_MODES) {
     camStats.set(mode, {
@@ -333,6 +340,7 @@ export function auditCircuitFullLap(trackId: string, carId: string): CircuitLapA
       occlusionLocationsM: [],
       carOutOfFrameSamples: 0,
       sceneryClipSamples: 0,
+      sceneryClipNames: [],
     });
   }
 
@@ -408,6 +416,9 @@ export function auditCircuitFullLap(trackId: string, carId: string): CircuitLapA
       for (const obs of solidObstacles) {
         if (obs.box.containsPoint(camPoint)) {
           st.sceneryClipSamples++;
+          if (st.sceneryClipNames.length < 8) {
+            st.sceneryClipNames.push(`${obs.name}@${Math.round(along)}m`);
+          }
           break;
         }
       }
@@ -475,6 +486,7 @@ export function auditCircuitFullLap(trackId: string, carId: string): CircuitLapA
       occlusionLocationsM: st.occlusionLocationsM,
       carOutOfFrameSamples: st.carOutOfFrameSamples,
       sceneryClipSamples: st.sceneryClipSamples,
+      sceneryClipNames: st.sceneryClipNames,
       clean,
     };
   });

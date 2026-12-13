@@ -92,7 +92,10 @@ function runRace(trackId: string, difficulty: Difficulty, seed: number): MassRun
     car.projection = track.project(g.position, g.sampleIndex);
     car.position.y = car.projection.surfaceY;
     cars.push(car);
-    const ai = new AIDriver(car, track, difficulty, deriveSeed(seed, 'ai') + slot + 1);
+    const ai = new AIDriver(car, track, difficulty, deriveSeed(seed, 'ai') + slot + 1, {
+      gridSlot: slot,
+      gridSize: 8,
+    });
     ais.push(ai);
     race.addRacer({
       id: slot, car, ai, name: RIVAL_NAMES[slot] ?? `RIVAL ${slot + 1}`, color: car.spec.bodyColor,

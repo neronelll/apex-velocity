@@ -6,6 +6,23 @@ import type { Track } from '../world/Track';
 import type { Vehicle } from '../sim/Vehicle';
 import { buildRacingLine, brakingDecel, profileSpeedNow, type RacingLine } from '../sim/RacingLine';
 import { RecoveryTracker, type RecoverySituation } from '../sim/Recovery';
+import {
+  DEFEND_GAP_M,
+  DEFEND_SIDE_CLEARANCE_M,
+  defendShift,
+  smoothDefence,
+} from '../sim/Defence';
+import {
+  START_JAM_GAP_M,
+  START_JAM_LATERAL_M,
+  START_JAM_SPEED_MPS,
+  jamExitLane,
+  startGridLane,
+  startLaneBlend,
+  startMergeDistance,
+  startThrottleRamp,
+  startTravel,
+} from '../sim/StartProcedure';
 import { clamp, Rng, wrapAngle } from '../utils/math';
 
 /**
@@ -96,9 +113,18 @@ export function lapGap(from: number, to: number, length: number): number {
   return d;
 }
 
+export interface StartSlot {
+  /** 0-based grid slot: row = floor(slot / 2), side = slot % 2. */
+  gridSlot: number;
+  /** Number of cars on the grid. */
+  gridSize: number;
+}
+
 export class AIDriver {
   private track: Track;
   private car: Vehicle;
+  /** Grid slot for a standing start (32.01); absent outside a race. */
+  private startSlot: StartSlot | null;
   private profile: DriverStyle;
   private line: RacingLine;
   private brakeDecel: number;
@@ -111,6 +137,13 @@ export class AIDriver {
   private throttleSmoothing = 0;
   /** Simulation clock for deterministic wobble (no wall-clock time). */
   private elapsed = 0;
+  // Defence state (32.02): smoothed shift toward the inside.
+  private defendOffset = 0;
+  // Standing-start state (32.01).
+  private startAlong: number;
+  private startDistance = 0;
+  private startLane: number;
+  private mergeDistance: number;
   // Overtake planner state (06.03).
   private passPhase: OvertakePhase = 'idle';
   private passSide: OvertakeSide = 0;
@@ -130,9 +163,10 @@ export class AIDriver {
   private passSpaceLeft = 0;
   private passSpaceRight = 0;
 
-  constructor(car: Vehicle, track: Track, difficulty: Difficulty, seed: number) {
+  constructor(car: Vehicle, track: Track, difficulty: Difficulty, seed: number, startSlot?: StartSlot) {
     this.car = car;
     this.track = track;
+    this.startSlot = startSlot ?? null;
     this.profile = styleForDifficulty(difficulty);
     this.rng = new Rng(seed * 7717 + 31);
     this.lineOffset = this.rng.range(-0.45, 0.45);
@@ -141,6 +175,9 @@ export class AIDriver {
     // this car's brakes/grip and the surface, and reused every frame.
     const wet = !!track.spec.theme.wet;
     this.brakeDecel = brakingDecel(car.spec.brake, wet) * this.profile.brakeMargin;
+    this.startAlong = car.projection?.along ?? 0;
+    this.startLane = this.startSlot ? startGridLane(track.halfWidth, this.startSlot.gridSlot) : 0;
+    this.mergeDistance = this.startSlot ? startMergeDistance(this.startSlot.gridSlot) : 0;
     this.line = buildRacingLine(track, {
       topSpeed: car.spec.topSpeed * this.profile.speedUse,
       latAccel: this.profile.cornering * (wet ? 0.75 : 1),
@@ -375,12 +412,80 @@ export class AIDriver {
     const aheadCurve = track.sampleAt(aheadIndex).curvature;
     const straightness = clamp(1 - Math.abs(aheadCurve) * 20, 0, 1);
     const laneDrift = clamp(1 - this.profile.precision * 0.8, 0.15, 1);
-    const targetLat = clamp(
+    let targetLat = clamp(
       this.line.lateral[aheadIndex] + this.lineOffset * track.halfWidth * 0.35 * straightness * laneDrift,
       -this.line.maxLateral,
       this.line.maxLateral,
     );
     this.targetLateral = targetLat;
+
+    // 32.02 defence: cover the inside of the next corner when a rival is
+    // close behind and catching up. The move is refused when a car is
+    // already alongside, so the driver never steers into it.
+    if (this.passPhase !== 'committed') {
+      let threatGap = 0;
+      let closing = 0;
+      let alongside: number | null = null;
+      for (const other of racers) {
+        if (other === car || !other.projection) continue;
+        const toOther = lapGap(proj.along, other.projection.along, track.length);
+        const latDiff = other.projection.lateral - proj.lateral;
+        if (Math.abs(toOther) < 6 && Math.abs(latDiff) < DEFEND_SIDE_CLEARANCE_M + 0.4) {
+          if (alongside === null || Math.abs(latDiff) < Math.abs(alongside - proj.lateral)) {
+            alongside = other.projection.lateral;
+          }
+        }
+        const behind = lapGap(other.projection.along, proj.along, track.length);
+        if (behind <= 0 || behind > DEFEND_GAP_M) continue;
+        if (threatGap === 0 || behind < threatGap) {
+          threatGap = behind;
+          closing = other.velocity.length() - speed;
+        }
+      }
+      const insideSign = Math.sign(aheadCurve);
+      const desired = defendShift({
+        gapM: threatGap,
+        closingMps: closing,
+        insideSign,
+        alongsideLateral: alongside,
+        currentLateral: targetLat,
+      });
+      this.defendOffset = smoothDefence(this.defendOffset, desired, dt);
+      if (Math.abs(this.defendOffset) > 1e-3) {
+        targetLat = clamp(targetLat + this.defendOffset, -this.line.maxLateral, this.line.maxLateral);
+        this.targetLateral = targetLat;
+      }
+    } else {
+      this.defendOffset = 0;
+    }
+
+    // 32.01 standing start: hold the grid lane, then merge into the racing
+    // line over this car's own distance, so the rows converge in order.
+    const startDistance = this.startSlot ? startTravel(this.startAlong, proj.along, track.length) : 0;
+    this.startDistance = startDistance;
+    const inStart = !!this.startSlot && this.startDistance < this.mergeDistance;
+    if (inStart) {
+      targetLat = startLaneBlend(this.startLane, targetLat, this.startDistance);
+      this.targetLateral = targetLat;
+      // Jam exit: nearly stopped behind a rival - aim at the open side
+      // instead of pushing into the car ahead.
+      if (speed < START_JAM_SPEED_MPS) {
+        let blockLat: number | null = null;
+        let blockGap = START_JAM_GAP_M;
+        for (const other of racers) {
+          if (other === car || !other.projection) continue;
+          const gap = lapGap(proj.along, other.projection.along, track.length);
+          if (gap <= 0 || gap > blockGap) continue;
+          if (Math.abs(other.projection.lateral - proj.lateral) > START_JAM_LATERAL_M) continue;
+          blockLat = other.projection.lateral;
+          blockGap = gap;
+        }
+        if (blockLat !== null) {
+          targetLat = jamExitLane(blockLat, track.halfWidth, this.line.maxLateral);
+          this.targetLateral = targetLat;
+        }
+      }
+    }
 
     let target = track.positionAt(proj.along + lookahead, this.targetLateral);
 
@@ -439,6 +544,8 @@ export class AIDriver {
 
     let targetSpeed = targetSpeedBeforePass;
     if (this.passSpeedCap !== null) targetSpeed = Math.max(targetSpeed, this.passSpeedCap);
+    // 32.01: launch ramp, so the pack reaches the first corner in a line.
+    if (inStart) targetSpeed *= startThrottleRamp(this.startDistance);
 
     if (blocking > 0.7 && this.passPhase !== 'committed') targetSpeed *= 1 - 0.16 * this.profile.caution;
 

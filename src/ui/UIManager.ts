@@ -66,6 +66,8 @@ export interface RaceReward {
   assists?: string;
   fullAssists?: boolean;
   ratedWin?: boolean;
+  /** Damage/maintenance settlement for the event (31.05). */
+  maintenance?: { bill: number; charged: number; carried: number; label: string };
 }
 
 export interface UIActions {
@@ -810,12 +812,19 @@ export class UIManager {
     }
 
     if (reward) {
+      const maintenance = reward.maintenance;
+      const maintenanceChip = maintenance && maintenance.bill > 0
+        ? maintenance.charged > 0
+          ? `<span class="partner-chip">${maintenance.label} −$${maintenance.charged}</span>`
+          : `<span class="partner-chip">${maintenance.label} $${maintenance.bill} DUE</span>`
+        : '';
       rewardBox.innerHTML = [
         `<span class="reward-chip">+$${reward.money}</span>`,
         reward.bestLap ? '<span class="reward-chip alt">BEST LAP +$150</span>' : '',
         reward.career ? `<span class="reward-chip alt">+${reward.points} PTS</span>` : '',
         reward.fullAssists ? '<span class="reward-chip alt">FULL ASSISTS</span>' : '',
         reward.ratedWin === false ? '<span class="partner-chip">UNRANKED FINISH</span>' : '',
+        maintenanceChip,
         reward.assists ? `<span class="partner-chip">${reward.assists}</span>` : '',
       ]
         .filter(Boolean)

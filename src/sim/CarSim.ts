@@ -12,7 +12,8 @@ import type { CarInput, CarSpec, Projection } from '../types';
 import type { Track } from '../world/Track';
 import { clamp, damp, sign } from '../utils/math';
 import { displayDrift, driftTier, freshDrift, updateDriftScore } from '../systems/DriftScore';
-import { damageFromImpact, updateTyreTemps, type TyreTemps } from '../systems/RaceTelemetry';
+import { updateTyreTemps, type TyreTemps } from '../systems/RaceTelemetry';
+import { classImpactDamage } from './Damage';
 import { TYRES, surfaceGrip as tyreSurfaceGrip, tempGrip, tyreFor } from './Tyres';
 import type { CarTelemetry, Vehicle } from './Vehicle';
 
@@ -165,9 +166,9 @@ export class CarSim implements Vehicle {
     this.prevRoll = this.roll;
   }
 
-  /** Contact damage hook (06.04): damage via the shared curve. */
-  applyContactDamage(impact: number): void {
-    this.damage = damageFromImpact(this.damage, impact);
+  /** Contact damage hook (06.04, class-aware 31.05): shared curve + class profile. */
+  applyContactDamage(impact: number, impactAngleRad = 0): void {
+    this.damage = classImpactDamage(this.damage, impact, this.spec.className, impactAngleRad);
   }
 
   /** Queue a contact yaw kick (06.04), consumed at the start of step(). */
@@ -535,7 +536,7 @@ export class CarSim implements Vehicle {
       accel,
       dt,
     });
-    if (impact > 0) this.damage = damageFromImpact(this.damage, impact);
+    if (impact > 0) this.damage = classImpactDamage(this.damage, impact, this.spec.className);
     this.telemetry.driftBanked = 0;
     this.telemetry.driftLost = false;
     {

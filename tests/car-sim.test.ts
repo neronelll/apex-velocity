@@ -32,10 +32,13 @@ describe('headless car simulation', () => {
     // A following AI now brakes for a braking leader, even during passes.
     // Hashes include all seven rivals. All three two-lap runs still finish
     // with the player first and the same tyre and contact model.
+    // Re-seeded in 32.01/32.02: the standing-start procedure and the
+    // defensive line change for a rival close behind move the rivals'
+    // trajectories. Physics and the three finishing runs are unchanged.
     const expected: Record<string, string> = {
-      'costa-dry': '9a1c2dd6',
-      'tokyo-wet': 'da0d7164',
-      'neon-night': '1d64a22e',
+      'costa-dry': '51677f71',
+      'tokyo-wet': 'fb1905ac',
+      'neon-night': 'c0543c29',
     };
     for (const result of runAll()) {
       expect(result.checksum).toBe(expected[result.id]);

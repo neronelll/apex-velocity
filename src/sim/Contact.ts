@@ -291,7 +291,8 @@ export function correctOverlap(a: Vehicle, b: Vehicle, contact: ContactInfo): vo
 function applyVisualResponse(car: Vehicle, contact: ContactInfo, impulse: number): void {
   const running = car.telemetry.contactFlash;
   car.telemetry.contactFlash = Math.min(1, Math.max(running, contact.strength * 2));
-  if (contact.strength > 0.05) car.applyContactDamage(contact.strength);
+  // Class-aware damage (31.05): an open-wheel car pays more on a side hit.
+  if (contact.strength > 0.05) car.applyContactDamage(contact.strength, contact.impactAngleRad);
 
   // Lever arm: the perpendicular offset of the contact point from the
   // impulse line. A centred hit has no lever, a corner hit does.
