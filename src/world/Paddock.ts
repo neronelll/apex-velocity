@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Track } from './Track';
-import { meshFenceTexture, sponsorTexture, pineTexture } from './Textures';
+import { meshFenceTexture, sponsorTexture, pineTexture, spectatorsTexture, gantryTexture } from './Textures';
 import { Rng } from '../utils/math';
 
 /** Build in the local road frame. Long walls are ribbons, short structural
@@ -23,6 +23,12 @@ export function buildPaddock(track: Track): THREE.Group {
     blocks.push(pen.matrix.clone());
     colors.push(new THREE.Color(color));
   };
+
+  // Keep the entire footprint clear of the driving surface at switchbacks.
+  function clear(along: number, x: number, radius: number): boolean {
+    const p = track.positionAt(along, x);
+    return track.samples.every(s => (s.pos.x - p.x) ** 2 + (s.pos.z - p.z) ** 2 > (wall + radius) ** 2);
+  }
 
   function strip(side: number, start: number, length: number, screen: boolean): void {
     const positions: number[] = [], uv: number[] = [], indices: number[] = [];
@@ -58,7 +64,7 @@ export function buildPaddock(track: Track): THREE.Group {
   }
 
   for (const side of [-1, 1]) {
-    const run = side === 1 && decor === 'coast' ? 100 : 225;
+    const run = side === 1 && decor === 'coast' ? 166 : 225;
     strip(side, -80, run, true);
     strip(side, -71, run - 20, false);
     for (let sector = 1; sector <= 3; sector++) {
@@ -90,6 +96,77 @@ export function buildPaddock(track: Track): THREE.Group {
       block(along, x + 4.5, 8.95, .055, 4.5, .055, 0x303436);
       block(along + .71, x + 4.5, 10.54, .045, 1.11, 1.44, i % 4 ? 0xd62622 : 0x162938);
     }
+  }
+
+  // Cantilevered gallery opposite the pits. An inclined crowd strip shares
+  // one mesh across all modules, with the truss, risers and rails in the steel batch.
+  const positions: number[] = [], uv: number[] = [], indices: number[] = [];
+  const rng = new Rng(6127);
+  const baysStart = decor === 'coast' ? -24 : -18;
+  for (const start of [baysStart, track.length * .46, track.length * .76]) {
+    const sections = start < 0 ? (decor === 'coast' ? 12 : 7) : 5;
+    for (let i = 0; i < sections; i++) {
+      const along = start + i * 6;
+      if (!clear(along, wall + 8.5, 6.7)) continue;
+      const at = positions.length / 3;
+      for (const d of [-3, 3]) {
+        const rise = track.positionAt(along + d, wall + 5);
+        const back = track.positionAt(along + d, wall + 12);
+        positions.push(rise.x, rise.y + 2.45, rise.z, back.x, rise.y + 7.18, back.z);
+        const u = (i + (d > 0 ? 1 : 0)) / 3;
+        uv.push(u,0,u,1);
+      }
+      indices.push(at, at+1, at+2, at+1, at+3, at+2);
+      const colour = decor === 'coast' ? 0x25445c : track.spec.theme.grandstand;
+      block(along, wall + 5.2, .95, .53, 3.25, 6.2, 0xaca694);
+      block(along, wall + 5, 2.42, .24, .38, 6.2, 0x254764);
+      block(along, wall + 5, 3.35, .065, .08, 6.15, 0x25292e);
+      block(along, wall + 12, 4.26, .24, 10.1, 6.25, 0x29323d);
+      block(along, wall + 8.3, 9.5, 9.8, .26, 6.5, 0xe9e5d8);
+      block(along, wall + 3.45, 9.37, .22, .58, 6.3, colour);
+      block(along, wall + 3.32, 9.57, .09, .11, 6.3, 0xfd4231);
+      block(along - 2.9, wall + 8.35, 9.09, 9.65, .34, .18, 0x282f34);
+      block(along - 2.9, wall + 5, 5.31, .155, 7.57, .155, 0x536375);
+      if (i % 3 === 0) {
+        block(along, wall + 6.2, 11.45, .05, 4, .05, 0x33404b);
+        block(along + .83, wall + 6.2, 12.77, .05, 1.24, 1.66, rng.pick([0xca1e22, 0x23425c, 0xf3ebd7]));
+      }
+    }
+  }
+  if (indices.length) {
+    const seats = new THREE.BufferGeometry();
+    seats.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    seats.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    seats.setIndex(indices);
+    const gallery = new THREE.Mesh(seats, new THREE.MeshBasicMaterial({
+      map: spectatorsTexture(), side: THREE.DoubleSide, color: night ? 0x91a2d4 : 0xffffff,
+    }));
+    gallery.name = 'grandstands';
+    result.add(gallery);
+  }
+
+  // Put the bridge on a straight, with supports outside both barriers.
+  if (decor === 'coast' || decor === 'canyon' || decor === 'harbor') {
+    const at = decor === 'coast' ? 134 : 80;
+    const frame = track.frameAt(at);
+    const span = 2 * wall + 4;
+    for (const sign of [-1, 1]) {
+      block(at, sign * (wall + 1.48), 3.65, 1.28, 9.8, 4.6, 0x827974);
+      block(at, sign * (wall + 1.48), 6.67, 1.75, .8, 5.05, 0xc3b9a2);
+    }
+    block(at, 0, 7.14, span, 1.04, 4.76, 0x534e49);
+    block(at, 0, 8.36, span, 1.87, 4.68, 0xd9d3ba);
+    for (const z of [-2.32, 2.32]) {
+      block(at + z, 0, 9.74, span, .087, .09, 0x25313c);
+      for (let j = -10; j <= 10; j += 2) block(at + z, j, 9.49, .076, .53, .078, 0x394857);
+    }
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(span - .3, 2.48),
+      new THREE.MeshBasicMaterial({ map: gantryTexture('APEX  RACING', 0xee3334) }));
+    sign.position.copy(frame.pos).addScaledVector(frame.tangent, -2.41);
+    sign.position.y = frame.pos.y + 8.01;
+    sign.rotation.y = Math.atan2(frame.tangent.x, frame.tangent.z) + Math.PI;
+    sign.name = 'pedestrian-bridge';
+    result.add(sign);
   }
 
   const steel = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), blocks.length);

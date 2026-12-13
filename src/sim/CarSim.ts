@@ -475,7 +475,6 @@ export class CarSim implements Vehicle {
       const rgtW = this.right();
       const wb = spec.shape.wheelbase ?? spec.shape.length * 1.34;
       const halfTrack = (0.99) * (spec.shape.width);
-      const fr = spec.shape.wheelRadius;
       const offsets: [number, number][] = [
         [wb / 2, -halfTrack], // FL
         [wb / 2, halfTrack],  // FR
@@ -490,9 +489,6 @@ export class CarSim implements Vehicle {
         const [sl, sw] = offsets[i];
         const cx = this.position.x + fwdW.x * sl + rgtW.x * sw;
         const cz = this.position.z + fwdW.z * sl + rgtW.z * sw;
-        const dx = cx - projC.center.x;
-        const dz = cz - projC.center.z;
-        const cornerLat = dx * projC.right.x + dz * projC.right.z;
         // Corner surface follows the corner's own along-distance (09.02):
         // on crests the centre frame sits up to a wheelbase away and its
         // height differs by pitch*sl, which read as floating/sunk wheels.
@@ -501,8 +497,8 @@ export class CarSim implements Vehicle {
         const cornerLat2 = cornerProj.lateral;
         const surfaceY = frame.pos.y + track.sectionHeight(cornerLat2, frame.bank) + 0.02;
         // Chassis corner offset induced by the visual body pitch/roll:
-        // pitch lifts the front (+sl), roll lifts the right (+sw).
-        const cornerY = this.position.y + sl * tanPitch + sw * tanRoll;
+        // Rotation around +X lowers the +Z nose. Positive roll lifts +X.
+        const cornerY = this.position.y - sl * tanPitch + sw * tanRoll;
         // Travel is visual suspension only: widen the clamp so the
         // wheel follows steep crest geometry instead of saturating
         // (09.02). Physics surface comes from meshHeight above.

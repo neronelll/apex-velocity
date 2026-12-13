@@ -67,24 +67,24 @@ export class Environment {
     }
 
     // ---------- lights ----------
-    this.hemi = new THREE.HemisphereLight(theme.night ? 0x7d8cff : 0xcfe6ff, theme.ground, theme.night ? 1.15 : 0.9);
+    this.hemi = new THREE.HemisphereLight(theme.night ? 0x7d8cff : 0xcfe6ff, theme.ground, theme.night ? 1.15 : 0.8);
     this.group.add(this.hemi);
 
-    this.ambient = new THREE.AmbientLight(theme.night ? 0xaab6d8 : 0xffffff, theme.night ? 0.5 : 0.35);
+    this.ambient = new THREE.AmbientLight(theme.night ? 0xaab6d8 : 0xffffff, theme.night ? 0.5 : 0.23);
     this.group.add(this.ambient);
 
-    this.sun = new THREE.DirectionalLight(theme.night ? 0xbcd0ff : 0xfff3e0, theme.night ? 1.35 : 3.2);
+    this.sun = new THREE.DirectionalLight(theme.night ? 0xbcd0ff : 0xfff1d8, theme.night ? 1.35 : 3.55);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 160;
-    const size = 32;
+    const size = 25;
     this.sun.shadow.camera.left = -size;
     this.sun.shadow.camera.right = size;
     this.sun.shadow.camera.top = size;
     this.sun.shadow.camera.bottom = -size;
     this.sun.shadow.bias = -0.00018;
-    this.sun.shadow.normalBias = 0.02;
+    this.sun.shadow.normalBias = 0.027;
     this.sunTarget.position.set(0, 0, 0);
     this.group.add(this.sun);
     this.group.add(this.sunTarget);
@@ -155,42 +155,6 @@ export class Environment {
     base.position.y = Math.min(...track.samples.map(s => s.pos.y)) - 3;
     this.group.add(base);
     if (decor === 'forest') this.group.add(buildWoodland(track));
-    if (decor === 'harbor') {
-      const trunkGeo = new THREE.CylinderGeometry(0.32, 0.45, 3.2, 5);
-      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 1 });
-      const leafGeo = new THREE.ConeGeometry(2.4, 6, 7);
-      const leafMat = new THREE.MeshStandardMaterial({
-        color: 0x3d6b46,
-        roughness: 0.95,
-        flatShading: true,
-      });
-      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, 260);
-      const leaves = new THREE.InstancedMesh(leafGeo, leafMat, 260);
-      const matrix = new THREE.Matrix4();
-      const quat = new THREE.Quaternion();
-      const euler = new THREE.Euler();
-      let idx = 0;
-      for (let i = 0; i < 340 && idx < 260; i++) {
-        const along = rng.range(0, track.length);
-        const side = rng.chance(0.5) ? -1 : 1;
-        const lateral = side * (track.halfWidth + rng.range(10, 70));
-        const pos = track.positionAt(along, lateral);
-        const s = rng.range(0.7, 1.7);
-        euler.set(0, rng.range(0, Math.PI * 2), 0);
-        quat.setFromEuler(euler);
-        matrix.compose(pos.clone().add(new THREE.Vector3(0, 1.6 * s, 0)), quat, new THREE.Vector3(s, s, s));
-        trunks.setMatrixAt(idx, matrix);
-        matrix.compose(pos.clone().add(new THREE.Vector3(0, 5.4 * s, 0)), quat, new THREE.Vector3(s, s, s));
-        leaves.setMatrixAt(idx, matrix);
-        idx++;
-      }
-      trunks.count = idx;
-      leaves.count = idx;
-      trunks.frustumCulled = false;
-      leaves.frustumCulled = false;
-      this.group.add(trunks, leaves);
-    }
-
     // ---------- rocks ----------
     if (decor === 'canyon' || decor === 'forest' || decor === 'salt') {
       const rockGeo = new THREE.DodecahedronGeometry(1, 0);
@@ -234,7 +198,7 @@ export class Environment {
         : [[0x39434d, 0x8fb4c8], [0x323b44, 0xa8c8dc], [0x414a52, 0xffe0b8]];
       facadeDefs.forEach(([fc, lit], vi) => {
         const face = windowsTexture(fc, lit, 11 + vi * 37);
-        face.repeat.set(decor === 'city' ? 2 : 1, decor === 'city' ? 4 : 1);
+        face.repeat.set(decor === 'city' ? 2 : 1, decor === 'city' ? 4 : 2);
         variants.push({
           mat: new THREE.MeshStandardMaterial({
             color: 0xffffff,
@@ -260,12 +224,12 @@ export class Environment {
           side * (track.halfWidth + (decor === 'city' ? rng.range(18, 68) : rng.range(42, 120)));
         const pos = track.positionAt(along, lateral);
         if (Math.abs(track.project(pos, -1).lateral) < track.barrierOffset + 16) continue;
-        const h = decor === 'city' ? rng.range(16, 52) : rng.range(5, 12);
+        const h = decor === 'city' ? rng.range(16, 52) : rng.chance(.16) ? rng.range(32, 64) : rng.range(9, 25);
         spots.push({
           pos, h,
           w: rng.range(9, 22),
           d: rng.range(9, 22),
-          yaw: rng.range(0, Math.PI * 2),
+          yaw: decor === 'harbor' ? Math.PI / 12 : rng.range(0, Math.PI * 2),
           v: Math.floor(rng.range(0, 3)),
         });
       }
@@ -398,6 +362,7 @@ export class Environment {
 
     for (let i = 0; i < 8; i++) {
       const along = (i / 8) * track.length + rng.range(-20, 20);
+      if (along < 65 || along > track.length - 40) continue;
       const side = rng.chance(0.5) ? -1 : 1;
       const lateral = side * (track.halfWidth + rng.range(9, 16));
       const pos = track.positionAt(along, lateral);
@@ -454,50 +419,6 @@ export class Environment {
       lamps.frustumCulled = false;
       this.group.add(poles, lamps);
     }
-
-    // ---------- grandstand near the start ----------
-    const standMat = new THREE.MeshLambertMaterial({ color: 0x36404f });
-    const stand = new THREE.Mesh(new THREE.BoxGeometry(38, 7.5, 9), standMat);
-    const startPos = track.samples[0].pos;
-    const right = track.samples[0].right;
-    stand.position.copy(startPos).addScaledVector(right, -(track.halfWidth + 25)).add(new THREE.Vector3(0, 3.2, 0));
-    stand.rotation.y = Math.atan2(right.x, right.z);
-    stand.castShadow = true;
-    this.group.add(stand);
-
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x1b2129, roughness: 0.6, metalness: 0.4 });
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(40, 0.5, 11), roofMat);
-    roof.position.copy(stand.position).add(new THREE.Vector3(0, 4.2, 0));
-    roof.rotation.y = stand.rotation.y;
-    this.group.add(roof);
-
-    // Crowd: coloured dots on the stand face.
-    const crowdGeo = new THREE.BoxGeometry(0.5, 0.8, 0.4);
-    const crowdMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: false });
-    const crowd = new THREE.InstancedMesh(crowdGeo, crowdMat, 200);
-    const cm = new THREE.Matrix4();
-    const cq = new THREE.Quaternion();
-    const color = new THREE.Color();
-    let ci = 0;
-    for (let row = 0; row < 5; row++) {
-      for (let col = 0; col < 40; col++) {
-        if (rng.chance(0.15)) continue;
-        // Seats climb the front face of the stand, from the base to the roof.
-        const local = new THREE.Vector3(-18 + col * 0.95, -1.4 + row * 1.2, 4.55);
-        local.applyAxisAngle(new THREE.Vector3(0, 1, 0), stand.rotation.y);
-        const p = stand.position.clone().add(local);
-        cm.compose(p, cq, new THREE.Vector3(1, 1, 1));
-        crowd.setMatrixAt(ci, cm);
-        color.setHex(rng.pick([0xff2e63, 0xc6ff2e, 0x00f0ff, 0xffffff, 0xffb02e, 0x9d6bff]));
-        crowd.setColorAt(ci, color);
-        ci++;
-      }
-    }
-    crowd.count = ci;
-    crowd.instanceMatrix.needsUpdate = true;
-    if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
-    crowd.frustumCulled = false;
-    this.group.add(crowd);
 
     // ---------- sidewalk strips along city roads ----------
     if (decor === 'city') {

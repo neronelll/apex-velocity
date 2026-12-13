@@ -12,7 +12,7 @@ import { Minimap, outlineCache } from './Minimap';
 import { formatShortTime, ordinal } from '../utils/math';
 import { describeAssistProfile } from '../core/Driving';
 
-const PAINT_COLORS = [0xc6ff2e, 0xff2e63, 0x00f0ff, 0xffb02e, 0x9d6bff, 0x2ee6a8, 0xf2f5f7, 0x2f3cff];
+const PAINT_COLORS = [0x0085e8, 0xe30c25, 0xc6ff2e, 0xff2e63, 0x00f0ff, 0xffb02e, 0x9d6bff, 0x2ee6a8, 0xf2f5f7, 0x2f3cff];
 import type { RaceManager, Racer } from '../systems/RaceManager';
 
 export type ScreenName =
@@ -642,12 +642,10 @@ export class UIManager {
     const canvas = document.getElementById('preview-canvas') as HTMLCanvasElement | null;
     if (!canvas) return;
     try {
-      this.previewRenderer = new THREE.WebGLRenderer({
-        canvas,
-        antialias: true,
-        alpha: false,
-        powerPreference: 'low-power',
-      });
+      // A software-only race can still use the garage without a 3D preview.
+      const context = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'low-power' });
+      if (!context) return;
+      this.previewRenderer = new THREE.WebGLRenderer({ canvas, context });
       this.previewRenderer.setClearColor(0x101b2c, 1);
       this.previewRenderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
       this.previewRenderer.outputColorSpace = THREE.SRGBColorSpace;

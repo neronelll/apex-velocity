@@ -27,7 +27,7 @@ export const CARS: CarSpec[] = [
     steerRate: 1.65,
     brake: 24,
     mass: 1.0,
-    bodyColor: 0xc6ff2e,
+    bodyColor: 0x0085e8,
     accentColor: 0x1a1e14,
     rating: { speed: 7, accel: 7, handling: 7, brakes: 7 },
     tone: 1.0,
@@ -236,7 +236,7 @@ export const carScore = (car: CarSpec): number =>
 
 /** Rival colours are picked so they never clash with the player on the minimap. */
 export const RIVAL_COLORS = [
-  0xff2e63, 0xffb02e, 0x00f0ff, 0x9d6bff, 0x2ee6a8, 0xff7b2e, 0xffffff,
+  0xe30c25, 0xffa014, 0x66788b, 0x5221ad, 0x006a55, 0xf3440e, 0xe9f0ff,
 ];
 
 export const RIVAL_NAMES = [

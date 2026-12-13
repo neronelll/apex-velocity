@@ -215,7 +215,7 @@ export function auditWheelContact(track: Track, index: MeshHeightIndex): WheelCo
         const wz = sim.position.z + fwd.z * sl + rgt.z * sw;
         const hit = index.heightAt(wx, wz);
         if (!hit) continue;
-        const cornerY = sim.position.y + sl * Math.tan(sim.pitch) + sw * Math.tan(sim.roll);
+        const cornerY = sim.position.y - sl * Math.tan(sim.pitch) + sw * Math.tan(sim.roll);
         // Triangle height includes the physical surface (ROAD_Y etc.);
         // sim travel compares against surface+0.02 lift, same basis minus lift.
         const meshLift = hit.y + 0.02 - cornerY;

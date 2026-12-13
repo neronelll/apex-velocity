@@ -6,7 +6,7 @@ import { blueprintSvg, proportionPassport } from '../tools/vipr-blueprint';
 /** Rasterise an SVG path-ish check without a browser: count filled shapes. */
 function svgStats(svg: string): { fills: number; texts: number } {
   return {
-    fills: (svg.match(/fill="#c6ff2e"/g) ?? []).length,
+    fills: (svg.match(/fill="#0085e8"/g) ?? []).length,
     texts: (svg.match(/<text/g) ?? []).length,
   };
 }
@@ -75,7 +75,7 @@ describe('08.01 VIPR proportions', () => {
     const p = proportionPassport('vipr');
     expect(p.lightSignature.head.color).toBe('#eaf4ff');
     expect(p.lightSignature.brake.color).toBe('#ff1e3c');
-    expect(p.lightSignature.glow.color).toBe('#c6ff2e');
+    expect(p.lightSignature.glow.color).toBe('#0085e8');
     // Headlights at the front, brake bar at the rear.
     expect(p.lightSignature.head.position[2]).toBeGreaterThan(p.dimensionsM.length * 0.4);
     expect(p.lightSignature.brake.position[2]).toBeLessThan(-p.dimensionsM.length * 0.4);

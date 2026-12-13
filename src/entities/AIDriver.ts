@@ -387,14 +387,26 @@ export class AIDriver {
     // Blocking (a rival directly ahead near the nose) still slows the
     // car when no pass is committed.
     let blocking = 0;
+    let brakeAhead = 0;
+    const forward = car.forward();
+    const right = car.right();
     for (const other of racers) {
       if (other === car) continue;
       const d = other.position.clone().sub(car.position);
       const dist = d.length();
       if (dist > 22) continue;
-      const local = d.dot(car.forward());
+      const local = d.dot(forward);
       if (local < 1) continue;
-      const lateral = d.dot(car.right());
+      const lateral = d.dot(right);
+      // A pass is not clear until the two bodies are in separate lanes.
+      // React to a braking leader before a rear impact can push it down the straight.
+      if (other.telemetry.brake > .15 && Math.abs(lateral) < car.spec.shape.width + other.spec.shape.width + .18) {
+        const gap = local - car.spec.shape.length - other.spec.shape.length;
+        const closing = speed - other.velocity.dot(forward);
+        if (closing > -1 && gap < 1.3 + .32 * speed + Math.max(0, closing) * .45) {
+          brakeAhead = Math.max(brakeAhead, clamp(other.telemetry.brake + closing / 5, 0, 1));
+        }
+      }
       if (Math.abs(lateral) > 3.4) continue;
       blocking = Math.max(blocking, 1 - dist / 22);
     }
@@ -443,10 +455,14 @@ export class AIDriver {
     if (extremeSlip) throttle *= 0.4;
     this.throttleSmoothing += (throttle - this.throttleSmoothing) * clamp(dt * 8, 0, 1);
     throttle = this.throttleSmoothing;
+    if (brakeAhead > 0 && speed > 1) {
+      this.throttleSmoothing = throttle = 0;
+      brake = Math.max(brake, brakeAhead);
+    }
 
     // Use nitro on long straights.
     const clearAhead = track.distanceToCorner(proj.index, 0.008);
-    const boost = car.boost > this.profile.boostThreshold && (clearAhead < 0 || clearAhead > 90) && Math.abs(diff) < 0.06;
+    const boost = brakeAhead === 0 && car.boost > this.profile.boostThreshold && (clearAhead < 0 || clearAhead > 90) && Math.abs(diff) < 0.06;
 
     // Handbrake when the AI is badly out of shape.
     const handbrake = Math.abs(slipAngle) > 1.15 && speed > 20 && !car.telemetry.surface.includes('road');

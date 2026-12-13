@@ -161,4 +161,23 @@ describe('06.03 AI overtake', () => {
     expect(lapGap(990, 20, L)).toBe(30);
     expect(lapGap(20, 990, L)).toBe(-30);
   });
+
+  it('makes a following driver brake without throttle or boost until the lane clears', () => {
+    const coast = new Track(getTrack('costa-aurora'));
+    const leader = new CarSim(getCar('wasp'));
+    const following = new CarSim(getCar('vipr'));
+    following.placeAt(coast, 30, 0);
+    leader.placeAt(coast, 37, 0);
+    following.velocity.copy(following.forward()).multiplyScalar(32);
+    leader.velocity.copy(leader.forward()).multiplyScalar(30);
+    leader.telemetry.brake = 1;
+    const driver = new AIDriver(following, coast, 'pro', 99);
+    const traffic = [following, leader];
+    const input = driver.think(DT, traffic);
+    expect(input.brake).toBe(1);
+    expect(input.throttle).toBe(0);
+    expect(input.boost).toBe(false);
+    leader.placeAt(coast, 37, 4);
+    expect(driver.think(DT, traffic).brake).toBe(0);
+  });
 });

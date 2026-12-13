@@ -220,6 +220,15 @@ export class Car implements Vehicle {
     return this.sim.right(target);
   }
 
+  /** Match the bank before the first simulation step, including the countdown. */
+  alignToGrid(track: Track): void {
+    const p = this.projection;
+    if (!p) return;
+    this.sim.prevPitch = this.sim.pitch = -Math.asin(clamp(p.tangent.y, -1, 1));
+    this.sim.prevRoll = this.sim.roll = track.bankAt(p.along);
+    this.syncTransform();
+  }
+
   placeAt(track: Track, distance: number, lateral: number): void {
     this.sim.placeAt(track, distance, lateral);
     this.syncTransform();
@@ -277,9 +286,13 @@ export class Car implements Vehicle {
     const t = Math.min(1, Math.max(0, alpha));
     const prev = sim.prevPosition;
     const cur = sim.position;
+    // A single lifted tyre only partly raises the sprung body. Compensate
+    // the same movement at the hubs to keep the opposite tyre on the road.
+    const extension = Math.max(0, .02 + Math.min(...sim.wheelTravel));
+    const lift = sim.heave + Math.min(sim.kerbLift * .3, extension);
     g.position.set(
       prev.x + (cur.x - prev.x) * t,
-      prev.y + (cur.y - prev.y) * t + sim.heave + clamp(sim.kerbLift, -0.02, 0.12),
+      prev.y + (cur.y - prev.y) * t + lift,
       prev.z + (cur.z - prev.z) * t,
     );
     const yaw = sim.prevYaw + wrapAngle(sim.yaw - sim.prevYaw) * t;
@@ -304,7 +317,7 @@ export class Car implements Vehicle {
       }
       // Visual travel follows steep crest geometry (09.02) but stays
       // clear of sinking through the road or rising into the arch.
-      pivot.position.y = base + clamp(travels[i] ?? 0, -0.12, 0.28);
+      pivot.position.y = base + clamp((travels[i] ?? 0) - lift, -0.14, 0.22);
     }
   }
 

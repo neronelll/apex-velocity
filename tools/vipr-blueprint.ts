@@ -114,7 +114,7 @@ export function blueprintSvg(p: ProportionPassport): string {
   parts.push(`<text x="${sx}" y="${sy - 8}" fill="#9fb6c9" font-size="13" font-family="monospace">SIDE</text>`);
   // body silhouette: hood slope + cabin + deck
   const bodyTop = H * 0.62;
-  parts.push(`<path d="M ${X(-L / 2)} ${Y(bodyTop)} L ${X(-L / 2 + 0.7)} ${Y(bodyTop + 0.1)} L ${X(cabOff - cabL / 2)} ${Y(bodyTop + 0.12)} L ${X(cabOff - cabL * 0.28)} ${Y(H)} L ${X(cabOff + cabL * 0.32)} ${Y(H - 0.05)} L ${X(cabOff + cabL / 2)} ${Y(bodyTop + 0.08)} L ${X(L / 2 - rearOver)} ${Y(bodyTop + 0.05)} L ${X(L / 2)} ${Y(bodyTop)} L ${X(L / 2)} ${Y(r)} L ${X(-L / 2)} ${Y(r)} Z" fill="#c6ff2e" fill-opacity="0.85" stroke="#eef3f8"/>`);
+  parts.push(`<path d="M ${X(-L / 2)} ${Y(bodyTop)} L ${X(-L / 2 + 0.7)} ${Y(bodyTop + 0.1)} L ${X(cabOff - cabL / 2)} ${Y(bodyTop + 0.12)} L ${X(cabOff - cabL * 0.28)} ${Y(H)} L ${X(cabOff + cabL * 0.32)} ${Y(H - 0.05)} L ${X(cabOff + cabL / 2)} ${Y(bodyTop + 0.08)} L ${X(L / 2 - rearOver)} ${Y(bodyTop + 0.05)} L ${X(L / 2)} ${Y(bodyTop)} L ${X(L / 2)} ${Y(r)} L ${X(-L / 2)} ${Y(r)} Z" fill="${p.lightSignature.glow.color}" fill-opacity="0.85" stroke="#eef3f8"/>`);
   // wheels
   const fz = L / 2 - frontOver;
   const rz = -L / 2 + rearOver;
@@ -135,7 +135,7 @@ export function blueprintSvg(p: ProportionPassport): string {
   const FX = (x: number): number => fx0 + (x + W / 2) * scaleFront;
   const FY = (y: number): number => fGround - y * scaleFront;
   parts.push(`<text x="${fx0}" y="${fy0 - 8}" fill="#9fb6c9" font-size="13" font-family="monospace">FRONT</text>`);
-  parts.push(`<rect x="${FX(-W / 2)}" y="${FY(H * 0.62)}" width="${W * scaleFront}" height="${(H * 0.62 - r) * scaleFront}" fill="#c6ff2e" fill-opacity="0.85" stroke="#eef3f8"/>`);
+  parts.push(`<rect x="${FX(-W / 2)}" y="${FY(H * 0.62)}" width="${W * scaleFront}" height="${(H * 0.62 - r) * scaleFront}" fill="${p.lightSignature.glow.color}" fill-opacity="0.85" stroke="#eef3f8"/>`);
   parts.push(`<rect x="${FX(-cabL / 2 * 0.9)}" y="${FY(H)}" width="${cabL * 0.9 * scaleFront}" height="${(H - H * 0.62) * scaleFront}" fill="#22303c" stroke="#eef3f8"/>`);
   for (const s of [-1, 1]) {
     const wx = s * (W / 2 - 0.12);
@@ -152,7 +152,7 @@ export function blueprintSvg(p: ProportionPassport): string {
   const TX = (z: number): number => tx0 + (z + L / 2) * scaleTop;
   const TY = (x: number): number => ty0 + 90 + x * scaleTop;
   parts.push(`<text x="${tx0}" y="${ty0 - 8}" fill="#9fb6c9" font-size="13" font-family="monospace">TOP</text>`);
-  parts.push(`<rect x="${TX(-L / 2)}" y="${TY(-W / 2)}" width="${L * scaleTop}" height="${W * scaleTop}" fill="#c6ff2e" fill-opacity="0.85" stroke="#eef3f8" rx="18"/>`);
+  parts.push(`<rect x="${TX(-L / 2)}" y="${TY(-W / 2)}" width="${L * scaleTop}" height="${W * scaleTop}" fill="${p.lightSignature.glow.color}" fill-opacity="0.85" stroke="#eef3f8" rx="18"/>`);
   parts.push(`<rect x="${TX(cabOff - cabL / 2)}" y="${TY(-cabL * 0.45)}" width="${cabL * scaleTop}" height="${cabL * 0.9 * scaleTop}" fill="#22303c" stroke="#eef3f8"/>`);
   for (const [z, x] of [[fz, -W / 2 + 0.12], [fz, W / 2 - 0.12], [rz, -W / 2 + 0.12], [rz, W / 2 - 0.12]] as const) {
     parts.push(`<rect x="${TX(z - r)}" y="${TY(x - 0.1)}" width="${2 * r * scaleTop}" height="${0.2 * scaleTop}" fill="#14171c" stroke="#eef3f8"/>`);
@@ -165,7 +165,7 @@ export function blueprintSvg(p: ProportionPassport): string {
   const RX = (x: number): number => rx0 + (x + W / 2) * scaleFront;
   const RY = (y: number): number => ry0 + 150 - y * scaleFront;
   parts.push(`<text x="${rx0}" y="${ry0 - 8}" fill="#9fb6c9" font-size="13" font-family="monospace">REAR</text>`);
-  parts.push(`<rect x="${RX(-W / 2)}" y="${RY(H * 0.62)}" width="${W * scaleFront}" height="${(H * 0.62 - r) * scaleFront}" fill="#c6ff2e" fill-opacity="0.85" stroke="#eef3f8"/>`);
+  parts.push(`<rect x="${RX(-W / 2)}" y="${RY(H * 0.62)}" width="${W * scaleFront}" height="${(H * 0.62 - r) * scaleFront}" fill="${p.lightSignature.glow.color}" fill-opacity="0.85" stroke="#eef3f8"/>`);
   parts.push(`<rect x="${RX(-cabL / 2 * 0.9)}" y="${RY(H)}" width="${cabL * 0.9 * scaleFront}" height="${(H - H * 0.62) * scaleFront}" fill="#22303c" stroke="#eef3f8"/>`);
   parts.push(`<rect x="${RX(-W * 0.32)}" y="${RY(H * 0.52)}" width="${W * 0.64 * scaleFront}" height="${0.08 * scaleFront}" fill="${p.lightSignature.brake.color}" stroke="#eef3f8"/>`);
   for (const s of [-1, 1]) {

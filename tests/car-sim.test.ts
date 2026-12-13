@@ -29,10 +29,13 @@ describe('headless car simulation', () => {
     // Re-seeded in 31.03: tyres now carry a type, surface and temperature
     // model, and braking uses the same surface grip as the handling. All
     // three scenarios still finish and the player wins each one.
+    // A following AI now brakes for a braking leader, even during passes.
+    // Hashes include all seven rivals. All three two-lap runs still finish
+    // with the player first and the same tyre and contact model.
     const expected: Record<string, string> = {
-      'costa-dry': '5d9edb6c',
-      'tokyo-wet': '22ee037a',
-      'neon-night': 'e3782df5',
+      'costa-dry': '9a1c2dd6',
+      'tokyo-wet': 'da0d7164',
+      'neon-night': '1d64a22e',
     };
     for (const result of runAll()) {
       expect(result.checksum).toBe(expected[result.id]);

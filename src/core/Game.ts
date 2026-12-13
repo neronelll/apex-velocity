@@ -75,6 +75,7 @@ const LOD_DISPOSED = new WeakSet<THREE.Object3D>();
 
 export class Game {
   private renderer?: THREE.WebGLRenderer;
+  private reflections?: THREE.WebGLRenderTarget;
   private topView?: CanvasRenderingContext2D;
   private cockpit?: Cockpit;
   private readonly contacts = new ContactShadows();
@@ -191,7 +192,7 @@ export class Game {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.02;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     } else {
       this.topView = canvas.getContext('2d') ?? undefined;
@@ -203,13 +204,6 @@ export class Game {
     // Restore the player's chosen view (10.01).
     if (this.save.data.settings.cameraMode) this.rig.setMode(this.save.data.settings.cameraMode);
     this.scene.add(this.rig.camera, this.contacts.mesh);
-
-    // Image-based light for glossy paint, chrome and glass (no asset files).
-    if (this.renderer) try {
-      this.scene.environment = circuitReflections(this.renderer);
-    } catch {
-      // Environment reflections are optional; the game runs without them.
-    }
 
     this.ui = new UIManager(this.save, this.audio, {
       startRace: (config) => this.startRace(config),
@@ -371,7 +365,16 @@ export class Game {
     this.track = track;
     if (this.renderer) {
       this.scene.fog = null;
-      this.scene.environmentIntensity = track.spec.theme.night ? .48 : .88;
+      this.scene.environment = null;
+      this.reflections?.dispose();
+      this.reflections = undefined;
+      try {
+        this.reflections = circuitReflections(this.renderer, track.spec.theme);
+        this.scene.environment = this.reflections.texture;
+      } catch {
+        // Direct lighting remains available on devices without PMREM support.
+      }
+      this.scene.environmentIntensity = track.spec.theme.night ? .86 : 1.03;
       const circuit = buildCircuit(track);
       this.scene.add(circuit);
       this.circuitGroup = circuit;
@@ -435,7 +438,10 @@ export class Game {
   private applyQuality(mode: QualityMode, atRuntime: boolean): void {
     this.qualityMode = mode;
     this.qualityCooldown = 3;
-    this.setQuality(mode === 'auto' ? (navigator.maxTouchPoints ? 1 : 2) : mode === 'low' ? 1 : mode === 'medium' ? 2 : 3);
+    // Small landscape screens can start with shadow maps. The frame-time
+    // watchdog still steps down and large touch displays keep their pixel cap.
+    const largeTouch = navigator.maxTouchPoints > 0 && window.innerWidth * window.innerHeight > 650_000;
+    this.setQuality(mode === 'auto' ? (largeTouch ? 1 : 2) : mode === 'low' ? 1 : mode === 'medium' ? 2 : 3);
 
     if (atRuntime) {
       this.renderer?.setSize(window.innerWidth, window.innerHeight, false);
@@ -647,7 +653,7 @@ export class Game {
     player.sampleIndex = grid.sampleIndex;
     player.projection = track.project(player.position, grid.sampleIndex);
     player.position.y = player.projection.surfaceY;
-    player.syncTransform();
+    player.alignToGrid(track);
     this.scene.add(player.group);
     if (this.profileMode === 'empty') this.scene.remove(player.group);
     this.playerCar = player;
@@ -756,7 +762,7 @@ export class Game {
       car.sampleIndex = g.sampleIndex;
       car.projection = track.project(car.position, g.sampleIndex);
       car.position.y = car.projection.surfaceY;
-      car.syncTransform();
+      car.alignToGrid(track);
       this.scene.add(car.group);
       this.cars.push(car);
       slot++;
@@ -1001,6 +1007,7 @@ export class Game {
         }
       }
       if (this.track) this.contacts.update(this.track, this.cars, this.showcaseCar);
+      if (inside) this.cockpit?.renderMirrors(this.renderer, this.scene, this.rig.camera, this.quality >= 2);
       this.renderer.render(this.scene, this.rig.camera);
     }
     else if(this.topView) {

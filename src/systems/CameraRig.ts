@@ -189,13 +189,13 @@ export class CameraRig {
       }
       default: {
         const portrait = clamp((1.45 - this.camera.aspect) / 1.05, 0, 1);
-        const back = 5.48 + 0.32 * speedRatio + portrait * 2.65;
+        const back = 5.56 + 0.24 * speedRatio + portrait * 2.65;
         const lat = proj.lateral - lookBias * 0.34 - Math.sin(slip) * back * this.velBlend * 0.52;
         desiredPos = track.positionAt(proj.along - back, lat);
-        desiredPos.y += 1.8 + speedRatio * 0.18 + portrait * 0.85;
+        desiredPos.y += 1.93 + speedRatio * 0.14 + portrait * 0.85;
         desiredLook = track.positionAt(proj.along + 6 + speedRatio * 3,
           proj.lateral * 0.95 + lookBias * 1.35 + Math.sin(slip) * 1.5 * this.velBlend);
-        desiredLook.y += 0.77 + portrait * 0.2;
+        desiredLook.y += 0.88 + portrait * 0.2;
         followLambda = 9;
         break;
       }

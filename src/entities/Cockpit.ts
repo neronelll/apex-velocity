@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { carbonTexture } from '../world/Textures';
+import { isOpenWheel } from './Prototype';
+import { PrototypeView } from './PrototypeView';
 import type { Car } from './Car';
 
 /** GT driving position. The interior shares the camera's stabilised frame.
  * The display only uploads when a displayed value changes. */
 export class Cockpit {
   readonly root = new THREE.Group();
+  private readonly gt = new THREE.Group();
+  private prototype?: PrototypeView;
   private readonly wheel = new THREE.Group();
   private readonly paint = new THREE.MeshStandardMaterial({ roughness: .23, metalness: .48 });
   private readonly display: THREE.CanvasTexture;
@@ -14,7 +18,8 @@ export class Cockpit {
   private lastReadout = '';
 
   constructor() {
-    this.root.name = 'gt-interior';
+    this.gt.name = 'gt-interior';
+    this.root.add(this.gt);
     const carbon = new THREE.MeshStandardMaterial({ map: carbonTexture(), color: 0x585f66, roughness: .39, metalness: .26 });
     const leather = new THREE.MeshStandardMaterial({ color: 0x171b22, roughness: .74 });
     const steel = new THREE.MeshStandardMaterial({ color: 0x818994, metalness: .75, roughness: .27 });
@@ -27,17 +32,17 @@ export class Cockpit {
       return part;
     };
     // Windshield base, cowl, painted bonnet and fender peaks.
-    box(this.root, this.paint, 0, -.49, -1.42, 2.4, .115, 1.07, .05).rotation.x = -.105;
-    box(this.root, leather, 0, -.52, -.95, 4.5, .46, .39, .09);
-    box(this.root, carbon, 0, -.41, -.785, 3.6, .18, .18, .055);
-    box(this.root, steel, 0, -.332, -.718, 2.4, .008, .015);
-    box(this.root, leather, 0, -.325, -.88, .61, .22, .25, .085);
+    box(this.gt, this.paint, 0, -.49, -1.42, 2.4, .115, 1.07, .05).rotation.x = -.105;
+    box(this.gt, leather, 0, -.52, -.95, 4.5, .46, .39, .09);
+    box(this.gt, carbon, 0, -.41, -.785, 3.6, .18, .18, .055);
+    box(this.gt, steel, 0, -.332, -.718, 2.4, .008, .015);
+    box(this.gt, leather, 0, -.325, -.88, .61, .22, .25, .085);
     for (const side of [-1, 1]) {
-      box(this.root, this.paint, side * .77, -.46, -1.41, .33, .18, 1, .088).rotation.x = -.12;
-      box(this.root, leather, side * 1.24, .12, -.95, .099, 1.27, .144, .048).rotation.z = side * -.69;
-      box(this.root, carbon, side * .524, -.35, -.795, .242, .068, .081, .023);
+      box(this.gt, this.paint, side * .77, -.46, -1.41, .33, .18, 1, .088).rotation.x = -.12;
+      box(this.gt, leather, side * 1.24, .12, -.95, .099, 1.27, .144, .048).rotation.z = side * -.69;
+      box(this.gt, carbon, side * .524, -.35, -.795, .242, .068, .081, .023);
       for (let j = 0; j < 3; j++) {
-        box(this.root, steel, side * .524, -.332 - .014 * j, -.751, .21, .003, .005);
+        box(this.gt, steel, side * .524, -.332 - .014 * j, -.751, .21, .003, .005);
       }
     }
 
@@ -53,9 +58,10 @@ export class Cockpit {
     this.display.generateMipmaps = false;
     const screen = new THREE.Mesh(new THREE.PlaneGeometry(.29, .099),
       new THREE.MeshBasicMaterial({ map: this.display, toneMapped: false }));
-    screen.position.set(0, -.294, -.745);
-    this.root.add(screen);
-    this.root.add(this.wheel);
+    screen.position.set(0, -.272, -.689);
+    box(this.gt, carbon, 0, -.272, -.711, .316, .123, .04, .014);
+    this.gt.add(screen);
+    this.gt.add(this.wheel);
     this.wheel.position.set(0, -.379, -.624);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(.23, .024, 12, 72), leather);
     this.wheel.add(rim);
@@ -79,7 +85,22 @@ export class Cockpit {
     }
   }
 
+  renderMirrors(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, live: boolean): void {
+    if (this.prototype?.root.visible) this.prototype.renderMirrors(renderer, scene, camera, live);
+  }
+
   update(car: Car, fov: number): void {
+    const open = isOpenWheel(car.spec);
+    if (open && !this.prototype) {
+      this.prototype = new PrototypeView(this.display,
+        new THREE.MeshStandardMaterial({map:carbonTexture(), color:0x565c63, metalness:.49, roughness:.32}));
+      this.root.add(this.prototype.root);
+    }
+    this.gt.visible = !open;
+    if (this.prototype) {
+      this.prototype.root.visible = open;
+      if (open) this.prototype.update(car);
+    }
     this.paint.color.setHex(car.spec.bodyColor);
     const t = car.telemetry;
     this.wheel.rotation.z = t.steer * 1.24;
@@ -90,12 +111,15 @@ export class Cockpit {
     if (key === this.lastReadout) return;
     this.lastReadout = key;
     const c = this.ctx;
-    c.fillStyle = '#070e13';
+    c.fillStyle = '#071119';
     c.fillRect(0, 0, 512, 192);
     for (let i = 0; i < 18; i++) {
       c.fillStyle = i >= rev ? '#22313c' : i < 10 ? '#51ebac' : i < 14 ? '#ffe940' : '#ff4029';
       c.fillRect(14 + i * 27, 11, 22, 16);
     }
+    c.fillStyle = '#1c303d';
+    c.fillRect(277, 40, 4, 140);
+    c.fillRect(299, 40, 149, 140);
     c.fillStyle = '#faffff';
     c.font = 'bold 97px Arial,sans-serif';
     c.textAlign = 'right';

@@ -1,6 +1,7 @@
 /** Builds all static circuit geometry: road, kerbs, verge, ground, walls, line. */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track } from './Track';
 import type { TrackSample } from './Track';
 import {
@@ -100,7 +101,10 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
         const lat = cols[c];
         const pt = fr.pos.clone().addScaledVector(fr.right, lat);
         pt.y += yAt(lat, bank);
-        if (c === 0) first = pt;
+        if (c === 0) {
+          first = pt;
+          if (prevA) vAccum += prevA.distanceTo(first);
+        }
         positions.push(pt.x, pt.y, pt.z);
         uvs.push((c / (perRow - 1)) * uScale, vAccum / vScale);
         if (hasColor) {
@@ -108,7 +112,6 @@ function buildRibbon(track: Track, opts: RibbonOptions): RibbonResult {
           colors.push(tmpColor.r, tmpColor.g, tmpColor.b);
         }
       }
-      if (prevA && first) vAccum += prevA.distanceTo(first);
       prevA = first;
       rows.push(r);
     }
@@ -254,12 +257,12 @@ export function buildCircuit(track: Track): THREE.Group {
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
     bumpMap: aggregateTexture(),
-    bumpScale: theme.wet ? 0.0014 : 0.003,
+    bumpScale: theme.wet ? 0.0012 : 0.0022,
     roughnessMap: theme.wet ? null : aggregateTexture(),
-    roughness: theme.wet ? 0.32 : 1,
+    roughness: theme.wet ? 0.26 : 1,
     metalness: theme.wet ? 0.28 : 0.03,
     envMapIntensity: theme.wet ? 1.25 : 0.62,
-    color: theme.wet ? 0xeeeeee : 0xf6f5f2,
+    color: theme.wet ? 0xe9efff : 0xfff9f0,
     lightMap: roadTex2,
     lightMapIntensity: theme.wet ? 0.55 : 0.38,
     side: THREE.DoubleSide,
@@ -357,17 +360,12 @@ export function buildCircuit(track: Track): THREE.Group {
     return under + (-0.62 - under) * t;
   };
   const apronExtent = theme.decor === 'coast' ? 23 : 30;
-  const apronCols: number[] = [];
-  {
-    const edge = track.halfWidth + Track.KERB_W + Track.VERGE_W;
-    const steps = 12;
-    for (let i = 0; i <= steps; i++) apronCols.push(-apronExtent + (2 * apronExtent * i) / steps);
-    // Force exact section-profile breakpoints so chords hug the prism.
-    for (const bp of [-edge, -track.halfWidth - Track.KERB_W, -track.halfWidth, track.halfWidth, track.halfWidth + Track.KERB_W, edge]) {
-      if (Math.abs(bp) < apronExtent) apronCols.push(bp);
-    }
-    apronCols.sort((a, b) => a - b);
-  }
+  // Only the two exposed shoulder slopes need intermediate vertices.
+  // Leave one submerged span below the road and resolve every seam exactly.
+  const edge = track.halfWidth + Track.KERB_W + Track.VERGE_W;
+  const shoulder = [track.halfWidth, track.halfWidth + Track.KERB_W, edge,
+    (edge + apronExtent) / 2, apronExtent];
+  const apronCols = [...shoulder.map(x => -x).reverse(), ...shoulder];
   const apron = buildRibbon(track, {
     inner: -apronExtent,
     outer: apronExtent,
@@ -442,14 +440,18 @@ export function buildCircuit(track: Track): THREE.Group {
   const gridMat = new THREE.MeshStandardMaterial({
     color: 0xe9e9df, roughness: 0.9, transparent: true, opacity: 0.72, depthWrite: false,
   });
+  const gridLines: THREE.BufferGeometry[] = [];
   for (let slot = 0; slot < 8; slot++) {
     const distance = -12 - Math.floor(slot / 2) * 8;
     const lateral = (slot % 2 === 0 ? -1 : 1) * track.halfWidth * 0.42;
     for (const side of [-1, 1]) {
-      group.add(new THREE.Mesh(surfaceMarker(track, distance, lateral + side * 1.35, 0.12, 4.7), gridMat));
+      gridLines.push(surfaceMarker(track, distance + 1.48, lateral + side * 1.35, 0.105, 1.64));
     }
-    group.add(new THREE.Mesh(surfaceMarker(track, distance + 2.3, lateral, 2.8, 0.12), gridMat));
+    gridLines.push(surfaceMarker(track, distance + 2.3, lateral, 2.8, 0.105));
   }
+  const gridPaint = new THREE.Mesh(mergeGeometries(gridLines), gridMat);
+  gridPaint.receiveShadow = true;
+  group.add(gridPaint);
 
   return group;
 }
@@ -492,14 +494,16 @@ function buildReflectors(track: Track): THREE.InstancedMesh {
     count * 2,
   );
   const transform = new THREE.Object3D();
+  markers.count = 0;
   for (let i = 0; i < count; i++) {
     const distance = (i + 0.5) * track.length / count;
+    if (distance < 145 || distance > track.length - 80) continue;
     const frame = track.frameAt(distance);
     for (const side of [-1, 1]) {
       transform.position.copy(sectionPoint(track, distance, side * (track.barrierOffset - 0.09), 0.57));
       transform.rotation.set(-Math.asin(frame.tangent.y), Math.atan2(frame.tangent.x, frame.tangent.z), 0, 'YXZ');
       transform.updateMatrix();
-      markers.setMatrixAt(i * 2 + Number(side === 1), transform.matrix);
+      markers.setMatrixAt(markers.count++, transform.matrix);
     }
   }
   return markers;
@@ -534,7 +538,7 @@ export function buildStartArch(track: Track): THREE.Group {
   box(width + 1, 2.12, 1.2, 0, 6.8, 0, metal);
   box(width + 0.8, 0.075, 1.27, 0, 5.8, 0, trim);
   const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(Math.min(13, width - 2), 1.86),
+    new THREE.PlaneGeometry(width + .84, 1.96),
     new THREE.MeshBasicMaterial({ map: gantryTexture(track.spec.name, theme.accentLight), toneMapped: false }),
   );
   sign.position.set(0, 6.83, -0.61);

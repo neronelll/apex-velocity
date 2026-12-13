@@ -77,8 +77,8 @@ export function asphaltTexture(color: number): THREE.Texture {
     const drift = Math.round(4 * Math.sin(phase) + 1.5 * Math.cos(phase * 2));
     for (let x = 0; x < n; x++) {
       const i = (y * n + x) * 4;
-      const grain = (rng.next() + rng.next() - 1) * 40;
-      const v = 13 - wear[(x + drift + n) % n] + grain + 2.4 * Math.sin(x * 0.043 + phase);
+      const grain = (rng.next() + rng.next() - 1) * 49;
+      const v = 21 - wear[(x + drift + n) % n] + grain + 2.4 * Math.sin(x * 0.043 + phase);
       img.data[i] = (color >> 16) + v + 3;
       img.data[i + 1] = ((color >> 8) & 255) + v;
       img.data[i + 2] = (color & 255) + v - 4;
@@ -99,7 +99,10 @@ export function aggregateTexture(): THREE.Texture {
   const img = ctx.getImageData(0, 0, 512, 512);
   for (let i = 0; i < img.data.length; i += 4) {
     const v = 126 + (rng.next() + rng.next() - 1) * 117;
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i] = v;
+    // The dry road must stay matte even on the darkest grains.
+    img.data[i + 1] = 167 + v * .29;
+    img.data[i + 2] = v;
     img.data[i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
@@ -637,27 +640,18 @@ export function plateTexture(number: number): THREE.Texture {
   const { canvas, ctx } = makeCanvas(w, h);
   const rng = new Rng(number * 131 + 7);
 
-  ctx.fillStyle = '#e9edf2';
+  ctx.fillStyle = '#10151d';
   ctx.fillRect(0, 0, w, h);
-  // Blue EU-style strip with a star row on the left.
-  ctx.fillStyle = '#1d4fa3';
-  ctx.fillRect(0, 0, 64, h);
-  ctx.fillStyle = '#ffd23f';
-  for (let i = 0; i < 3; i++) {
-    ctx.beginPath();
-    ctx.arc(32, 24 + i * 34, 7, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 30px Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('RUS', 32, h - 14);
-  // Plate number.
-  ctx.fillStyle = '#11141a';
-  ctx.font = 'bold 92px Arial, sans-serif';
+  ctx.fillStyle = '#e3edf2';
+  ctx.font = 'italic 900 94px Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(number).padStart(4, '0'), w / 2 + 24, h / 2 + 4);
+  ctx.fillText('APEX', 191, 77);
+  ctx.fillStyle = '#ff5341';
+  ctx.fillRect(337, 21, 7, 102);
+  ctx.font = 'italic bold 75px Arial, sans-serif';
+  ctx.fillStyle = '#eef1f7';
+  ctx.fillText(String(number % 100).padStart(2, '0'), 421, 76);
   // Border + screws.
   ctx.strokeStyle = '#11141a';
   ctx.lineWidth = 6;
@@ -863,36 +857,37 @@ export function gantryTexture(name: string, accent: number): THREE.Texture {
   const key = `gantry-${name}-${accent}`;
   const cached = cache.get(key);
   if (cached) return cached;
-  const { canvas, ctx } = makeCanvas(1024, 150);
-  const gradient = ctx.createLinearGradient(0, 0, 0, 150);
-  gradient.addColorStop(0, '#1b293c');
-  gradient.addColorStop(1, '#080d17');
+  const { canvas, ctx } = makeCanvas(2048, 200);
+  const gradient = ctx.createLinearGradient(0, 0, 0, 200);
+  gradient.addColorStop(0, '#fdfbf2');
+  gradient.addColorStop(1, '#c5c6bf');
   ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, 1024, 150);
-  ctx.fillStyle = toCss(accent);
-  ctx.fillRect(0, 0, 1024, 6);
-  ctx.fillRect(0, 144, 1024, 6);
-  for (const side of [0, 1]) {
-    ctx.save();
-    ctx.translate(side * 1024, 0);
-    ctx.scale(side === 0 ? 1 : -1, 1);
-    ctx.fillStyle = toCss(accent);
-    for (let i = 0; i < 4; i++) {
-      const x = 28 + i * 29;
-      ctx.beginPath();
-      ctx.moveTo(x, 42);
-      ctx.lineTo(x + 13, 42);
-      ctx.lineTo(x + 35, 108);
-      ctx.lineTo(x + 22, 108);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
+  ctx.fillRect(0, 0, 2048, 200);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '900 67px system-ui, sans-serif';
-  ctx.fillStyle = '#edf7ff';
-  ctx.fillText(name, 512, 78, 660);
+  for (const x of [251, 1797]) {
+    ctx.fillStyle = '#101d2a';
+    ctx.fillRect(x - 251, 0, 502, 200);
+    ctx.font = 'italic 900 112px Arial, sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('APEX', x + 47, 105);
+    ctx.fillStyle = toCss(accent);
+    for (let i = 0; i < 3; i++) {
+      const dx = x - 210 + i * 27;
+      ctx.beginPath();
+      ctx.moveTo(dx, 142); ctx.lineTo(dx + 41, 58);
+      ctx.lineTo(dx + 60, 58); ctx.lineTo(dx + 19, 142);
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = '#172533';
+  ctx.font = 'italic 900 124px Arial, sans-serif';
+  ctx.fillText(name, 1024, 89, 958);
+  ctx.font = '700 31px Arial, sans-serif';
+  ctx.fillText('I N T E R N A T I O N A L    •    C I R C U I T', 1024, 168);
+  ctx.fillStyle = '#28374632';
+  for (let x = 0; x < 2048; x += 256) ctx.fillRect(x, 0, 2, 200);
+  grain(ctx, 2048, 200, new Rng(104), 9);
   return finish(canvas, key, false);
 }
 /** Distance board face (09.03): dark board, big number, corner direction arrow. */
@@ -1083,4 +1078,49 @@ export function pineTexture(): THREE.Texture {
     ctx.stroke();
   }
   return finish(canvas, key, false);
+}
+
+/** Textured seating rake. Rows share one atlas, including breaks for aisles. */
+export function spectatorsTexture(): THREE.Texture {
+  const key = 'spectators';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(1024, 512);
+  const rng = new Rng(9357);
+  ctx.fillStyle = '#28333a';
+  ctx.fillRect(0, 0, 1024, 512);
+  for (let row = 0; row < 12; row++) {
+    const y = row * 42;
+    ctx.fillStyle = '#7b7c77';
+    ctx.fillRect(0, y + 26, 1024, 15);
+    ctx.fillStyle = '#c9bfb1';
+    ctx.fillRect(0, y + 26, 1024, 3);
+    for (let seat = 0; seat < 32; seat++) {
+      if (seat % 16 < 2) continue;
+      const x = seat * 32 + 16 + rng.range(-3,3);
+      ctx.fillStyle = row < 6 ? '#274665' : '#5e7993';
+      ctx.fillRect(x - 15, y + 11, 30, 28);
+      if (rng.chance(.12)) continue;
+      const top = y + rng.range(3, 10);
+      ctx.fillStyle = rng.pick(['#c18963','#eabda1','#875743','#c9a388']);
+      ctx.beginPath();
+      ctx.arc(x, top + 5, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = rng.pick(['#202533','#564837','#1d1b18','#e2dfd5','#bd3324']);
+      ctx.fillRect(x - 7, top - 2, 14, 5);
+      ctx.fillStyle = rng.pick(['#eeedda','#365983','#811e23','#e1b254','#dc3716','#c8d6e0','#1b3653','#272629']);
+      ctx.fillRect(x - 10, top + 11, 20, 17);
+      ctx.fillRect(x - 13, top + 13, 26, 9);
+      ctx.fillStyle = '#192632';
+      ctx.fillRect(x - 9, top + 28, 17, 7);
+    }
+  }
+  const shade = ctx.createLinearGradient(0, 0, 0, 512);
+  shade.addColorStop(0, '#070f25bc');
+  shade.addColorStop(.58, '#040d2433');
+  shade.addColorStop(1, '#0919320a');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 1024, 512);
+  grain(ctx, 1024, 512, rng, 18);
+  return finish(canvas, key);
 }
