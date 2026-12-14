@@ -47,7 +47,7 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
         float elevation = max(0.0, ray.y);
         float towardLight = max(0.0, dot(ray, lightDirection));
         vec3 dayHorizon = mix(vec3(.57,.84,1.12),horizon,.22 + .48*sunset);
-        vec3 dayBlue = mix(vec3(.024,.185,.53),zenith,0.16);
+        vec3 dayBlue = mix(vec3(.016,.150,.49),zenith,0.16);
         vec3 color = mix(mix(dayHorizon, horizon, night), mix(dayBlue, zenith, night),
                          smoothstep(-0.02, mix(0.38,0.77,night), elevation));
         color += vec3(.36,.14,.032) * (1. + sunset) * (1.-night) * exp(-elevation*8.) * pow(towardLight,4.);
@@ -56,18 +56,31 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
         color += lightColor * smoothstep(.99982, .99995, towardLight) * mix(5.5, 1.5, night) * (1.0 - wet);
 
         color += vec3(1.,.79,.52) * (1.-night) * (1.-wet) * .64 * pow(towardLight, 240.);
-        vec2 plane = ray.xz / (0.25 + elevation);
-        float cloud = noise(plane * vec2(2.0, 6.0)) * 0.48
-                    + noise(plane * 10.0 + 7.0) * 0.29
-                    + noise(plane * 24.0 - 11.0) * 0.16 + noise(plane * 62.) * .07;
-        float coverage = smoothstep(mix(0.54, 0.30, wet), 0.80, cloud);
-        coverage *= smoothstep(0.015, 0.27, elevation);
-        vec3 cloudColor = mix(mix(horizon * 0.80, vec3(0.75, 0.69, 0.64),
-                                  0.17 + towardLight * 0.50), haze + accent * 0.035, night);
-        vec3 cloudTop = mix(vec3(1.56,1.69,1.82), vec3(1.96,1.51,1.05), sunset * towardLight);
-        vec3 cloudBase = mix(vec3(.42,.54,.73), vec3(.73,.56,.47), sunset);
-        vec3 daylightCloud = mix(cloudBase, cloudTop, smoothstep(.47,.78,cloud + .1*elevation));
-        color = mix(color, mix(daylightCloud,cloudColor,night), coverage * mix(.94,.56,night));
+        // Stable dome projection: dividing by a small floor near the horizon
+        // produced huge coordinates and square noise cells in the upper sky.
+        vec2 plane = ray.xz / (max(ray.y, 0.0) + .12);
+        plane *= .58;
+        // Rotate the sample space and warp it twice so the value-noise grid
+        // stops reading as square tiles.
+        vec2 wind = mat2(.88, -.47, .47, .88) * plane;
+        vec2 warpA = vec2(noise(wind * .42 + 3.7), noise(wind * .42 - 6.1));
+        vec2 warpB = vec2(noise(wind * 1.25 + 9.3), noise(wind * 1.25 + 1.3));
+        vec2 q = wind + (warpA - .5) * .95 + (warpB - .5) * .36;
+        float cloud = noise(q * .85) * .41
+                    + noise(q * 2.15 + 5.2) * .25
+                    + noise(q * 5.4 - 3.1) * .19
+                    + noise(q * 12.5 + 7.7) * .15;
+        float coverage = smoothstep(mix(0.55, 0.32, wet), 0.79, cloud);
+        coverage *= smoothstep(0.015, 0.22, elevation);
+        float body = smoothstep(.46, .82, cloud);
+        float sunSide = clamp(towardLight * .72 + body * .30 + .18, 0.0, 1.0);
+        vec3 cloudShadow = mix(vec3(.40,.48,.62), vec3(.66,.55,.52), sunset);
+        vec3 cloudLit = mix(vec3(1.36,1.41,1.46), vec3(2.02,1.62,1.18), sunset * towardLight);
+        vec3 daylightCloud = mix(cloudShadow, cloudLit, sunSide);
+        // Warm silver lining where thin cloud crosses the sun.
+        daylightCloud += vec3(1.0,.72,.42) * pow(towardLight, 6.0) * (1.0 - body) * .55 * (1.0 - night);
+        vec3 cloudyNight = haze + accent * 0.035;
+        color = mix(color, mix(daylightCloud, cloudyNight, night), coverage * mix(.95,.58,night));
 
         // Several silhouette bands give the fog a visible horizon on open tracks.
         vec2 ring = ray.xz / max(.0001, length(ray.xz));

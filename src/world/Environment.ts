@@ -94,7 +94,7 @@ export class Environment {
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 160;
-    const size = 25;
+    const size = 32;
     this.sun.shadow.camera.left = -size;
     this.sun.shadow.camera.right = size;
     this.sun.shadow.camera.top = size;

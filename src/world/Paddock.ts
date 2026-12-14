@@ -243,6 +243,15 @@ export function buildPaddock(track: Track): THREE.Group {
 export function buildWoodland(track: Track): THREE.InstancedMesh {
   const rng = new Rng(2062);
   const foliage = new THREE.PlaneGeometry(1, 1);
+  // Slight dome bend so a card catches light gradients instead of reading as a flat billboard.
+  for (const bend of [foliage.getAttribute('position')]) {
+    for (let i = 0; i < bend.count; i++) {
+      const x = bend.getX(i), y = bend.getY(i);
+      bend.setZ(i, 0.18 * Math.max(0, 1 - Math.abs(x) * 2 - Math.abs(y)) );
+    }
+    bend.needsUpdate = true;
+    foliage.computeVertexNormals();
+  }
   // A shaded lower crown keeps the forest floor dark even without shadow maps.
   foliage.setAttribute('color', new THREE.Float32BufferAttribute([
     1,1,1, .9,.96,1, .22,.31,.36, .18,.26,.29,

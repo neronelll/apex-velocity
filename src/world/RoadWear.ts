@@ -5,7 +5,7 @@ import type { Track } from './Track';
 
 /** The road has two vertices per cross-section. Interpolating signed distance
  * across that pair keeps the rubber on the banked surface at no extra pass. */
-export function applyRoadWear(track: Track, geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial): void {
+export function applyRoadWear(track: Track, geometry: THREE.BufferGeometry, material: THREE.MeshStandardMaterial, dirtyMap?: THREE.Texture): void {
   const car = getCar('vipr');
   const brake = brakingDecel(car.brake, false);
   const line = buildRacingLine(track, {
@@ -35,18 +35,35 @@ export function applyRoadWear(track: Track, geometry: THREE.BufferGeometry, mate
     }
   }
   geometry.setAttribute('rubber', new THREE.BufferAttribute(wear, 2));
-  material.customProgramCacheKey = () => 'daylight-rubber-v1';
+  material.customProgramCacheKey = () => dirtyMap ? 'daylight-rubber-v6-dirty' : 'daylight-rubber-v1';
   material.onBeforeCompile = shader => {
-    shader.vertexShader = 'attribute vec2 rubber; varying vec2 vRubber;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRubber = rubber;');
-    shader.fragmentShader = 'varying vec2 vRubber;\n' + shader.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>
+    shader.vertexShader = 'attribute vec2 rubber; varying vec2 vRubber; varying vec2 vRubberUv;\n' +
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRubber = rubber; vRubberUv = uv;');
+    let frag = 'varying vec2 vRubber; varying vec2 vRubberUv;\n' + shader.fragmentShader;
+    if (dirtyMap) {
+      shader.uniforms.uDirtyMap = { value: dirtyMap };
+      frag = 'uniform sampler2D uDirtyMap;\n' + frag;
+    }
+    frag = frag.replace('#include <color_fragment>', `#include <color_fragment>
         float laneDistance = abs(vRubber.x);
         float tyreDistance = abs(laneDistance - .79);
         float shoulder = 1. - smoothstep(.3, 2.45, laneDistance);
         float deposit = vRubber.y * (.31 * shoulder + .23 * (1. - smoothstep(.06, .62, tyreDistance)));
-        diffuseColor.rgb *= 1. - deposit;`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = max(.56, roughnessFactor - .32 * deposit);`);
+        diffuseColor.rgb *= 1. - deposit;` +
+      (dirtyMap ? `
+        {
+          vec2 dirtyUv = vec2(vRubberUv.x, vRubberUv.y * .10);
+          float dirty = texture2D(uDirtyMap, dirtyUv).r;
+          // Dry dust lies lighter than the asphalt, so the shoulder and ruts read as tan against grey.
+          diffuseColor.rgb *= mix(vec3(1.72, 1.42, 1.0), vec3(1.), pow(dirty, 1.35));
+        }` : ''));
+    frag = frag.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = max(.56, roughnessFactor - .32 * deposit);` +
+      (dirtyMap ? `
+        {
+          float dirtyR = texture2D(uDirtyMap, vec2(vRubberUv.x, vRubberUv.y * .10)).r;
+          roughnessFactor = clamp(roughnessFactor * mix(.70, 1.35, dirtyR), .05, 1.);
+        }` : ''));
+    shader.fragmentShader = frag;
   };
 }

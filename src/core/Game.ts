@@ -208,8 +208,8 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -382,6 +382,19 @@ export class Game {
     if (!this.renderer) return;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [0.72, 1, 1.25, 1.5][level]));
     const shadows = level >= 2;
+    // High preset: 2048px shadow map for crisper contact shadows; dispose the
+    // old map so Three reallocates at the new size. Changing mapSize alone
+    // is silently ignored once a shadow map exists.
+    const sun = this.env?.sun;
+    if (sun) {
+      const size = level >= 3 ? 2048 : 1024;
+      if (sun.shadow.mapSize.x !== size) {
+        sun.shadow.mapSize.set(size, size);
+        sun.shadow.map?.dispose();
+        sun.shadow.map = null;
+      }
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     if (this.renderer.shadowMap.enabled === shadows) return;
     this.renderer.shadowMap.enabled = shadows;
     this.scene.traverse((object) => {

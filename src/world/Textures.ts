@@ -110,6 +110,200 @@ export function aggregateTexture(): THREE.Texture {
   return tex;
 }
 
+/** Unitless road roughness: matte dry asphalt with wide tonal variation and wet-sheen pooling. Roughness multiplies this map because Three samples roughnessMap.g. */
+export function roadRoughnessTexture(): THREE.Texture {
+  const key = 'road-roughness-2';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(512);
+  const rng = new Rng(6419);
+  const img = ctx.getImageData(0, 0, 512, 512);
+  for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) {
+    const i = (y * 512 + x) * 4;
+    const low = .5 + .5 * Math.sin(x * .035 + 2.2 * Math.sin(y * .011)) * Math.cos(y * .027 - 1.7 * Math.sin(x * .009));
+    const grain = rng.next() * .16;
+    const v = Math.max(90, Math.min(242, Math.round(128 + low * 112 + grain * 255)));
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+    img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = finish(canvas, key);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
+/** Builds a tangent-space normal map from a height canvas. Sobel filter with wrap-around so the map stays tileable. */
+function normalMapFromHeight(height: Float32Array, size: number, strength: number, key: string): THREE.Texture {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(size);
+  const img = ctx.getImageData(0, 0, size, size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const xm = (x - 1 + size) % size, xp = (x + 1) % size;
+    const ym = (y - 1 + size) % size, yp = (y + 1) % size;
+    const dx = (height[y * size + xp] - height[y * size + xm]) * strength;
+    const dy = (height[yp * size + x] - height[ym * size + x]) * strength;
+    const inv = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+    const i = (y * size + x) * 4;
+    img.data[i] = (-dx * inv * .5 + .5) * 255;
+    img.data[i + 1] = (-dy * inv * .5 + .5) * 255;
+    img.data[i + 2] = inv * 255;
+    img.data[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = finish(canvas, key);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
+/** Procedural normal map for asphalt: fine aggregate bumps plus sparse cracks. Matches the 16 m asphalt repeat. */
+export function asphaltNormalTexture(): THREE.Texture {
+  const key = 'asphalt-normal-2';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const n = 512;
+  const rng = new Rng(313);
+  const h = new Float32Array(n * n);
+  for (let i = 0; i < h.length; i++) h[i] = (rng.next() + rng.next() + rng.next()) / 3;
+  // Aggregate stones: small wrapped bumps, about 2-6 cm on the road.
+  for (let i = 0; i < 26000; i++) {
+    const cx = rng.range(0, n), cy = rng.range(0, n), r = rng.range(.6, 1.8);
+    const a = rng.range(.28, .7);
+    const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
+    const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const q = 1 - Math.hypot(x - cx, y - cy) / r;
+      if (q > 0) h[((y + n) % n) * n + ((x + n) % n)] += a * q;
+    }
+  }
+  // Hairline cracks: random walks carved down.
+  for (let i = 0; i < 24; i++) {
+    let x = rng.range(0, n), y = rng.range(0, n), ang = rng.range(0, Math.PI * 2);
+    for (let s = 0; s < 130; s++) {
+      ang += rng.range(-.5, .5);
+      x = (x + Math.cos(ang) * 1.5 + n) % n;
+      y = (y + Math.sin(ang) * 1.5 + n) % n;
+      const xi = Math.floor(x), yi = Math.floor(y);
+      for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++)
+        h[((yi + oy) % n) * n + ((xi + ox + n) % n)] -= (ox === 0 && oy === 0) ? .35 : .12;
+    }
+  }
+  return normalMapFromHeight(h, n, 1.7, key);
+}
+
+/** Procedural normal map for concrete: formwork pores and board grain. */
+export function concreteNormalTexture(): THREE.Texture {
+  const key = 'concrete-normal';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const n = 256;
+  const rng = new Rng(547);
+  const h = new Float32Array(n * n);
+  for (let i = 0; i < h.length; i++) h[i] = rng.next() * .35;
+  // Blow holes (air voids).
+  for (let i = 0; i < 260; i++) {
+    const cx = rng.range(0, n), cy = rng.range(0, n), r = rng.range(1, 2.6);
+    const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
+    const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const q = 1 - Math.hypot(x - cx, y - cy) / r;
+      if (q > 0) h[((y + n) % n) * n + ((x + n) % n)] -= .7 * q;
+    }
+  }
+  // Board-form grooves every 64 px.
+  for (let y = 0; y < n; y += 64) for (let x = 0; x < n; x++) h[y * n + x] -= .45;
+  return normalMapFromHeight(h, n, 3.0, key);
+}
+
+/** Procedural normal map for ground: clumps, pebbles and blade-scale noise. */
+export function groundNormalTexture(): THREE.Texture {
+  const key = 'ground-normal';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const n = 512;
+  const rng = new Rng(881);
+  const h = new Float32Array(n * n);
+  for (let i = 0; i < h.length; i++) h[i] = rng.next() * .5;
+  // Soil clumps.
+  for (let i = 0; i < 1400; i++) {
+    const cx = rng.range(0, n), cy = rng.range(0, n), r = rng.range(3, 11);
+    for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
+      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
+        const q = 1 - Math.hypot(x - cx, y - cy) / r;
+        if (q > 0) h[((y + n) % n) * n + ((x + n) % n)] += .45 * q;
+      }
+  }
+  // Pebbles.
+  for (let i = 0; i < 2600; i++) {
+    const cx = rng.range(0, n), cy = rng.range(0, n), r = rng.range(.8, 2.2);
+    for (let y = Math.floor(cy - r); y <= Math.ceil(cy + r); y++)
+      for (let x = Math.floor(cx - r); x <= Math.ceil(cx + r); x++) {
+        const q = 1 - Math.hypot(x - cx, y - cy) / r;
+        if (q > 0) h[((y + n) % n) * n + ((x + n) % n)] += .8 * q;
+      }
+  }
+  return normalMapFromHeight(h, n, 3.4, key);
+}
+
+/** Single-channel dirty factor for the road shader: 255 = clean, 0 = grimy.
+ * Bright base with dark streaks, plus dark shoulder strips at both edges.
+ * Red channel is sampled by RoadWear (Three reads .r for this use). */
+export function dryTrackDirtyTexture(): THREE.Texture {
+  const key = 'dry-track-dirty-v3';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const { canvas, ctx } = makeCanvas(512);
+  const rng = new Rng(1237);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 512, 512);
+  const edge = ctx.createLinearGradient(0, 0, 512, 0);
+  edge.addColorStop(0, 'rgba(18,12,6,0.96)');
+  edge.addColorStop(0.10, 'rgba(18,12,6,0.82)');
+  edge.addColorStop(0.18, 'rgba(18,12,6,0.28)');
+  edge.addColorStop(0.26, 'rgba(18,12,6,0)');
+  edge.addColorStop(0.5, 'rgba(0,0,0,0)');
+  edge.addColorStop(0.88, 'rgba(0,0,0,0)');
+  edge.addColorStop(0.74, 'rgba(18,12,6,0)');
+  edge.addColorStop(0.82, 'rgba(18,12,6,0.28)');
+  edge.addColorStop(0.90, 'rgba(18,12,6,0.82)');
+  edge.addColorStop(1, 'rgba(18,12,6,0.96)');
+  ctx.fillStyle = edge;
+  ctx.fillRect(0, 0, 512, 512);
+  // Wheel ruts: dry dust collects there too, so the band is wider and
+  // slightly stronger than the shoulder falloff.
+  for (const cx of [154, 358]) {
+    const band = ctx.createLinearGradient(cx - 74, 0, cx + 74, 0);
+    band.addColorStop(0, 'rgba(0,0,0,0)');
+    band.addColorStop(0.5, 'rgba(20,14,8,0.96)');
+    band.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = band;
+    ctx.fillRect(cx - 74, 0, 148, 512);
+  }
+  for (let i = 0; i < 90; i++) {
+    const x = rng.range(0, 512), y = rng.range(0, 512), l = rng.range(60, 300);
+    // Keep the middle of the lanes relatively clean so the dirt reads at the edges and in the ruts.
+    const centre = 1 - Math.min(1, Math.abs(x - 256) / 190);
+    ctx.strokeStyle = `rgba(24,17,10,${rng.range(0.10, 0.32) * (1 - .75 * centre)})`;
+    ctx.lineWidth = rng.range(2, 9);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + rng.range(-8, 8), y + l);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 50; i++) {
+    const x = rng.range(0, 512), y = rng.range(0, 512), r = rng.range(20, 90);
+    const centre = 1 - Math.min(1, Math.abs(x - 256) / 190);
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(26,19,11,${rng.range(0.24, 0.48) * (1 - .7 * centre)})`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  grain(ctx, 512, 512, rng, 14);
+  const tex = finish(canvas, key);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
 export function kerbTexture(a: number, b: number): THREE.Texture {
   const key = `kerbs-${a}-${b}`;
   const hit = cache.get(key);
@@ -1276,6 +1470,36 @@ export function palmLeafTexture(): THREE.Texture {
     c.fill();
   }
   return finish(canvas,key,false);
+}
+
+/** Alpha-cut tuft of grass blades for the verge. Transparent background. */
+export function grassBladeTexture(): THREE.Texture {
+  const key='verge-grass';
+  const hit=cache.get(key);
+  if(hit) return hit;
+  const {canvas,ctx:c}=makeCanvas(256);
+  const rng=new Rng(6417);
+  c.clearRect(0,0,256,256);
+  c.lineCap='round';
+  for(let i=0;i<118;i++){
+    const bx=128+rng.range(-98,98), by=252+rng.range(-4,4);
+    const length=rng.range(46,152), lean=rng.range(-42,42);
+    c.strokeStyle=mix(0x2c4a1d,0xb7c263,rng.range(.12,.92));
+    c.lineWidth=rng.range(1.2,3.2);
+    c.beginPath();
+    c.moveTo(bx,by);
+    c.quadraticCurveTo(bx+lean*.3,by-length*.58,bx+lean,by-length);
+    c.stroke();
+  }
+  for(let i=0;i<22;i++){
+    const bx=128+rng.range(-88,88), by=252;
+    c.strokeStyle=mix(0x6d7a35,0xd7cf84,rng.range(.2,.9));
+    c.lineWidth=rng.range(.9,1.8);
+    c.beginPath(); c.moveTo(bx,by); c.lineTo(bx+rng.range(-18,18),by-rng.range(30,80)); c.stroke();
+  }
+  const tex=finish(canvas,key,false);
+  tex.premultiplyAlpha=false;
+  return tex;
 }
 
 /** Layered Mediterranean crowns or verge shrubs. */

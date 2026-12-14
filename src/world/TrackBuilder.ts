@@ -11,7 +11,11 @@ import {
   concreteTexture,
   groundTexture,
   gantryTexture,
-  aggregateTexture,
+  dryTrackDirtyTexture,
+  roadRoughnessTexture,
+  asphaltNormalTexture,
+  concreteNormalTexture,
+  groundNormalTexture,
   kerbTexture,
 } from './Textures';
 
@@ -218,6 +222,8 @@ function buildWall(track: Track, lateral: number, height: number, color: number)
 
   const mat = new THREE.MeshStandardMaterial({
     map: concreteTexture(color, 17),
+    normalMap: concreteNormalTexture(),
+    normalScale: new THREE.Vector2(1.05, 1.05),
     color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35),
     roughness: 0.9,
     side: THREE.DoubleSide,
@@ -269,10 +275,10 @@ export function buildCircuit(track: Track): THREE.Group {
   roadTex2.needsUpdate = true;
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
-    bumpMap: aggregateTexture(),
-    bumpScale: theme.wet ? 0.0012 : 0.0022,
-    roughnessMap: theme.wet ? null : aggregateTexture(),
-    roughness: theme.wet ? 0.26 : 1,
+    normalMap: asphaltNormalTexture(),
+    normalScale: theme.wet ? new THREE.Vector2(0.3, 0.3) : new THREE.Vector2(0.55, 0.55),
+    roughnessMap: roadRoughnessTexture(),
+    roughness: theme.wet ? 0.42 : 1,
     metalness: theme.wet ? 0.28 : 0.03,
     envMapIntensity: theme.wet ? 1.25 : 0.62,
     color: theme.wet ? 0xe9efff : 0xfff9f0,
@@ -280,7 +286,7 @@ export function buildCircuit(track: Track): THREE.Group {
     lightMapIntensity: theme.wet ? 0.55 : 0.38,
     side: THREE.DoubleSide,
   });
-  if (!theme.night && !theme.wet) applyRoadWear(track, road.geometry, roadMat);
+  if (!theme.night) applyRoadWear(track, road.geometry, roadMat, dryTrackDirtyTexture());
   // uv1 = rotated/scaled road UVs for the lightMap channel.
   {
     const uvA = road.geometry.getAttribute('uv');
@@ -337,6 +343,8 @@ export function buildCircuit(track: Track): THREE.Group {
     });
     const vergeMat = new THREE.MeshStandardMaterial({
       map: vergeTex,
+      normalMap: groundNormalTexture(),
+      normalScale: new THREE.Vector2(0.95, 0.95),
       color: 0xefefef,
       roughness: 1,
       side: THREE.DoubleSide,
@@ -395,6 +403,8 @@ export function buildCircuit(track: Track): THREE.Group {
   });
   const groundMat = new THREE.MeshStandardMaterial({
     map: groundTex,
+    normalMap: groundNormalTexture(),
+    normalScale: new THREE.Vector2(0.9, 0.9),
     color: 0xffffff,
     roughness: 1,
     side: THREE.DoubleSide,

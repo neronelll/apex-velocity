@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { Rng } from '../utils/math';
-import type { Track } from './Track';
-import { canopyTexture, cargoTexture, palmLeafTexture } from './Textures';
+import { Track } from './Track';
+import { canopyTexture, cargoTexture, grassBladeTexture, palmLeafTexture } from './Textures';
 
 type Point = [number, number, number];
 const up = new T.Vector3(0,1,0);
@@ -94,16 +94,67 @@ function crownGeometry():T.BufferGeometry {
   return geo;
 }
 
-/** One curved, textured palm leaf. The stem is the origin. */
+/** One curved palm leaf with a folded blade and a twist along the stem.
+ * The three columns of the plane give the midrib and both leaflet halves. */
 function frondGeometry():T.BufferGeometry {
   const geo=new T.PlaneGeometry(1,1,2,6);
   const pos=geo.getAttribute('position');
   for(let i=0;i<pos.count;i++) {
     const t=pos.getY(i)+.5, x=pos.getX(i);
-    pos.setXYZ(i,x,.62*Math.sin(Math.PI*t)-.8*t*t-.28*Math.abs(x),t);
+    const arch=.64*Math.sin(Math.PI*t)-.74*t*t;
+    // Leaflets fold up from the midrib; the tip curls and rolls.
+    const fold=Math.abs(x)*(.30+.42*Math.sin(Math.PI*t))-.18*t*t;
+    pos.setXYZ(i,x,arch+fold-.24*Math.abs(x),t+.34*x*t);
   }
   geo.computeVertexNormals();
   return geo;
+}
+
+/** Three crossed, alpha-cut grass cards. Base at y=0, top at y=1. */
+function grassTuftGeometry():T.BufferGeometry {
+  const pos:number[]=[],uv:number[]=[],nor:number[]=[],idx:number[]=[];
+  const corners=[[-.5,0],[.5,0],[.5,1],[-.5,1]] as const;
+  for(let q=0;q<3;q++){
+    const a=q*Math.PI/3, ca=Math.cos(a), sa=Math.sin(a), base=pos.length/3;
+    for(const [x,y] of corners){
+      pos.push(x*ca,y,-x*sa);
+      uv.push(x+.5,y);
+      nor.push(sa,0,ca);
+    }
+    idx.push(base,base+1,base+2,base,base+2,base+3);
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geo.setAttribute('normal',new T.Float32BufferAttribute(nor,3));
+  geo.setIndex(idx);
+  return geo;
+}
+
+/** Visible ground height at a station and lateral offset: the verge prism is
+ * flat, and outside it the apron falls to the flat ground (TrackBuilder apronY).
+ * Plants must stand on THIS surface, not on the road cross-section, or the
+ * skirt of a bush lifts off the slope. */
+export function tracksideGroundY(track:Track,at:number,lat:number):number {
+  const fr=track.frameAt(at);
+  const abs=Math.abs(lat);
+  const edge=track.halfWidth+Track.KERB_W+Track.VERGE_W;
+  if(abs<=edge) return fr.pos.y+track.sectionHeight(lat,fr.bank);
+  const rel=track.sectionHeight(edge*Math.sign(lat),fr.bank)-0.02;
+  const t=Math.min(1,(abs-edge)/40);
+  return fr.pos.y+rel+(-0.62-rel)*t;
+}
+
+/** Lowest visible ground under a plant footprint. A flat card over a crest or
+ * a bank lifts at one corner first, so the base is set from the lowest ground
+ * the card covers. */
+export function tracksidePlantGroundY(track:Track,at:number,lat:number,radius:number):number {
+  let low=Infinity;
+  for(const [da,dl] of [[0,0],[-radius,0],[radius,0],[0,-radius],[0,radius],
+    [-radius,-radius],[radius,-radius],[-radius,radius],[radius,radius]] as const){
+    low=Math.min(low,tracksideGroundY(track,at+da,lat+dl));
+  }
+  return low;
 }
 
 /** Clear in plan view even if a different leg of a hairpin is at another height. */
@@ -119,10 +170,57 @@ export class Trackside {
   private blades?:T.InstancedMesh;
   private angle=0;
   private readonly brush=new T.Object3D();
+  /** Shared wind clock for the grass and palm-frond vertex shaders. */
+  private readonly wind={value:0};
+
+  /** Gentle vertex-shader sway. No new instances or vertices, so the batch
+   * and triangle budget stays exactly as it was. */
+  private windMaterial(material:T.Material,kind:'grass'|'frond'|'shrub'):T.Material {
+    const wind=this.wind;
+    // The lean is a WORLD offset in metres at the plant top, then turned back
+    // into the instance frame. Crossed cards of one bush therefore stay
+    // together and lean the same way as the wind, instead of splitting apart.
+    const offset=kind==='grass'
+      ? 'vec3 windOffset=vec3(lean*.24,0.,lean*.15);'
+      : kind==='shrub'
+      ? 'vec3 windOffset=vec3(lean*.20,sin(uWindTime*3.1+windPhase*2.2)*.035*uv.y,lean*.12);'
+      : 'vec3 windOffset=vec3(lean*.17,lean*.12+sin(uWindTime*4.2+windPhase*3.)*.022*uv.y,0.);';
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.uWindTime=wind;
+      shader.vertexShader='uniform float uWindTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+`#include <begin_vertex>
+#ifdef USE_INSTANCING
+        float windPhase=instanceMatrix[3].x*.23+instanceMatrix[3].z*.19;
+        vec3 windX=instanceMatrix[0].xyz, windY=instanceMatrix[1].xyz, windZ=instanceMatrix[2].xyz;
+        float windSx=max(length(windX),.001), windSy=max(length(windY),.001), windSz=max(length(windZ),.001);
+#else
+        float windPhase=0.;
+        vec3 windX=vec3(1.,0.,0.), windY=vec3(0.,1.,0.), windZ=vec3(0.,0.,1.);
+        float windSx=1., windSy=1., windSz=1.;
+#endif
+        float sway=sin(uWindTime*1.25+windPhase)*.7+sin(uWindTime*2.35+windPhase*1.7)*.3;
+        float gust=.62+.38*sin(uWindTime*.31+windPhase*.35);
+        float lean=sway*gust*uv.y;
+        ${offset}
+#ifdef USE_INSTANCING
+        // Undo the instance rotation and scale: the same world offset for a
+        // wide bush and a narrow tuft.
+        transformed+=vec3(dot(windOffset,windX/windSx)/windSx,
+          dot(windOffset,windY/windSy)/windSy,
+          dot(windOffset,windZ/windSz)/windSz);
+#else
+        transformed+=windOffset;
+#endif`);
+    };
+    material.customProgramCacheKey=()=>'wind-'+kind;
+    // Dev handle: lets a capture scrub the wind clock without changing the code.
+    material.userData.windUniform=wind;
+    return material;
+  }
 
   constructor(track:Track) {
     const {decor,night,accentLight}=track.spec.theme;
-    const steel=new Batch(), shrubs=new Batch(), cargo=new Batch(), leaves=new Batch();
+    const steel=new Batch(), shrubs=new Batch(), cargo=new Batch(), leaves=new Batch(), grass=new Batch();
     const rng=new Rng(319+track.sampleCount);
     this.root.name='trackside';
     this.secondary.name='roadside-detail';
@@ -148,9 +246,14 @@ export class Trackside {
         site.beam(j===0?[0,-8,0]:node(j/4),node((j+1)/4),.33-.04*j,bark);
       }
       const top=site.point(bend,h-.45,.28);
+      // Two rings: an open upper crown and a heavier drooping skirt below it.
       for(let k=0;k<14;k++) {
-        const rot=new T.Quaternion().setFromEuler(new T.Euler(-.48*(k%3),2.4*k+h,rng.range(-.23,.23),'YXZ'));
-        leaves.add(top,[1.17,rng.range(1.35,2.12),rng.range(2.6,3.98)],
+        const upper=k<7;
+        const droop=upper?-.12-rng.range(0,.34):-.66-rng.range(0,.42);
+        const yaw=2*Math.PI*k/14+h+rng.range(-.14,.14);
+        const roll=rng.range(-.34,.34);
+        const rot=new T.Quaternion().setFromEuler(new T.Euler(droop,yaw,roll,'YXZ'));
+        leaves.add(top,[1.12,rng.range(1.25,1.95),rng.range(2.35,3.85)],
           rng.pick([0xfff0c4,0xc3e198,0xc7d8ac,0xe4eeab]),rot);
       }
     };
@@ -160,11 +263,18 @@ export class Trackside {
         if(!canPlant(d,sign)) continue;
         const inside=frame.bank*sign<-.052;
         if(green && !inside && rng.chance(.76)) {
-          const site=station(d,sign,rng.range(3.1,5.8),2.3);
+          const setback=rng.range(3.1,5.8);
+          const site=station(d,sign,setback,2.3);
           if(!site) continue;
+          // Plant on the surface the player sees, with the skirt buried, so a
+          // slope never opens a gap under the bush when the top leans.
+          const lat=sign*(track.barrierOffset+setback);
           for(let k=0;k<3;k++){
             const h=rng.range(.65,2.45),w=rng.range(1.5,3.75);
+            const ground=tracksidePlantGroundY(track,d,lat,w*.55);
             const center=site.point(rng.range(-.6,.6),h*.39,k*1.6-1.6);
+            // Skirt buried below the lowest ground the card covers.
+            center.y=ground+h*.5-(.16+.05*h);
             const tint=rng.pick([0xcad894,0xc5d8bb,0xffedb5,0xa0bc95]);
             for(const angle of [0,Math.PI/2]) shrubs.add(center,[w,h,1],tint,
               new T.Quaternion().setFromAxisAngle(up,angle+d));
@@ -180,6 +290,25 @@ export class Trackside {
     if(onCoast) for(let d=-39;d<=132;d+=17) {
       const site=station(d,-1,17,5);
       if(site) palm(site);
+    }
+    // Verge grass tufts: three crossed cards per tuft, one instanced batch.
+    // Kept close behind the barrier so the chase camera sees them above it.
+    if(green) for(let d=0;d<track.length;d+=3.4) {
+      for(const sign of [-1,1]) {
+        if(!canPlant(d,sign)) continue;
+        const at=d+rng.range(-1.6,1.6);
+        const lat=sign*(track.barrierOffset+rng.range(.9,12));
+        const p=track.positionAt(at,lat);
+        // Tall dry coastal grass: the barrier hides the base, the tips must still
+        // rise above it in the chase view, so the band reaches past the barrier.
+        const h=rng.range(.95,1.65), w=h*rng.range(.42,.64);
+        // Base below the lowest ground the three cards cover. The sink also
+        // covers the few millimetres where the apron mesh bends inside a
+        // tight corner and the analytic ground is off.
+        p.y=tracksidePlantGroundY(track,at,lat,w*.5)-.18;
+        grass.add(p,[w,h,w],rng.pick([0xb9cb84,0xa9bf7a,0xcfcf8d,0x93ac72]),
+          new T.Quaternion().setFromAxisAngle(up,rng.range(0,Math.PI*2)));
+      }
     }
     for(let d=155;d<track.length-72;d+=145) {
       const sign=track.frameAt(d).bank<0 ? -1 : 1;
@@ -238,18 +367,22 @@ export class Trackside {
       light.emit(this.root,'station-lights',new T.BoxGeometry(),new T.MeshBasicMaterial({toneMapped:false}));
     }
     steel.emit(this.root,'trackside-structures',new T.BoxGeometry(),new T.MeshLambertMaterial(),true);
-    if(green) shrubs.emit(this.secondary,'verge-shrubs',crownGeometry(),new T.MeshBasicMaterial({
+    if(green) shrubs.emit(this.secondary,'verge-shrubs',crownGeometry(),this.windMaterial(new T.MeshBasicMaterial({
       map:canopyTexture(),alphaTest:.42,vertexColors:true,side:T.DoubleSide,toneMapped:false,
-    }));
-    if(onCoast) leaves.emit(this.root,'palm-fronds',frondGeometry(),new T.MeshLambertMaterial({
+    }),'shrub'));
+    if(green) grass.emit(this.secondary,'verge-grass',grassTuftGeometry(),this.windMaterial(new T.MeshLambertMaterial({
+      map:grassBladeTexture(),alphaTest:.36,side:T.DoubleSide,
+    }),'grass'));
+    if(onCoast) leaves.emit(this.root,'palm-fronds',frondGeometry(),this.windMaterial(new T.MeshLambertMaterial({
       map:palmLeafTexture(),alphaTest:.38,side:T.DoubleSide,
-    }),true);
+    }),'frond'),true);
     if(decor==='harbor') cargo.emit(this.root,'container-yard',new T.BoxGeometry(),new T.MeshStandardMaterial({
       map:cargoTexture(),metalness:.22,roughness:.72,
     }),true);
   }
 
   update(dt:number,detail:boolean):void {
+    this.wind.value=(this.wind.value+Math.min(dt,.1))%628.3;
     this.secondary.visible=detail;
     if(!this.blades) return;
     this.angle=(this.angle+Math.min(dt,.1)*.84)%(2*Math.PI);

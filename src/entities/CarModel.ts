@@ -230,10 +230,11 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
   const hi = detail === 'high';
   const bodyMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({
-        color: spec.bodyColor, roughness: 0.16, metalness: 0.54,
-        clearcoat: 1, clearcoatRoughness: 0.052, envMapIntensity: 1.34, flatShading: false,
+        color: spec.bodyColor, roughness: 0.3, metalness: 0.0,
+        clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1.34, flatShading: false,
+        specularIntensity: 1.0,
       })
-    : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.21, metalness: 0.35 });
+    : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.32, metalness: 0.08 });
   const darkMat = new THREE.MeshStandardMaterial({ color: spec.accentColor, roughness: 0.7, metalness: 0.35 });
   const carbonMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({

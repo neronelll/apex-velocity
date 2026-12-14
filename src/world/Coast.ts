@@ -207,9 +207,53 @@ export function buildCoast(track:Track, foliage?:T.Texture, time={value:0}):T.Gr
     cones.push([x-1.6*s,7.4*s,z,3*s,11.5*s,.22,i%5===0?0xff754f:(i%3?0xfff8ea:0xffd98a)]);
   }
   if(foliage) {
-    const trees=batch(new T.PlaneGeometry(),crowns,new T.MeshBasicMaterial({
-      map:foliage,alphaTest:.42,side:T.DoubleSide,toneMapped:false,
-    }));
+    const crownGeo = new T.PlaneGeometry(1, 1, 4, 4);
+    for (const pos of [crownGeo.getAttribute('position')]) {
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), y = pos.getY(i);
+        pos.setZ(i, 0.22 * Math.max(0, 1 - Math.abs(x) * 2 - Math.abs(y)));
+      }
+      pos.needsUpdate = true;
+      crownGeo.computeVertexNormals();
+    }
+    // Roadside and hillside trees share the sea's clock. The wind is a vertex
+    // displacement, so the batch count and the instance count do not change.
+    const leafMaterial=new T.MeshLambertMaterial({
+      map:foliage,alphaTest:.42,side:T.DoubleSide,
+    });
+    leafMaterial.onBeforeCompile=shader=>{
+      shader.uniforms.uWindTime=time;
+      shader.vertexShader='uniform float uWindTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+`#include <begin_vertex>
+#ifdef USE_INSTANCING
+        float windPhase=instanceMatrix[3].x*.17+instanceMatrix[3].z*.23;
+        vec3 windX=instanceMatrix[0].xyz, windY=instanceMatrix[1].xyz, windZ=instanceMatrix[2].xyz;
+        float windSx=max(length(windX),.001), windSy=max(length(windY),.001), windSz=max(length(windZ),.001);
+#else
+        float windPhase=0.;
+        vec3 windX=vec3(1.,0.,0.), windY=vec3(0.,1.,0.), windZ=vec3(0.,0.,1.);
+        float windSx=1., windSy=1., windSz=1.;
+#endif
+        // The crown bottom holds still and the top leans; a slow gust wave
+        // keeps neighbouring trees out of step. The lean is a WORLD offset
+        // in metres: both crossed cards of one tree lean together, and a tall
+        // crown bends further than a young one.
+        float sway=sin(uWindTime*1.05+windPhase)*.68+sin(uWindTime*2.1+windPhase*1.6)*.32;
+        float gust=.6+.4*sin(uWindTime*.27+windPhase*.3);
+        float lean=sway*gust*uv.y;
+        float windSpan=.022*windSy;
+        vec3 windOffset=vec3(lean*windSpan,sin(uWindTime*2.7+windPhase*2.)*.05*uv.y,lean*windSpan*.6);
+#ifdef USE_INSTANCING
+        transformed+=vec3(dot(windOffset,windX/windSx)/windSx,
+          dot(windOffset,windY/windSy)/windSy,
+          dot(windOffset,windZ/windSz)/windSz);
+#else
+        transformed+=windOffset;
+#endif`);
+    };
+    leafMaterial.customProgramCacheKey=()=>'wind-cypress';
+    leafMaterial.userData.windUniform=time;
+    const trees=batch(crownGeo,crowns,leafMaterial);
     trees.castShadow=true;
     trees.name='coastal-cypress';
   }
