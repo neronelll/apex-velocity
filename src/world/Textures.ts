@@ -57,7 +57,7 @@ function grain(ctx: CanvasRenderingContext2D, w: number, h: number, rng: Rng, am
 /** Seamless 16 m course layer. Fine aggregate is sampled at a separate
  * frequency so flecks never turn into large square stones in chase view. */
 export function asphaltTexture(color: number): THREE.Texture {
-  const key = `asphalt4-${color}`;
+  const key = `asphalt5-${color}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const n = 1024;
@@ -75,8 +75,14 @@ export function asphaltTexture(color: number): THREE.Texture {
     const drift = Math.round(4 * Math.sin(phase) + 1.5 * Math.cos(phase * 2));
     for (let x = 0; x < n; x++) {
       const i = (y * n + x) * 4;
-      const grain = (rng.next() + rng.next() - 1) * 33;
-      const v = 15 - wear[(x + drift + n) % n] + grain + 2.4 * Math.sin(14 * Math.PI * x / n + phase);
+      // Real asphalt is a dark matte surface with fine stone; the old ±33
+      // grain read as pale gravel from the chase camera.
+      const grain = (rng.next() + rng.next() - 1) * 14 + (rng.next() - 0.5) * 7;
+      // Slow tonal patches from old repairs and binder richness.
+      const patch = 5.5 * Math.sin(phase * .7 + x * .011) * Math.cos(x * .026 - phase * .6)
+        + 2.6 * Math.sin(x * .077 + phase * 1.9);
+      const v = 4 - wear[(x + drift + n) % n] * .75 + grain + patch
+        + 2.4 * Math.sin(14 * Math.PI * x / n + phase);
       img.data[i] = (color >> 16) + v + 3;
       img.data[i + 1] = ((color >> 8) & 255) + v;
       img.data[i + 2] = (color & 255) + v - 4;
@@ -158,17 +164,24 @@ function normalMapFromHeight(height: Float32Array, size: number, strength: numbe
 
 /** Procedural normal map for asphalt: fine aggregate bumps plus sparse cracks. Matches the 16 m asphalt repeat. */
 export function asphaltNormalTexture(): THREE.Texture {
-  const key = 'asphalt-normal-2';
+  const key = 'asphalt-normal-3';
   const hit = cache.get(key);
   if (hit) return hit;
   const n = 512;
   const rng = new Rng(313);
   const h = new Float32Array(n * n);
-  for (let i = 0; i < h.length; i++) h[i] = (rng.next() + rng.next() + rng.next()) / 3;
-  // Aggregate stones: small wrapped bumps, about 2-6 cm on the road.
-  for (let i = 0; i < 26000; i++) {
-    const cx = rng.range(0, n), cy = rng.range(0, n), r = rng.range(.6, 1.8);
-    const a = rng.range(.28, .7);
+  // Smooth, tileable undulation only. Per-pixel white noise aliased into large
+  // camouflage blotches once the map was minified in the chase camera.
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / n * Math.PI * 2, v = y / n * Math.PI * 2;
+    h[y * n + x] = .09 * Math.sin(u * 3 + 1.7) * Math.cos(v * 2 + .4)
+      + .05 * Math.sin(u * 7 - v * 5 + 2.1) + .04 * Math.cos(v * 11 + u * 2);
+  }
+  // Aggregate stones: fewer and larger than before. Sub-pixel stones were the
+  // high-frequency source that turned into blotches when the map was minified.
+  for (let i = 0; i < 9000; i++) {
+    const cx = rng.range(0, n), cy = rng.range(0, n), r = rng.range(1.6, 4.2);
+    const a = rng.range(.22, .5);
     const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
     const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r);
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -176,19 +189,19 @@ export function asphaltNormalTexture(): THREE.Texture {
       if (q > 0) h[((y + n) % n) * n + ((x + n) % n)] += a * q;
     }
   }
-  // Hairline cracks: random walks carved down.
+  // Hairline cracks: short random walks carved down.
   for (let i = 0; i < 24; i++) {
     let x = rng.range(0, n), y = rng.range(0, n), ang = rng.range(0, Math.PI * 2);
-    for (let s = 0; s < 130; s++) {
+    for (let s = 0; s < 70; s++) {
       ang += rng.range(-.5, .5);
       x = (x + Math.cos(ang) * 1.5 + n) % n;
       y = (y + Math.sin(ang) * 1.5 + n) % n;
       const xi = Math.floor(x), yi = Math.floor(y);
       for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++)
-        h[((yi + oy) % n) * n + ((xi + ox + n) % n)] -= (ox === 0 && oy === 0) ? .35 : .12;
+        h[((yi + oy) % n) * n + ((xi + ox + n) % n)] -= (ox === 0 && oy === 0) ? .18 : .06;
     }
   }
-  return normalMapFromHeight(h, n, 1.7, key);
+  return normalMapFromHeight(h, n, 2.4, key);
 }
 
 /** Procedural normal map for concrete: formwork pores and board grain. */
@@ -249,7 +262,7 @@ export function groundNormalTexture(): THREE.Texture {
  * Bright base with dark streaks, plus dark shoulder strips at both edges.
  * Red channel is sampled by RoadWear (Three reads .r for this use). */
 export function dryTrackDirtyTexture(): THREE.Texture {
-  const key = 'dry-track-dirty-v3';
+  const key = 'dry-track-dirty-v4';
   const hit = cache.get(key);
   if (hit) return hit;
   const { canvas, ctx } = makeCanvas(512);
@@ -290,14 +303,20 @@ export function dryTrackDirtyTexture(): THREE.Texture {
     ctx.lineTo(x + rng.range(-8, 8), y + l);
     ctx.stroke();
   }
-  for (let i = 0; i < 50; i++) {
-    const x = rng.range(0, 512), y = rng.range(0, 512), r = rng.range(20, 90);
+  // Dust drifts ALONG the road, so the stains are stretched in V. Round blobs
+  // read as camouflage patches every 16 m of tarmac.
+  for (let i = 0; i < 34; i++) {
+    const x = rng.range(0, 512), y = rng.range(0, 512), r = rng.range(14, 46);
     const centre = 1 - Math.min(1, Math.abs(x - 256) / 190);
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, `rgba(26,19,11,${rng.range(0.24, 0.48) * (1 - .7 * centre)})`);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, rng.range(2.4, 4.6));
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+    g.addColorStop(0, `rgba(26,19,11,${rng.range(0.14, 0.3) * (1 - .7 * centre)})`);
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
   }
   grain(ctx, 512, 512, rng, 14);
   const tex = finish(canvas, key);

@@ -1,10 +1,43 @@
 import * as THREE from 'three';
 import { Rng } from '../utils/math';
 import type { TrackTheme } from '../types';
+import { buildSky } from './Atmosphere';
 
 /** Three.js equirectUv uses atan(z,x). Scene north is +Z, azimuth grows toward +X. */
 export function reflectionSunU(azimuth: number): number {
   return THREE.MathUtils.euclideanModulo(.75 - azimuth / 360, 1);
+}
+
+/** Unit vector toward the sun, the same one the sky shader and the lights use. */
+export function themeSunDirection(theme: TrackTheme): THREE.Vector3 {
+  const elevation = THREE.MathUtils.degToRad(theme.sunElevation);
+  const azimuth = THREE.MathUtils.degToRad(theme.sunAzimuth);
+  return new THREE.Vector3(
+    Math.cos(elevation) * Math.sin(azimuth),
+    Math.sin(elevation),
+    Math.cos(elevation) * Math.cos(azimuth),
+  );
+}
+
+/** Filter the real circuit sky into an environment map. The glossy paint,
+ * glass and wet asphalt then reflect the same clouds and sun the player sees,
+ * instead of a separately drawn approximation. Cost is one load-time pass. */
+export function skyReflections(renderer: THREE.WebGLRenderer, theme: TrackTheme): THREE.WebGLRenderTarget {
+  const scene = new THREE.Scene();
+  const sky = buildSky(theme, themeSunDirection(theme));
+  // Keep linear values (the sun may exceed 1): tone mapping is applied when
+  // the reflection is drawn, not baked into the environment map.
+  (sky.material as THREE.ShaderMaterial).toneMapped = false;
+  sky.frustumCulled = false;
+  scene.add(sky);
+  const generator = new THREE.PMREMGenerator(renderer);
+  try {
+    return generator.fromScene(scene, 0, 1, 4000);
+  } finally {
+    generator.dispose();
+    sky.geometry.dispose();
+    (sky.material as THREE.Material).dispose();
+  }
 }
 
 /** Filter a single track panorama at load time. The yaw of its sun matches

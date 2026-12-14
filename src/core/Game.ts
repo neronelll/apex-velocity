@@ -14,7 +14,7 @@ import { getTrack, TRACK_CATALOGUE_VERSION } from '../data/tracks';
 import { Track } from '../world/Track';
 import { buildCircuit, buildStartArch } from '../world/TrackBuilder';
 import { buildTrackHints, setStartLightsGreen, setStartLightsOff, setStartLightsReds } from '../world/TrackHints';
-import { circuitReflections } from '../world/Reflections';
+import { circuitReflections, skyReflections } from '../world/Reflections';
 import { ContactShadows } from '../world/ContactShadows';
 import { updateRivalVisibility } from '../systems/RivalVisibility';
 import { Environment, buildHeadlight } from '../world/Environment';
@@ -418,10 +418,17 @@ export class Game {
       this.reflections?.dispose();
       this.reflections = undefined;
       try {
-        this.reflections = circuitReflections(this.renderer, track.spec.theme);
+        this.reflections = skyReflections(this.renderer, track.spec.theme);
         this.scene.environment = this.reflections.texture;
       } catch {
-        // Direct lighting remains available on devices without PMREM support.
+        // Older devices may fail on the filtered sky; the drawn panorama still
+        // gives the same sun direction, and direct lighting always remains.
+        try {
+          this.reflections = circuitReflections(this.renderer, track.spec.theme);
+          this.scene.environment = this.reflections.texture;
+        } catch {
+          this.scene.environment = null;
+        }
       }
       this.scene.environmentIntensity = track.spec.theme.night ? .86 : 1.03;
       const circuit = buildCircuit(track);

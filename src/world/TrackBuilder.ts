@@ -276,7 +276,7 @@ export function buildCircuit(track: Track): THREE.Group {
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
     normalMap: asphaltNormalTexture(),
-    normalScale: theme.wet ? new THREE.Vector2(0.3, 0.3) : new THREE.Vector2(0.55, 0.55),
+    normalScale: theme.wet ? new THREE.Vector2(0.3, 0.3) : new THREE.Vector2(0.16, 0.16),
     roughnessMap: roadRoughnessTexture(),
     roughness: theme.wet ? 0.42 : 1,
     metalness: theme.wet ? 0.28 : 0.03,
@@ -287,6 +287,17 @@ export function buildCircuit(track: Track): THREE.Group {
     side: THREE.DoubleSide,
   });
   if (!theme.night) applyRoadWear(track, road.geometry, roadMat, dryTrackDirtyTexture());
+  {
+    // Bump relief is a near-field cue. Past ~50 m it is finer than the screen
+    // pixel, and the minified normal map read as camouflage blotches.
+    const compile = roadMat.onBeforeCompile;
+    roadMat.onBeforeCompile = (shader, renderer) => {
+      compile.call(roadMat, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>\n        normal = normalize(mix(normal, vec3(0., 0., 1.), smoothstep(16., 48., length(vViewPosition))));`);
+    };
+    roadMat.customProgramCacheKey = () => `${theme.night ? 'road' : 'daylight-rubber-v7-dirty'}-normal-fade`;
+  }
   // uv1 = rotated/scaled road UVs for the lightMap channel.
   {
     const uvA = road.geometry.getAttribute('uv');

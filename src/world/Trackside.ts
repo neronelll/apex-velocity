@@ -185,10 +185,15 @@ export class Trackside {
       : kind==='shrub'
       ? 'vec3 windOffset=vec3(lean*.20,sin(uWindTime*3.1+windPhase*2.2)*.035*uv.y,lean*.12);'
       : 'vec3 windOffset=vec3(lean*.17,lean*.12+sin(uWindTime*4.2+windPhase*3.)*.022*uv.y,0.);';
+    // Grounded ambient occlusion: leaves close to the soil sit in shadow, the
+    // lit top of the plant keeps its colour. This is what stops a cut-out card
+    // from reading as a flat sticker against the verge.
+    const aoBase=kind==='shrub'?.44:kind==='grass'?.5:.55;
     material.onBeforeCompile=shader=>{
       shader.uniforms.uWindTime=wind;
-      shader.vertexShader='uniform float uWindTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      shader.vertexShader='uniform float uWindTime;\nvarying float vPlantHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>',
 `#include <begin_vertex>
+        vPlantHeight=uv.y;
 #ifdef USE_INSTANCING
         float windPhase=instanceMatrix[3].x*.23+instanceMatrix[3].z*.19;
         vec3 windX=instanceMatrix[0].xyz, windY=instanceMatrix[1].xyz, windZ=instanceMatrix[2].xyz;
@@ -211,6 +216,9 @@ export class Trackside {
 #else
         transformed+=windOffset;
 #endif`);
+      shader.fragmentShader='varying float vPlantHeight;\n'+shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>\n        diffuseColor.rgb *= mix(${aoBase.toFixed(2)}, 1., smoothstep(0., .72, vPlantHeight));`);
     };
     material.customProgramCacheKey=()=>'wind-'+kind;
     // Dev handle: lets a capture scrub the wind clock without changing the code.
@@ -367,8 +375,9 @@ export class Trackside {
       light.emit(this.root,'station-lights',new T.BoxGeometry(),new T.MeshBasicMaterial({toneMapped:false}));
     }
     steel.emit(this.root,'trackside-structures',new T.BoxGeometry(),new T.MeshLambertMaterial(),true);
-    if(green) shrubs.emit(this.secondary,'verge-shrubs',crownGeometry(),this.windMaterial(new T.MeshBasicMaterial({
-      map:canopyTexture(),alphaTest:.42,vertexColors:true,side:T.DoubleSide,toneMapped:false,
+    // Lit, not unlit: the sun and the sky now shape each bush.
+    if(green) shrubs.emit(this.secondary,'verge-shrubs',crownGeometry(),this.windMaterial(new T.MeshLambertMaterial({
+      map:canopyTexture(),alphaTest:.42,vertexColors:true,side:T.DoubleSide,
     }),'shrub'));
     if(green) grass.emit(this.secondary,'verge-grass',grassTuftGeometry(),this.windMaterial(new T.MeshLambertMaterial({
       map:grassBladeTexture(),alphaTest:.36,side:T.DoubleSide,

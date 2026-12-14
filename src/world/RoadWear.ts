@@ -35,7 +35,7 @@ export function applyRoadWear(track: Track, geometry: THREE.BufferGeometry, mate
     }
   }
   geometry.setAttribute('rubber', new THREE.BufferAttribute(wear, 2));
-  material.customProgramCacheKey = () => dirtyMap ? 'daylight-rubber-v6-dirty' : 'daylight-rubber-v1';
+  material.customProgramCacheKey = () => dirtyMap ? 'daylight-rubber-v7-dirty' : 'daylight-rubber-v1';
   material.onBeforeCompile = shader => {
     shader.vertexShader = 'attribute vec2 rubber; varying vec2 vRubber; varying vec2 vRubberUv;\n' +
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vRubber = rubber; vRubberUv = uv;');
@@ -55,7 +55,8 @@ export function applyRoadWear(track: Track, geometry: THREE.BufferGeometry, mate
           vec2 dirtyUv = vec2(vRubberUv.x, vRubberUv.y * .10);
           float dirty = texture2D(uDirtyMap, dirtyUv).r;
           // Dry dust lies lighter than the asphalt, so the shoulder and ruts read as tan against grey.
-          diffuseColor.rgb *= mix(vec3(1.72, 1.42, 1.0), vec3(1.), pow(dirty, 1.35));
+          // Kept low: strong tan made the tarmac look like camouflage.
+          diffuseColor.rgb *= mix(vec3(1.34, 1.19, 1.0), vec3(1.), pow(dirty, 1.6));
         }` : ''));
     frag = frag.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = max(.56, roughnessFactor - .32 * deposit);` +
