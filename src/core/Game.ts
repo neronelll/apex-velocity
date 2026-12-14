@@ -15,6 +15,7 @@ import { Track } from '../world/Track';
 import { buildCircuit, buildStartArch } from '../world/TrackBuilder';
 import { buildTrackHints, setStartLightsGreen, setStartLightsOff, setStartLightsReds } from '../world/TrackHints';
 import { circuitReflections, skyReflections } from '../world/Reflections';
+import { PostFX, gradeMoodFor } from '../world/PostFX';
 import { ContactShadows } from '../world/ContactShadows';
 import { updateRivalVisibility } from '../systems/RivalVisibility';
 import { Environment, buildHeadlight } from '../world/Environment';
@@ -84,6 +85,7 @@ const LOD_DISPOSED = new WeakSet<THREE.Object3D>();
 
 export class Game {
   private renderer?: THREE.WebGLRenderer;
+  private postfx?: PostFX;
   private reflections?: THREE.WebGLRenderTarget;
   private topView?: CanvasRenderingContext2D;
   private cockpit?: Cockpit;
@@ -95,6 +97,7 @@ export class Game {
   private driverActivity = new DriverActivity();
   private startGate = new StartGate();
   private frameStats = new FrameStats(240);
+  private lastFrameDt = 1 / 60;
   /** Dev-only load profile: empty | solo | nohud | nofx (?profile=...). */
   private profileMode = new URLSearchParams(window.location.search).get('profile') ?? '';
   private sessions = new SessionCounter();
@@ -209,9 +212,12 @@ export class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // HDR post chain (Real Racing 3 look): bloom + grade + motion blur.
+    // Created lazily after the scene/camera/rig exist; see ensurePostFX().
+    this.postfx = undefined;
 
     } else {
       this.topView = canvas.getContext('2d') ?? undefined;
@@ -223,6 +229,14 @@ export class Game {
     // Restore the player's chosen view (10.01).
     if (this.save.data.settings.cameraMode) this.rig.setMode(this.save.data.settings.cameraMode);
     this.scene.add(this.rig.camera, this.contacts.mesh);
+    if (this.renderer) {
+      try {
+        this.postfx = new PostFX(this.renderer, this.scene, this.rig.camera);
+      } catch (err) {
+        console.warn('PostFX unavailable, direct render:', err);
+        this.postfx = undefined;
+      }
+    }
 
     this.ui = new UIManager(this.save, this.audio, {
       startRace: (config) => this.startRace(config),
@@ -380,7 +394,14 @@ export class Game {
     this.quality = level;
     document.documentElement.classList.toggle('lite', !this.renderer || level < 2);
     if (!this.renderer) return;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, [0.72, 1, 1.25, 1.5][level]));
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, [0.72, 1, 1.25, 1.5][level]);
+    this.renderer.setPixelRatio(pixelRatio);
+    // Post chain follows the ladder: 3 = bloom+grade, 2 = grade only, <2 = direct.
+    if (this.postfx) {
+      this.postfx.setBloomEnabled(level >= 3);
+      this.postfx.setSize(window.innerWidth, window.innerHeight, pixelRatio);
+    }
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     const shadows = level >= 2;
     // High preset: 2048px shadow map for crisper contact shadows; dispose the
     // old map so Three reallocates at the new size. Changing mapSize alone
@@ -651,6 +672,7 @@ export class Game {
           if (this.renderer) {
             if (this.playerCar && this.track) this.rig.update(.05,this.playerCar,this.track,false);
             await this.renderer.compileAsync(this.scene,this.rig.camera);
+            if (this.postfx) await this.postfx.compileAsync(this.renderer, this.scene, this.rig.camera);
             trace.raceMark('compiled');
             this.drawScene();
           }
@@ -1124,6 +1146,7 @@ export class Game {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer?.setSize(w, h, false);
+    this.postfx?.setSize(w, h, this.renderer?.getPixelRatio() ?? 1);
     if(this.topView){ this.canvas.width=w; this.canvas.height=h; }
     this.rig.resize(w / h);
     this.hud.resize();
@@ -1152,7 +1175,24 @@ export class Game {
       }
       if (this.track) this.contacts.update(this.track, this.cars, this.showcaseCar);
       if (inside) this.cockpit?.renderMirrors(this.renderer, this.scene, this.rig.camera, this.quality >= 2);
-      this.renderer.render(this.scene, this.rig.camera);
+      // Mirror passes render directly to screen targets; keep them out of
+      // the composer (they already ran above with the plain renderer).
+      if (this.postfx && this.quality >= 2) {
+        const car = this.playerCar ?? this.showcaseCar;
+        const tel = car?.telemetry;
+        const speedRatio = tel ? clamp(tel.speedKmh / 320, 0, 1) : 0;
+        // Cockpit/hood: no radial blur (the dash would smear).
+        const inCar = this.rig.mode === 'cockpit' || this.rig.mode === 'hood';
+        if (this.track) {
+          const th = this.track.spec.theme;
+          const sunset = !th.night && th.sunElevation < 32;
+          this.postfx.setMood(gradeMoodFor(!!th.night, !!th.wet, sunset));
+        }
+        this.postfx.update(this.lastFrameDt, inCar ? 0 : speedRatio, !!tel?.boostActive, this.effectsOn);
+        this.postfx.render();
+      } else {
+        this.renderer.render(this.scene, this.rig.camera);
+      }
     }
     else if(this.topView) {
       const menu = this.state === 'menu';
@@ -1166,6 +1206,7 @@ export class Game {
 
   private frame(): void {
     const rawDt = this.clock.getDelta();
+    this.lastFrameDt = Math.min(rawDt, 0.1) || 1 / 60;
     const dt = Math.min(rawDt, 0.2);
     this.adaptQuality(rawDt);
 

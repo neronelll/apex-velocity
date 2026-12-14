@@ -263,16 +263,25 @@ export class Car implements Vehicle {
     }
     for (const bl of this.model.brakeLights) {
       const mat = bl.material as THREE.MeshBasicMaterial;
-      const glow = sim.brakeGlow;
-      mat.color.setRGB(0.55 + glow * 0.45, 0.03 + glow * 0.08, 0.05 + glow * 0.1);
+      const glowVal = sim.brakeGlow;
+      // HDR push: bloom threshold ~0.85 in PostFX. Off ~0.6 dim, on >2.5.
+      const r = 0.45 + glowVal * 3.4;
+      const g = 0.02 + glowVal * 0.16;
+      const b = 0.03 + glowVal * 0.20;
+      mat.color.setRGB(r, g, b);
     }
     // Contact flash (06.04): brake-light emissive doubles as the hit flash.
     if (sim.telemetry.contactFlash > 0.01) {
       const flash = sim.telemetry.contactFlash;
       for (const bl of this.model.brakeLights) {
         const mat = bl.material as THREE.MeshBasicMaterial;
-        mat.color.setRGB(0.55 + flash * 0.45, 0.03 + flash * 0.5, 0.05 + flash * 0.5);
+        mat.color.setRGB(0.5 + flash * 1.2, 0.1 + flash * 1.6, 0.12 + flash * 1.6);
       }
+    }
+    // Headlights: steady HDR so bloom catches them at night/golden hour.
+    for (const hl of this.model.headLights) {
+      const mat = hl.material as THREE.MeshBasicMaterial;
+      if (mat.color.r < 2) mat.color.setRGB(2.2, 2.35, 2.6);
     }
   }
 
