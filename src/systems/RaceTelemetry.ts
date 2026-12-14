@@ -87,45 +87,6 @@ export function updateTyreTemps(current: TyreTemps, input: TyreInput): TyreTemps
   return current;
 }
 
-export function updateTyreTempsAlloc(current: TyreTemps, input: TyreInput): TyreTemps {
-  const dt = Math.max(0, Math.min(input.dt, 0.1));
-  const heat = input.heat ?? 1;
-  const speed = Math.abs(input.speedMs);
-  const rolling = speed > 3 ? 0.028 * speed : 0; // deg/s of rolling heat
-  const slipHeat = clamp(input.slip, 0, 2) * speed * 0.9; // deg/s at full slide
-  const onGrass = input.surface === 'grass';
-  const surfaceCool = onGrass ? 3.2 : input.surface === 'kerb' ? 0.8 : 0;
-
-  // Per-corner load factors.
-  const steerLoad = clamp(Math.abs(input.steer) * speed * 0.012, 0, 1.6); // cornering
-  const outsideBonus = input.steer >= 0 ? steerLoad : -steerLoad; // turning right loads left? see below
-  const driveLoad = input.accel > 0.5 ? clamp(input.accel * 0.06, 0, 1) : 0;
-  const brakeLoad = input.accel < -1 ? clamp(-input.accel * 0.05, 0, 1) : 0;
-  const slideSide = clamp(input.latVel * 0.02, -1, 1);
-
-  const factors: [number, number, number, number] = [
-    // FL: heats when turning right (outside), braking, sliding left load
-    1 + outsideBonus + brakeLoad * 0.8 + Math.max(0, -slideSide) * 0.5,
-    // FR: heats when turning left (outside), braking
-    1 - outsideBonus + brakeLoad * 0.8 + Math.max(0, slideSide) * 0.5,
-    // RL: heats when turning right, accelerating
-    1 + outsideBonus * 0.7 + driveLoad + Math.max(0, -slideSide) * 0.4,
-    // RR: heats when turning left, accelerating
-    1 - outsideBonus * 0.7 + driveLoad + Math.max(0, slideSide) * 0.4,
-  ];
-
-  const out = current.map((temp, i) => {
-    const heatRate = (rolling + slipHeat * 0.22) * factors[i] * heat * (onGrass ? 0.45 : 1);
-    const coolRate = (2.1 + surfaceCool + (speed > 20 ? 0.6 : 0)) * (0.55 + clamp((temp - 70) / 90, 0, 1));
-    const base = 76;
-    let next = temp + (heatRate - coolRate) * dt;
-    // Drift slowly back to the rolling baseline when inputs are calm.
-    next += (base - next) * Math.min(1, dt * 0.015);
-    return clamp(next, TYRE_COLD - 12, 142);
-  }) as TyreTemps;
-  return out;
-}
-
 /** Heat state label for a tyre temperature. */
 export function tyreState(temp: number): 'cold' | 'ideal' | 'warm' | 'hot' {
   if (temp >= TYRE_HOT) return 'hot';
