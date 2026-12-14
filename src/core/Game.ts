@@ -183,6 +183,7 @@ export class Game {
   private lastConfig: RaceConfig | null = null;
   private fxEnabled = true;
   private tmpVec = new THREE.Vector3();
+  private tmpVec2 = new THREE.Vector3();
   private photoMode = false;
   private quality = 3;
   private fpsAvg = 60;
@@ -1173,6 +1174,7 @@ export class Game {
           for (const node of group.children) if (!(node instanceof THREE.Light)) node.visible = !inside;
         }
       }
+      this.skidMarks?.flush();
       if (this.track) this.contacts.update(this.track, this.cars, this.showcaseCar);
       if (inside) this.cockpit?.renderMirrors(this.renderer, this.scene, this.rig.camera, this.quality >= 2);
       // Mirror passes render directly to screen targets; keep them out of
@@ -1243,13 +1245,11 @@ export class Game {
     if (car && this.track) {
       const t = this.clock.elapsedTime;
       // Slow dolly around the parked car.
-      const forward = car.forward();
-      const target = car.position.clone().addScaledVector(forward, 0.9).add(new THREE.Vector3(0, 0.9, 0));
+      const sy = Math.sin(car.yaw), cy = Math.cos(car.yaw);
+      const target = this.tmpVec.copy(car.position); target.x += sy * 0.9; target.z += cy * 0.9; target.y += 0.9;
       const angle = car.yaw + Math.PI * 0.75 + Math.sin(t * 0.26) * 0.35;
       const radius = 7.8;
-      const camPos = car.position
-        .clone()
-        .add(new THREE.Vector3(Math.sin(angle) * radius, 2.6, Math.cos(angle) * radius));
+      const camPos = this.tmpVec2.copy(car.position); camPos.x += Math.sin(angle) * radius; camPos.y += 2.6; camPos.z += Math.cos(angle) * radius;
       this.rig.camera.position.lerp(camPos, clamp(dt * 1.2, 0, 1));
       this.rig.camera.lookAt(target);
       const camera = this.rig.camera;

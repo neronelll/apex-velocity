@@ -191,6 +191,10 @@ export class PostFX {
   }
 
   setMood(mood: GradeMood): void {
+    const m = this.mood;
+    if (m.threshold === mood.threshold && m.strength === mood.strength && m.exposure === mood.exposure
+      && m.warmth === mood.warmth && m.saturation === mood.saturation && m.vignette === mood.vignette
+      && m.nitroBoost === mood.nitroBoost && m.motionBlur === mood.motionBlur) return;
     this.mood = mood;
     this.applyMood();
   }

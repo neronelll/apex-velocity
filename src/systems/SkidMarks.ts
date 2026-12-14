@@ -18,6 +18,7 @@ export class SkidMarks {
   private cursor = 0;
   private written = 0;
   private geometry: THREE.BufferGeometry;
+  private dirty = false;
 
   constructor() {
     this.positions = new Float32Array(CAPACITY * 4 * 3);
@@ -83,8 +84,11 @@ export class SkidMarks {
     this.cursor = (this.cursor + 1) % CAPACITY;
     this.written = Math.min(CAPACITY, this.written + 1);
     this.geometry.setDrawRange(0, this.written * 6);
-    this.geometry.attributes.position.needsUpdate = true;
+    this.dirty = true;
   }
+
+  /** Upload once per frame (called by Game). */
+  flush(): void { if (this.dirty) { this.geometry.attributes.position.needsUpdate = true; this.dirty = false; } }
 
   clear(): void {
     this.positions.fill(0);

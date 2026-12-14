@@ -59,6 +59,35 @@ export interface TyreInput {
  * baseline. Grass cools faster. The result is clamped to a sane range.
  */
 export function updateTyreTemps(current: TyreTemps, input: TyreInput): TyreTemps {
+  const d = Math.max(0, Math.min(input.dt, 0.1));
+  const heat = input.heat ?? 1;
+  const speed = Math.abs(input.speedMs);
+  const rolling = speed > 3 ? 0.028 * speed : 0;
+  const slipHeat = clamp(input.slip, 0, 2) * speed * 0.9;
+  const onGrass = input.surface === 'grass';
+  const surfaceCool = onGrass ? 3.2 : input.surface === 'kerb' ? 0.8 : 0;
+  const steerLoad = clamp(Math.abs(input.steer) * speed * 0.012, 0, 1.6);
+  const outsideBonus = input.steer >= 0 ? steerLoad : -steerLoad;
+  const driveLoad = input.accel > 0.5 ? clamp(input.accel * 0.06, 0, 1) : 0;
+  const brakeLoad = input.accel < -1 ? clamp(-input.accel * 0.05, 0, 1) : 0;
+  const slideSide = clamp(input.latVel * 0.02, -1, 1);
+  const f0 = 1 + outsideBonus + brakeLoad * 0.8 + Math.max(0, -slideSide) * 0.5;
+  const f1 = 1 - outsideBonus + brakeLoad * 0.8 + Math.max(0, slideSide) * 0.5;
+  const f2 = 1 + outsideBonus * 0.7 + driveLoad + Math.max(0, -slideSide) * 0.4;
+  const f3 = 1 - outsideBonus * 0.7 + driveLoad + Math.max(0, slideSide) * 0.4;
+  const gf = (temp: number, f: number): number => {
+    const heatRate = (rolling + slipHeat * 0.22) * f * heat * (onGrass ? 0.45 : 1);
+    const coolRate = (2.1 + surfaceCool + (speed > 20 ? 0.6 : 0)) * (0.55 + clamp((temp - 70) / 90, 0, 1));
+    let next = temp + (heatRate - coolRate) * d;
+    next += (76 - next) * Math.min(1, d * 0.015);
+    return clamp(next, TYRE_COLD - 12, 142);
+  };
+  current[0] = gf(current[0], f0); current[1] = gf(current[1], f1);
+  current[2] = gf(current[2], f2); current[3] = gf(current[3], f3);
+  return current;
+}
+
+export function updateTyreTempsAlloc(current: TyreTemps, input: TyreInput): TyreTemps {
   const dt = Math.max(0, Math.min(input.dt, 0.1));
   const heat = input.heat ?? 1;
   const speed = Math.abs(input.speedMs);

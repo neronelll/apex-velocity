@@ -123,8 +123,34 @@ export class Track {
     return this.samples[this.wrapIndex(index)];
   }
 
-  /** Interpolated frame at a distance: position + right + bank + slope. */
-  frameAt(distance: number): {
+  /** Interpolated scalar frame components — allocation-free bank/center.
+   *  Writes centre position into `posOut` when given; returns shared
+   *  scratch fields via the returned object only when `bankOut` is
+   *  unused — prefer bankAt()/surfaceYAt() for scalar-only queries. */
+  private frameScalars(distance: number): { posY: number; bank: number; index: number; t: number } {
+    const d = ((distance % this.length) + this.length) % this.length;
+    const exactSpacing = this.length / this.samples.length;
+    const f = d / exactSpacing;
+    const i0 = Math.floor(f) % this.samples.length;
+    const i1 = (i0 + 1) % this.samples.length;
+    const t = Math.max(0, Math.min(1, f - Math.floor(f)));
+    const a = this.samples[i0];
+    const b = this.samples[i1];
+    return {
+      posY: a.pos.y + (b.pos.y - a.pos.y) * t,
+      bank: a.bank + (b.bank - a.bank) * t,
+      index: i0,
+      t,
+    };
+  }
+
+  /** Interpolated frame at a distance: position + right + bank + slope.
+   *  Pass `out` to reuse its vectors (hot paths); otherwise allocates
+   *  exactly as before. */
+  frameAt(distance: number, out?: {
+    pos: THREE.Vector3; right: THREE.Vector3; tangent: THREE.Vector3;
+    bank: number; index: number; t: number;
+  }): {
     pos: THREE.Vector3;
     right: THREE.Vector3;
     tangent: THREE.Vector3;
@@ -140,17 +166,77 @@ export class Track {
     const t = Math.max(0, Math.min(1, f - Math.floor(f)));
     const a = this.samples[i0];
     const b = this.samples[i1];
-    const pos = new THREE.Vector3().lerpVectors(a.pos, b.pos, t);
-    const right = new THREE.Vector3().lerpVectors(a.right, b.right, t).normalize();
-    const tangent = new THREE.Vector3().lerpVectors(a.tangent, b.tangent, t).normalize();
+    const pos = out ? out.pos.lerpVectors(a.pos, b.pos, t) : new THREE.Vector3().lerpVectors(a.pos, b.pos, t);
+    const right = out ? out.right.lerpVectors(a.right, b.right, t).normalize() : new THREE.Vector3().lerpVectors(a.right, b.right, t).normalize();
+    const tangent = out ? out.tangent.lerpVectors(a.tangent, b.tangent, t).normalize() : new THREE.Vector3().lerpVectors(a.tangent, b.tangent, t).normalize();
     const bank = a.bank + (b.bank - a.bank) * t;
+    if (out) { out.bank = bank; out.index = i0; out.t = t; return out; }
     return { pos, right, tangent, bank, index: i0, t };
   }
 
-  /** Position at a distance along the lap, on the road surface. */
-  positionAt(distance: number, lateral = 0): THREE.Vector3 {
+  /** Centre-line surface height at a distance/lateral — scalar, no allocation. */
+  surfaceYAt(distance: number, lateral: number): number {
+    const fr = this.frameScalars(distance);
+    return fr.posY + this.sectionHeight(lateral, fr.bank);
+  }
+
+  /** Interpolated bank at a distance — scalar, no allocation. */
+  bankAt(distance: number): number {
+    return this.frameScalars(distance).bank;
+  }
+
+  /** Nearest sample index for a point (identical search rules to project()). */
+  private nearestIndex(px: number, py: number, pz: number, hint: number): number {
+    const n = this.samples.length;
+    let bestIndex = hint >= 0 ? hint : 0;
+    let bestDist = Infinity;
+    if (hint < 0) {
+      for (let i = 0; i < n; i++) {
+        const s = this.samples[i].pos;
+        const dx = s.x - px; const dy = s.y - py; const dz = s.z - pz;
+        const d = dx * dx + dy * dy + dz * dz;
+        if (d < bestDist) { bestDist = d; bestIndex = i; }
+      }
+    } else {
+      for (let k = -SEARCH_WINDOW; k <= SEARCH_WINDOW; k++) {
+        const i = (hint + k + n) % n;
+        const s = this.samples[i];
+        const dx = s.pos.x - px;
+        const dz = s.pos.z - pz;
+        const d = dx * dx + dz * dz;
+        if (d < bestDist) { bestDist = d; bestIndex = i; }
+      }
+      if (bestDist > 60 * 60) {
+        for (let i = 0; i < n; i++) {
+          const s = this.samples[i].pos;
+          const dx = s.x - px; const dy = s.y - py; const dz = s.z - pz;
+          const d = dx * dx + dy * dy + dz * dz;
+          if (d < bestDist) { bestDist = d; bestIndex = i; }
+        }
+      }
+    }
+    return bestIndex;
+  }
+
+  /** Surface Y under a world point — scalar version of project().surfaceY. */
+  surfaceYAtPoint(px: number, py: number, pz: number, hint = -1): number {
+    const bestIndex = this.nearestIndex(px, py, pz, hint);
+    const s = this.samples[bestIndex];
+    const dx = px - s.pos.x; const dy = py - s.pos.y; const dz = pz - s.pos.z;
+    const lateral = dx * s.right.x + dy * s.right.y + dz * s.right.z;
+    const forwardDelta = dx * s.tangent.x + dy * s.tangent.y + dz * s.tangent.z;
+    let along = s.dist + forwardDelta;
+    along = ((along % this.length) + this.length) % this.length;
+    return this.surfaceYAt(along, lateral);
+  }
+
+  /** Position at a distance along the lap, on the road surface.
+   *  Pass `out` to reuse it (hot paths). */
+  positionAt(distance: number, lateral = 0, out?: THREE.Vector3): THREE.Vector3 {
     const fr = this.frameAt(distance);
-    const pos = fr.pos.clone().addScaledVector(fr.right, lateral);
+    const pos = out ?? fr.pos.clone();
+    if (out) pos.copy(fr.pos);
+    pos.addScaledVector(fr.right, lateral);
     pos.y += this.sectionHeight(lateral, fr.bank);
     return pos;
   }
@@ -161,7 +247,7 @@ export class Track {
   }
 
   /** Nearest point on the spline, searched around a hint index. */
-  project(point: THREE.Vector3, hint = -1): Projection {
+  project(point: THREE.Vector3, hint = -1, out?: Projection): Projection {
     const n = this.samples.length;
     let bestIndex = hint >= 0 ? hint : 0;
     let bestDist = Infinity;
@@ -200,9 +286,11 @@ export class Track {
     }
 
     const s = this.samples[bestIndex];
-    const delta = new THREE.Vector3().subVectors(point, s.pos);
-    const lateral = delta.dot(s.right);
-    const forwardDelta = delta.dot(s.tangent);
+    const dx = point.x - s.pos.x;
+    const dy = point.y - s.pos.y;
+    const dz = point.z - s.pos.z;
+    const lateral = dx * s.right.x + dy * s.right.y + dz * s.right.z;
+    const forwardDelta = dx * s.tangent.x + dy * s.tangent.y + dz * s.tangent.z;
     let along = s.dist + forwardDelta;
     along = ((along % this.length) + this.length) % this.length;
 
@@ -212,6 +300,16 @@ export class Track {
     const frame = this.frameAt(along);
     const surfaceY = frame.pos.y + this.sectionHeight(lateral, frame.bank);
 
+    if (out) {
+      out.index = bestIndex;
+      out.along = along;
+      out.lateral = lateral;
+      out.tangent.copy(s.tangent);
+      out.right.copy(s.right);
+      out.center.copy(s.pos);
+      out.surfaceY = surfaceY;
+      return out;
+    }
     return {
       index: bestIndex,
       along,
@@ -268,13 +366,7 @@ export class Track {
    * The +0.02 lift keeps tyres on the visible surface.
    */
   meshHeight(proj: Projection): number {
-    const frame = this.frameAt(proj.along);
-    return frame.pos.y + this.sectionHeight(proj.lateral, frame.bank) + 0.02;
-  }
-
-  /** Interpolated bank at a distance (for body roll / wall tilt). */
-  bankAt(distance: number): number {
-    return this.frameAt(distance).bank;
+    return this.surfaceYAt(proj.along, proj.lateral) + 0.02;
   }
 
   /** Total turn of the spline between two sample indices (forward only). */

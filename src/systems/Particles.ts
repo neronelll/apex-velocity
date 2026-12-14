@@ -146,6 +146,7 @@ export class ParticleSystem {
     this.maxLife[i] = opts.life;
     this.gravity[i] = opts.gravity ?? 0;
     this.drag[i] = opts.drag ?? 1.6;
+    this.geometry.attributes.aColor.needsUpdate = true;
   }
 
   update(dt: number): void {
@@ -178,10 +179,12 @@ export class ParticleSystem {
       this.sizes[i] += this.growth[i] * dt;
       this.alphas[i] = t * t * 0.9;
     }
-    this.geometry.attributes.position.needsUpdate = true;
-    this.geometry.attributes.aAlpha.needsUpdate = true;
-    this.geometry.attributes.aSize.needsUpdate = true;
-    this.geometry.attributes.aColor.needsUpdate = true;
+    if (this.live > 0) {
+      this.geometry.attributes.position.needsUpdate = true;
+      this.geometry.attributes.aAlpha.needsUpdate = true;
+      this.geometry.attributes.aSize.needsUpdate = true;
+      this.geometry.attributes.aColor.needsUpdate = true;
+    }
   }
 
   clear(): void {

@@ -42,8 +42,15 @@ export class HUD {
 
   /** Only tag the nearest challenger within the central field of view.
    * Suppress the tag behind the camera and in solo runs. */
+  private lastCamPos = new Vector3(1e9, 0, 0);
+  private lastCamQuat = { x: 1e9, y: 0, z: 0, w: 0 };
   trackOpponent(race: RaceManager, camera: PerspectiveCamera): void {
-    camera.updateMatrixWorld();
+    const q = camera.quaternion;
+    if (this.lastCamPos.distanceToSquared(camera.position) > 1e-8 || this.lastCamQuat.x !== q.x || this.lastCamQuat.y !== q.y || this.lastCamQuat.z !== q.z || this.lastCamQuat.w !== q.w) {
+      camera.updateMatrixWorld();
+      this.lastCamPos.copy(camera.position);
+      this.lastCamQuat.x = q.x; this.lastCamQuat.y = q.y; this.lastCamQuat.z = q.z; this.lastCamQuat.w = q.w;
+    }
     camera.getWorldDirection(this.forward);
     let closest = 45;
     let target: Racer | undefined;
@@ -108,6 +115,10 @@ export class HUD {
   private lastPos = -1;
   private lastLap = -1;
   private lastBoost = -1;
+  private lastDash = '';
+  private lastTimeText = '';
+  private lastBestText = '';
+  private lastLastText = '';
   private hudTimer = 0;
   private flashTimeout = 0;
   private hintTimeout = 0;
@@ -246,10 +257,15 @@ export class HUD {
       this.lastGear = t.gear;
     }
 
-    // Speedometer arc + needle (0..320 km/h).
+    // Speedometer arc + needle (0..320 km/h) — write DOM only when the
+    // rounded dash value changes (identical output at 0.1 precision).
     const frac = Math.min(1, t.speedKmh / 320);
-    this.arc.style.strokeDasharray = `${(frac * 452).toFixed(1)} 999`;
-    this.needle.setAttribute('transform', `rotate(${-135 + frac * 270} 110 110)`);
+    const dash = (frac * 452).toFixed(1);
+    if (dash !== this.lastDash) {
+      this.lastDash = dash;
+      this.arc.style.strokeDasharray = `${dash} 999`;
+      this.needle.setAttribute('transform', `rotate(${-135 + frac * 270} 110 110)`);
+    }
 
     const boostPct = Math.round(car.boost * 100);
     if (boostPct !== this.lastBoost) {
@@ -261,9 +277,11 @@ export class HUD {
     if (this.expert) this.dash?.update(race, player);
 
     const timeText = race.time > 0 ? formatTime(race.time) : '0:00.000';
-    this.timeValue.textContent = timeText;
-    this.bestValue.textContent = player.bestLap ? formatTime(player.bestLap) : '--:--.---';
-    this.lastValue.textContent = player.lastLap ? formatTime(player.lastLap) : '--:--.---';
+    if (timeText !== this.lastTimeText) { this.timeValue.textContent = timeText; this.lastTimeText = timeText; }
+    const bestText = player.bestLap ? formatTime(player.bestLap) : '--:--.---';
+    if (bestText !== this.lastBestText) { this.bestValue.textContent = bestText; this.lastBestText = bestText; }
+    const lastText = player.lastLap ? formatTime(player.lastLap) : '--:--.---';
+    if (lastText !== this.lastLastText) { this.lastValue.textContent = lastText; this.lastLastText = lastText; }
 
     if (player.position !== this.lastPos) {
       this.posValue.textContent = String(player.position);

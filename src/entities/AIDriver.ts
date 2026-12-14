@@ -161,6 +161,7 @@ export class AIDriver {
   private passClosingTime = Infinity;
   private passBrakeReserve = Infinity;
   private passSpaceLeft = 0;
+  private readonly scratchTarget = new THREE.Vector3();
   private passSpaceRight = 0;
 
   constructor(car: Vehicle, track: Track, difficulty: Difficulty, seed: number, startSlot?: StartSlot) {
@@ -487,27 +488,29 @@ export class AIDriver {
       }
     }
 
-    let target = track.positionAt(proj.along + lookahead, this.targetLateral);
+    let target = track.positionAt(proj.along + lookahead, this.targetLateral, this.scratchTarget);
 
     // Blocking (a rival directly ahead near the nose) still slows the
     // car when no pass is committed.
     let blocking = 0;
     let brakeAhead = 0;
-    const forward = car.forward();
-    const right = car.right();
+    const syaw = Math.sin(car.yaw), cyaw = Math.cos(car.yaw);
+    const fx = syaw, fz = cyaw, rx = cyaw, rz = -syaw;
     for (const other of racers) {
       if (other === car) continue;
-      const d = other.position.clone().sub(car.position);
-      const dist = d.length();
+      const dxo = other.position.x - car.position.x;
+      const dzo = other.position.z - car.position.z;
+      const dyo = other.position.y - car.position.y;
+      const dist = Math.hypot(dxo, dyo, dzo);
       if (dist > 22) continue;
-      const local = d.dot(forward);
+      const local = dxo * fx + dzo * fz;
       if (local < 1) continue;
-      const lateral = d.dot(right);
+      const lateral = dxo * rx + dzo * rz;
       // A pass is not clear until the two bodies are in separate lanes.
       // React to a braking leader before a rear impact can push it down the straight.
       if (other.telemetry.brake > .15 && Math.abs(lateral) < car.spec.shape.width + other.spec.shape.width + .18) {
         const gap = local - car.spec.shape.length - other.spec.shape.length;
-        const closing = speed - other.velocity.dot(forward);
+        const closing = speed - (other.velocity.x * fx + other.velocity.z * fz);
         if (closing > -1 && gap < 1.3 + .32 * speed + Math.max(0, closing) * .45) {
           brakeAhead = Math.max(brakeAhead, clamp(other.telemetry.brake + closing / 5, 0, 1));
         }
@@ -517,13 +520,13 @@ export class AIDriver {
     }
     const baseTargetLat = targetLat;
     if (this.passPhase === 'committed') {
-      target = track.positionAt(proj.along + lookahead, this.passLateralTarget);
+      target = track.positionAt(proj.along + lookahead, this.passLateralTarget, this.scratchTarget);
       this.targetLateral = this.passLateralTarget;
     } else if (this.passPhase === 'aborted' && this.passTarget) {
       // Fall back in behind the leader instead of darting across.
       const behind = this.passTarget.projection!.lateral;
       const lat = clamp(0.65 * baseTargetLat + 0.35 * behind, -this.line.maxLateral, this.line.maxLateral);
-      target = track.positionAt(proj.along + lookahead, lat);
+      target = track.positionAt(proj.along + lookahead, lat, this.scratchTarget);
       this.targetLateral = lat;
     }
 
@@ -536,7 +539,7 @@ export class AIDriver {
     let steer = clamp(diff * this.profile.reaction * steerScale, -1, 1);
 
     // Counter-steer when sliding to keep the nose pointed down the road.
-    const slipAngle = Math.atan2(car.velocity.dot(car.right()), Math.max(2, Math.abs(car.velocity.dot(car.forward()))));
+    const slipAngle = Math.atan2(car.velocity.x * cyaw - car.velocity.z * syaw, Math.max(2, Math.abs(car.velocity.x * fx + car.velocity.z * fz)));
     steer = clamp(steer - slipAngle * 0.9, -1, 1);
 
     // If the car is basically sideways, ease off the throttle.

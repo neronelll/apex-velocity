@@ -125,6 +125,14 @@ export class CameraRig {
   private fovKick = 0;
   private orbit = 0;
   private initialized = false;
+  private readonly desiredPosScratch = new THREE.Vector3();
+  private readonly desiredLookScratch = new THREE.Vector3();
+  private readonly roadFwdScratch = new THREE.Vector3();
+  private readonly lookDirScratch = new THREE.Vector3();
+  private readonly projScratch: import('../types').Projection = { index: 0, along: 0, lateral: 0, tangent: new THREE.Vector3(), right: new THREE.Vector3(), center: new THREE.Vector3(), surfaceY: 0 };
+  private readonly clampProjScratch: import('../types').Projection = { index: 0, along: 0, lateral: 0, tangent: new THREE.Vector3(), right: new THREE.Vector3(), center: new THREE.Vector3(), surfaceY: 0 };
+  private readonly fixedScratch = new THREE.Vector3();
+  private readonly sampleScratch = new THREE.Vector3();
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(this.baseFov, aspect, 0.5, 2200);
@@ -188,11 +196,11 @@ export class CameraRig {
       this.currentLook.add(this.translation);
     }
     this.anchor.copy(carPos);
-    const proj = track.project(carPos, car.sampleIndex);
+    const proj = track.project(carPos, car.sampleIndex, this.projScratch);
     // Chase/far positions are planted on the track frame (positionAt at
     // the car's own along-distance), so slopes and banks match the mesh.
-    let desiredPos: THREE.Vector3;
-    let desiredLook: THREE.Vector3;
+    let desiredPos: THREE.Vector3 = this.desiredPosScratch;
+    let desiredLook: THREE.Vector3 = this.desiredLookScratch;
     let followLambda = 7;
     let lookAhead = 8;
 
@@ -205,19 +213,17 @@ export class CameraRig {
         const seat = VIEW_SEATS[this.mode];
         const forward = -seat.backM;
         const look = seat.lookM + portrait * seat.portraitLookM;
-        desiredPos = carPos.clone().addScaledVector(chassisFwd, forward);
+        desiredPos = this.desiredPosScratch.copy(carPos).addScaledVector(chassisFwd, forward);
         desiredPos.y = carPos.y + seat.heightM + portrait * seat.portraitHeightM;
         // 34.01: in a slide the on-car views turn part-way back toward
         // the road tangent, so the trajectory centre stays in the narrow
         // frame instead of swinging out with the chassis.
-        const roadFwd = new THREE.Vector3(proj.tangent.x, 0, proj.tangent.z);
+        const roadFwd = this.roadFwdScratch.set(proj.tangent.x, 0, proj.tangent.z);
         if (roadFwd.lengthSq() < 1e-6) roadFwd.copy(chassisFwd);
         roadFwd.normalize();
-        const against = roadFwd.dot(chassisFwd) < 0 ? WORLD_UP.clone().multiplyScalar(-1) : WORLD_UP;
-        void against;
-        const lookDir = chassisFwd.clone().lerp(roadFwd, this.velBlend * 0.75).normalize();
-        desiredLook = carPos.clone().addScaledVector(lookDir, look);
-        const rise = track.positionAt(proj.along + 12, proj.lateral).y - proj.surfaceY;
+        const lookDir = this.lookDirScratch.copy(chassisFwd).lerp(roadFwd, this.velBlend * 0.75).normalize();
+        desiredLook = this.desiredLookScratch.copy(carPos).addScaledVector(lookDir, look);
+        const rise = track.surfaceYAt(proj.along + 12, proj.lateral) - proj.surfaceY;
         desiredLook.y = desiredPos.y + clamp(rise * 2, -3.2, 3.2) - (cockpit ? 1.18 : 1.55);
         followLambda = 26;
         lookAhead = look;
@@ -228,9 +234,9 @@ export class CameraRig {
         const back = seat.backM + portrait * seat.portraitBackM;
         const along = proj.along - back;
         const lat = clamp(proj.lateral, -track.halfWidth * 0.6, track.halfWidth * 0.6) - lookBias * 1.2 - Math.sin(slip) * back * this.velBlend * 0.7;
-        desiredPos = track.positionAt(along, lat);
+        desiredPos = track.positionAt(along, lat, this.desiredPosScratch);
         desiredPos.y += seat.heightM + speedRatio * 0.6 + portrait * seat.portraitHeightM;
-        desiredLook = track.positionAt(proj.along + lookAhead + portrait * seat.portraitLookM + speedRatio * 6, lat * 0.4 + lookBias * 2.0 + Math.sin(slip) * 4 * this.velBlend);
+        desiredLook = track.positionAt(proj.along + lookAhead + portrait * seat.portraitLookM + speedRatio * 6, lat * 0.4 + lookBias * 2.0 + Math.sin(slip) * 4 * this.velBlend, this.desiredLookScratch);
         desiredLook.y += 1.4;
         followLambda = 5;
         break;
@@ -244,12 +250,11 @@ export class CameraRig {
         // frame from inside the road width. 34.01: a portrait window is
         // narrower, so the orbit tightens to keep the car large in frame.
         const radius = Math.min(11 + speedRatio * 3, track.halfWidth * 0.85) * (1 - portrait * 0.12);
-        desiredPos = carPos
-          .clone()
+        desiredPos = this.desiredPosScratch.copy(carPos)
           .addScaledVector(chassisFwd, Math.cos(angle) * radius)
-          .addScaledVector(chassisRight, Math.sin(angle) * radius)
-          .add(new THREE.Vector3(0, seat.heightM + portrait * seat.portraitHeightM, 0));
-        desiredLook = carPos.clone().add(new THREE.Vector3(0, 1, 0));
+          .addScaledVector(chassisRight, Math.sin(angle) * radius);
+        desiredPos.y += seat.heightM + portrait * seat.portraitHeightM;
+        desiredLook = this.desiredLookScratch.copy(carPos); desiredLook.y += 1;
         followLambda = 4;
         break;
       }
@@ -257,10 +262,10 @@ export class CameraRig {
         const seat = VIEW_SEATS.chase;
         const back = seat.backM + 0.24 * speedRatio + portrait * seat.portraitBackM;
         const lat = proj.lateral - lookBias * 0.34 - Math.sin(slip) * back * this.velBlend * 0.52;
-        desiredPos = track.positionAt(proj.along - back, lat);
+        desiredPos = track.positionAt(proj.along - back, lat, this.desiredPosScratch);
         desiredPos.y += seat.heightM + speedRatio * 0.14 + portrait * seat.portraitHeightM;
         desiredLook = track.positionAt(proj.along + seat.lookM + portrait * seat.portraitLookM + speedRatio * 3,
-          proj.lateral * 0.95 + lookBias * 1.35 + Math.sin(slip) * 1.5 * this.velBlend);
+          proj.lateral * 0.95 + lookBias * 1.35 + Math.sin(slip) * 1.5 * this.velBlend, this.desiredLookScratch);
         desiredLook.y += 0.88 + portrait * 0.2;
         followLambda = 9;
         break;
@@ -313,8 +318,7 @@ export class CameraRig {
       this.clampInsideBarrier(this.currentPos, track, car.sampleIndex, limit);
     }
     {
-      const below = track.project(this.currentPos, car.sampleIndex);
-      const floorY = below.surfaceY + clearance;
+      const floorY = track.surfaceYAtPoint(this.currentPos.x, this.currentPos.y, this.currentPos.z, car.sampleIndex) + clearance;
       if (this.currentPos.y < floorY) this.currentPos.y = floorY;
     }
 
@@ -336,7 +340,7 @@ export class CameraRig {
     const sx = Math.sin(t * 41.3) * rumble * 0.6;
     const sy = Math.cos(t * 37.7) * rumble * 0.5;
 
-    this.camera.position.copy(this.currentPos).add(new THREE.Vector3(sx, sy, 0));
+    this.camera.position.copy(this.currentPos); this.camera.position.x += sx; this.camera.position.y += sy;
     if (this.mode === 'chase' || this.mode === 'far') {
       this.camera.position.y += this.occlusionLift;
     }
@@ -366,11 +370,11 @@ export class CameraRig {
    * coordinate is clamped and the point replanted on the surface frame.
    */
   private clampInsideBarrier(point: THREE.Vector3, track: Track, hint: number, limitM?: number): void {
-    const p = track.project(point, hint);
+    const p = track.project(point, hint, this.clampProjScratch);
     const limit = limitM ?? track.barrierOffset - 0.4;
     if (Math.abs(p.lateral) <= limit) return;
     const lat = Math.sign(p.lateral) * limit;
-    const fixed = track.positionAt(p.along, lat);
+    const fixed = track.positionAt(p.along, lat, this.fixedScratch);
     point.x = fixed.x;
     point.z = fixed.z;
     // Keep the frame height so the clearance logic below still applies.
@@ -388,8 +392,7 @@ export class CameraRig {
       const px = from.x + (to.x - from.x) * t;
       const py = from.y + (to.y - from.y) * t;
       const pz = from.z + (to.z - from.z) * t;
-      const p = track.project(new THREE.Vector3(px, py, pz), hint);
-      const surface = p.surfaceY + 0.35;
+      const surface = track.surfaceYAtPoint(px, py, pz, hint) + 0.35;
       if (py < surface) need = Math.max(need, surface - py);
     }
     return Math.min(OCCLUSION_LIFT_MAX, need);
@@ -403,11 +406,10 @@ export class CameraRig {
   /** Place the camera for a slow orbit around a parked car (menu use). */
   orbitCar(car: Car, dt: number, radius = 9, height = 3): void {
     this.orbit += dt * 0.35;
-    const pos = car.position
-      .clone()
-      .add(new THREE.Vector3(Math.cos(this.orbit) * radius, height, Math.sin(this.orbit) * radius));
+    const pos = this.sampleScratch.copy(car.position); pos.x += Math.cos(this.orbit) * radius; pos.y += height; pos.z += Math.sin(this.orbit) * radius;
     this.camera.position.lerp(pos, clamp(dt * 4, 0, 1));
-    this.camera.lookAt(car.position.clone().add(new THREE.Vector3(0, 0.7, 0)));
+    this.sampleScratch.copy(car.position); this.sampleScratch.y += 0.7;
+    this.camera.lookAt(this.sampleScratch);
     this.camera.fov = damp(this.camera.fov, 42, 3, dt);
     this.camera.updateProjectionMatrix();
   }

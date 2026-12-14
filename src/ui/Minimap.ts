@@ -81,11 +81,10 @@ export class Minimap {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.beginPath();
-    const first = this.toScreen(this.outline[0].x, this.outline[0].y);
-    ctx.moveTo(first.x, first.y);
+    const sc = this.scale, ox = this.offsetX, oy = this.offsetY;
+    ctx.moveTo(this.outline[0].x * sc + ox, this.outline[0].y * sc + oy);
     for (let i = 1; i < this.outline.length; i++) {
-      const p = this.toScreen(this.outline[i].x, this.outline[i].y);
-      ctx.lineTo(p.x, p.y);
+      ctx.lineTo(this.outline[i].x * sc + ox, this.outline[i].y * sc + oy);
     }
     ctx.closePath();
     ctx.strokeStyle = 'rgba(10, 14, 22, 0.9)';
@@ -96,29 +95,26 @@ export class Minimap {
     ctx.stroke();
 
     // Start line marker.
-    const start = this.toScreen(this.outline[0].x, this.outline[0].y);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(start.x, start.y, 2.2, 0, Math.PI * 2);
+    ctx.arc(this.outline[0].x * sc + ox, this.outline[0].y * sc + oy, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
     // Rivals.
     for (const racer of racers) {
       if (racer.isPlayer) continue;
       const pos = racer.car.position;
-      const p = this.toScreen(pos.x, pos.z);
       ctx.fillStyle = `#${racer.color.toString(16).padStart(6, '0')}`;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 2.6, 0, Math.PI * 2);
+      ctx.arc(pos.x * sc + ox, pos.z * sc + oy, 2.6, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Player arrow.
     const player = racers.find((r) => r.isPlayer);
     if (player) {
-      const p = this.toScreen(player.car.position.x, player.car.position.z);
       ctx.save();
-      ctx.translate(p.x, p.y);
+      ctx.translate(player.car.position.x * sc + ox, player.car.position.z * sc + oy);
       ctx.rotate(-playerYaw + Math.PI);
       ctx.fillStyle = '#c6ff2e';
       ctx.shadowColor = 'rgba(198,255,46,0.9)';

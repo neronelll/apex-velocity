@@ -5,6 +5,8 @@ import type { Track } from './Track';
 /** One batch for the grid. Decouple occlusion from chassis roll and suspension
  * travel, including on devices with directional shadow maps disabled. */
 export class ContactShadows {
+  private _proj: import('../types').Projection | null = null;
+  private _frame: { pos: THREE.Vector3; right: THREE.Vector3; tangent: THREE.Vector3; bank: number; index: number; t: number } | null = null;
   private readonly brush = new THREE.Object3D();
   readonly mesh: THREE.InstancedMesh;
 
@@ -43,8 +45,13 @@ export class ContactShadows {
       const car = i === -1 ? showcase! : cars[i];
       if (!car.group.parent || car.group.userData.rivalAlpha < .22) continue;
       const pos = car.group.position;
-      const p = track.project(pos, car.sampleIndex);
-      const frame = track.frameAt(p.along);
+      // Reuse one scratch projection/frame for all cars — identical values.
+      if (!this._proj) {
+        this._proj = { index: 0, along: 0, lateral: 0, tangent: new THREE.Vector3(), right: new THREE.Vector3(), center: new THREE.Vector3(), surfaceY: 0 };
+        this._frame = { pos: new THREE.Vector3(), right: new THREE.Vector3(), tangent: new THREE.Vector3(), bank: 0, index: 0, t: 0 };
+      }
+      const p = track.project(pos, car.sampleIndex, this._proj);
+      const frame = track.frameAt(p.along, this._frame ?? undefined);
       const trackYaw = Math.atan2(frame.tangent.x, frame.tangent.z);
       brush.position.set(pos.x, p.surfaceY + 0.034, pos.z);
       brush.rotation.set(-Math.asin(frame.tangent.y), trackYaw, frame.bank, 'YXZ');

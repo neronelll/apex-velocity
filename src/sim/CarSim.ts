@@ -16,6 +16,7 @@ import { updateTyreTemps, type TyreTemps } from '../systems/RaceTelemetry';
 import { classImpactDamage } from './Damage';
 import { TYRES, surfaceGrip as tyreSurfaceGrip, tempGrip, tyreFor } from './Tyres';
 import type { CarTelemetry, Vehicle } from './Vehicle';
+const GEAR_RATIOS = [0.2, 0.36, 0.53, 0.7, 0.86, 1.0];
 
 export class CarSim implements Vehicle {
   readonly spec: CarSpec;
@@ -24,6 +25,8 @@ export class CarSim implements Vehicle {
   yaw = 0;
 
   projection: Projection | null = null;
+  private cornerScratch = new THREE.Vector3();
+  private cornerProj: Projection | null = null;
   sampleIndex = 0;
   /** Pose at the start of the last step, used to blend the rendered pose. */
   readonly prevPosition = new THREE.Vector3();
@@ -138,7 +141,7 @@ export class CarSim implements Vehicle {
     this.prevYaw = this.yaw;
     this.prevPitch = this.pitch;
     this.prevRoll = this.roll;
-    this.projection = track.project(this.position, index);
+    this.projection = track.project(this.position, index, this.ensureProjection());
     this.position.y = track.meshHeight(this.projection);
   }
 
@@ -176,6 +179,18 @@ export class CarSim implements Vehicle {
     this.telemetry.contactYawKick += kick;
   }
 
+  private ensureProjection(): Projection {
+    if (!this.projection) {
+      this.projection = { index: 0, along: 0, lateral: 0, tangent: new THREE.Vector3(), right: new THREE.Vector3(), center: new THREE.Vector3(), surfaceY: 0 };
+    }
+    return this.projection;
+  }
+  private ensureCornerProjection(): Projection {
+    if (!this.cornerProj) {
+      this.cornerProj = { index: 0, along: 0, lateral: 0, tangent: new THREE.Vector3(), right: new THREE.Vector3(), center: new THREE.Vector3(), surfaceY: 0 };
+    }
+    return this.cornerProj;
+  }
   /** Advance the simulation by one step. */
   update(dt: number, input: CarInput, track: Track, allowBoost = true): void {
     this.step(dt, input, track, allowBoost);
@@ -193,7 +208,7 @@ export class CarSim implements Vehicle {
     this.telemetry.contactYawKick = 0;
     this.telemetry.contactFlash = Math.max(0, this.telemetry.contactFlash - dt * 2.5);
     const spec = this.spec;
-    const proj = track.project(this.position, this.sampleIndex);
+    const proj = track.project(this.position, this.sampleIndex, this.ensureProjection());
     this.projection = proj;
     this.sampleIndex = proj.index;
 
@@ -238,10 +253,9 @@ export class CarSim implements Vehicle {
     }
 
     // ---------- current velocity in local axes ----------
-    const fwd = this.forward();
-    const rgt = this.right();
-    let vLong = this.velocity.dot(fwd);
-    let vLat = this.velocity.dot(rgt);
+    const syaw = Math.sin(this.yaw), cyaw = Math.cos(this.yaw);
+    let vLong = this.velocity.x * syaw + this.velocity.z * cyaw;
+    let vLat = this.velocity.x * cyaw - this.velocity.z * syaw;
 
     // ---------- steering: bicycle model (real wheel steering) ----------
     // The front wheels take a physical steering angle δ. The car yaws
@@ -291,10 +305,9 @@ export class CarSim implements Vehicle {
     this.telemetry.yawRate = this.yawRateState;
 
     // Re-read axes after the rotation so slip appears naturally.
-    const fwd2 = this.forward();
-    const rgt2 = this.right();
-    vLong = this.velocity.dot(fwd2);
-    vLat = this.velocity.dot(rgt2);
+    const syaw2 = Math.sin(this.yaw), cyaw2 = Math.cos(this.yaw);
+    vLong = this.velocity.x * syaw2 + this.velocity.z * cyaw2;
+    vLat = this.velocity.x * cyaw2 - this.velocity.z * syaw2;
 
     // ---------- longitudinal forces ----------
     const topSpeed = spec.topSpeed * (onGrass ? 0.52 : 1) * (wantBoost ? 1.2 : 1);
@@ -382,7 +395,7 @@ export class CarSim implements Vehicle {
     }
 
     // ---------- rebuild world velocity ----------
-    this.velocity.copy(fwd2).multiplyScalar(vLong).addScaledVector(rgt2, vLat);
+    this.velocity.set(syaw2 * vLong + cyaw2 * vLat, 0, cyaw2 * vLong - syaw2 * vLat);
     this.position.addScaledVector(this.velocity, dt);
 
     // ---------- barrier collision (body-aware, all corners) ----------
@@ -391,23 +404,18 @@ export class CarSim implements Vehicle {
     // wall (or sliding sideways) half the body passed through it.
     // Now every corner of the body's footprint is clamped and the
     // velocity into the wall is reflected with scrub.
-    const proj2 = track.project(this.position, this.sampleIndex);
-    this.projection = proj2;
+    const proj2 = track.project(this.position, this.sampleIndex, this.ensureProjection());
     this.sampleIndex = proj2.index;
 
     let impact = 0;
     const hw = spec.shape.width + 0.12; // half body width + margin
     const hl = spec.shape.length * 1.06 + 0.12; // include the bumpers
-    const fwdC = this.forward();
-    const rgtC = this.right();
+    const syawC = Math.sin(this.yaw), cyawC = Math.cos(this.yaw);
     const wallLimit = track.barrierOffset;
-    // Lateral offset of the worst corner relative to the centre line.
     const cornerLat = (sl: number, sw: number): number => {
-      const cx = this.position.x + fwdC.x * sl + rgtC.x * sw;
-      const cz = this.position.z + fwdC.z * sl + rgtC.z * sw;
-      const dx = cx - proj2.center.x;
-      const dz = cz - proj2.center.z;
-      return dx * proj2.right.x + dz * proj2.right.z;
+      const cx = this.position.x + syawC * sl + cyawC * sw;
+      const cz = this.position.z + cyawC * sl - syawC * sw;
+      return (cx - proj2.center.x) * proj2.right.x + (cz - proj2.center.z) * proj2.right.z;
     };
     let worst = 0;
     for (const sl of [-hl, hl]) for (const sw of [-hw, hw]) {
@@ -435,8 +443,7 @@ export class CarSim implements Vehicle {
       if (impact > 0) this.telemetry.contactFlash = Math.max(this.telemetry.contactFlash, impact);
       if (impact > 0) this.telemetry.contactFlash = Math.max(this.telemetry.contactFlash, impact);
       // Re-project after the push-out so height uses the clamped spot.
-      const rp = track.project(this.position, this.sampleIndex);
-      this.projection = rp;
+      const rp = track.project(this.position, this.sampleIndex, this.ensureProjection());
       this.sampleIndex = rp.index;
     }
 
@@ -469,34 +476,29 @@ export class CarSim implements Vehicle {
     // under it (center + lateral offset differences). On a flat road
     // all corners match exactly; a kerb (raised cross-section) lifts
     // only the wheels standing on it. Travel sign: +m = lifted.
-    this.wheelTravel = [0, 0, 0, 0];
+    // reuse existing array (set below); reset values in loop
     this.kerbLift = 0;
     {
-      const fwdW = this.forward();
-      const rgtW = this.right();
+      const syawW = Math.sin(this.yaw), cyawW = Math.cos(this.yaw);
       const wb = spec.shape.wheelbase ?? spec.shape.length * 1.34;
       const halfTrack = (0.99) * (spec.shape.width);
-      const offsets: [number, number][] = [
-        [wb / 2, -halfTrack], // FL
-        [wb / 2, halfTrack],  // FR
-        [-wb / 2, -halfTrack], // RL
-        [-wb / 2, halfTrack],  // RR
-      ];
+      // FL, FR, RL, RR (indices 0..3)
+      const slArr = [wb / 2, wb / 2, -wb / 2, -wb / 2];
+      const swArr = [-halfTrack, halfTrack, -halfTrack, halfTrack];
       // Corner lat in track space: project each corner via the car yaw.
       const projC = this.projection;
       const tanPitch = Math.tan(this.pitch);
       const tanRoll = Math.tan(this.roll);
       for (let i = 0; i < 4; i++) {
-        const [sl, sw] = offsets[i];
-        const cx = this.position.x + fwdW.x * sl + rgtW.x * sw;
-        const cz = this.position.z + fwdW.z * sl + rgtW.z * sw;
+        const sl = slArr[i], sw = swArr[i];
+        const cx = this.position.x + syawW * sl + cyawW * sw;
+        const cz = this.position.z + cyawW * sl - syawW * sw;
         // Corner surface follows the corner's own along-distance (09.02):
         // on crests the centre frame sits up to a wheelbase away and its
         // height differs by pitch*sl, which read as floating/sunk wheels.
-        const cornerProj = track.project(new THREE.Vector3(cx, this.position.y, cz), projC.index);
-        const frame = track.frameAt(cornerProj.along);
-        const cornerLat2 = cornerProj.lateral;
-        const surfaceY = frame.pos.y + track.sectionHeight(cornerLat2, frame.bank) + 0.02;
+        this.cornerScratch.set(cx, this.position.y, cz);
+        const cornerProj = track.project(this.cornerScratch, projC.index, this.ensureCornerProjection());
+        const surfaceY = track.surfaceYAt(cornerProj.along, cornerProj.lateral) + 0.02;
         // Chassis corner offset induced by the visual body pitch/roll:
         // Rotation around +X lowers the +Z nose. Positive roll lifts +X.
         const cornerY = this.position.y - sl * tanPitch + sw * tanRoll;
@@ -526,7 +528,7 @@ export class CarSim implements Vehicle {
     this.telemetry.brake = input.brake;
     this.telemetry.steerAngleDeg = THREE.MathUtils.radToDeg(steerAngle);
     this.telemetry.wheelAngle = steerAngle;
-    this.tyreTemps = updateTyreTemps(this.tyreTemps, {
+    updateTyreTemps(this.tyreTemps, {
       heat: tyreSpec.heat,
       slip,
       speedMs: vLong,
@@ -562,7 +564,7 @@ export class CarSim implements Vehicle {
     }
 
     // ---------- gearbox / rpm ----------
-    const ratios = [0.2, 0.36, 0.53, 0.7, 0.86, 1.0];
+    const ratios = GEAR_RATIOS;
     const speedAbs = Math.abs(vLong);
     let gear = 1;
     for (let i = 0; i < ratios.length; i++) {

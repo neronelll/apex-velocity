@@ -106,8 +106,8 @@ export function detectContacts(cars: Vehicle[]): ContactInfo[] {
   for (let i = 0; i < cars.length; i++) {
     const a = cars[i];
     const reachA = bodyReach(a);
-    const fwdA = a.forward();
-    const rightA = a.right();
+    const syA = Math.sin(a.yaw), cyA = Math.cos(a.yaw);
+    const fwdA = { x: syA, z: cyA }, rightA = { x: cyA, z: -syA };
     const { halfLength: hlA, halfWidth: hwA } = halfExtents(a);
     for (let j = i + 1; j < cars.length; j++) {
       const b = cars[j];
@@ -116,8 +116,8 @@ export function detectContacts(cars: Vehicle[]): ContactInfo[] {
       const limit = reachA + bodyReach(b);
       if (dx * dx + dz * dz > limit * limit) continue;
 
-      const fwdB = b.forward();
-      const rightB = b.right();
+      const syB = Math.sin(b.yaw), cyB = Math.cos(b.yaw);
+      const fwdB = { x: syB, z: cyB }, rightB = { x: cyB, z: -syB };
       const { halfLength: hlB, halfWidth: hwB } = halfExtents(b);
       const axes: [number, number][] = [
         [fwdA.x, fwdA.z],
@@ -321,7 +321,10 @@ export function resolveCarContacts(cars: Vehicle[], player: Vehicle | null): Con
     if (impulse > 0) {
       applyVisualResponse(a, c, impulse);
       // The other car's normal points the opposite way; mirror it.
-      applyVisualResponse(b, { ...c, nx: -c.nx, nz: -c.nz }, impulse);
+      const _nx = c.nx, _nz = c.nz;
+      c.nx = -_nx; c.nz = -_nz;
+      applyVisualResponse(b, c, impulse);
+      c.nx = _nx; c.nz = _nz;
     }
     if (player && (a === player || b === player) && c.strength > 0.05) {
       hits.push({ a: c.a + 1, b: c.b + 1, strength: c.strength });
