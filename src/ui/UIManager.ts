@@ -575,6 +575,10 @@ export class UIManager {
     const car = getCar(this.selection.carId);
     this.garageTrackName.textContent = track.name;
     this.tracksCarName.textContent = car.name;
+    const titleCar = document.getElementById('title-car');
+    if (titleCar) titleCar.textContent = car.name;
+    const titleTrack = document.getElementById('title-track');
+    if (titleTrack) titleTrack.textContent = track.name;
     this.refreshAssistProfile();
   }
 

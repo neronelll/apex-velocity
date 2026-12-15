@@ -374,27 +374,104 @@ THE SOFTWARE.
 
       <!-- ================= TITLE ================= -->
       <div id="screen-title" class="screen active">
-        <div class="grid-bg"></div>
-        <div class="title-wrap">
-          <h1 class="logo">
-            <span class="logo-line1">APEX</span>
-            <span class="logo-line2">VELOCITY</span>
-          </h1>
-          <div class="menu-actions">
-            <button class="btn btn-primary coast-event" data-action="coast-event"><span>COSTA AURORA<small>COASTAL SPRINT · 2 LAPS</small></span></button>
-            <button class="btn" data-action="go-career">CAREER</button>
-            <button class="btn" data-action="quick-race">QUICK RACE</button>
-            <button class="btn" data-action="start-timetrial">TIME TRIAL</button>
-            <button class="btn" data-action="go-garage">GARAGE</button>
-            <button class="btn" data-action="go-tracks">CIRCUITS</button>
-            <button class="btn" data-action="go-help">HOW TO PLAY</button>
-          </div>
-          <div class="title-footer">
-            <span id="save-status">BEST LAP — none yet</span>
-            <span class="money-pill">$<span id="title-money">500</span></span>
-            <button class="btn btn-ghost" data-action="go-profile">PROFILE</button>
-            <button class="btn btn-ghost" data-action="go-settings" id="title-settings-btn">SETTINGS</button>
-            <button class="btn btn-ghost" data-action="toggle-sound"><span id="sound-icon">SOUND ON</span></button>
+        <div class="title-backdrop" aria-hidden="true">
+          <div class="grid-bg"></div>
+          <div class="title-glow"></div>
+          <div class="title-streaks"></div>
+          <div class="title-scan"></div>
+        </div>
+        <div class="title-shell">
+          <header class="title-topbar">
+            <div class="title-season">
+              <span class="t-brand-chip">APEX VELOCITY</span>
+              <span class="t-season-tag">SEASON 01 · ARCADE RACING</span>
+            </div>
+            <div class="title-wallet">
+              <span class="money-pill">$<span id="title-money">500</span></span>
+              <button class="btn btn-ghost title-tool" data-action="go-profile">PROFILE</button>
+              <button class="btn btn-ghost title-tool" data-action="go-settings" id="title-settings-btn">SETTINGS</button>
+              <button class="btn btn-ghost title-tool" data-action="toggle-sound"><span id="sound-icon">SOUND ON</span></button>
+            </div>
+          </header>
+
+          <div class="title-grid">
+            <section class="title-hero">
+              <div class="title-kicker"><span class="k-dot"></span>ARCADE RACING<span class="k-sep">/</span>DRIFT<span class="k-sep">/</span>NITRO</div>
+              <h1 class="logo">
+                <span class="logo-line1">APEX</span>
+                <span class="logo-line2">VELOCITY</span>
+              </h1>
+              <p class="title-tagline">Seven circuits. Eight machines. Find the clean line and own the flag.</p>
+
+              <button class="hero-event coast-event" data-action="coast-event">
+                <span class="hero-event-copy">
+                  <span class="hero-event-label">FEATURED EVENT</span>
+                  <span class="hero-event-name">COSTA AURORA</span>
+                  <small>COASTAL SPRINT · 2 LAPS · SUNSET</small>
+                </span>
+                <span class="hero-event-go" aria-hidden="true">→</span>
+              </button>
+
+              <div class="title-record">
+                <span class="label">PERSONAL BEST</span>
+                <span id="save-status">BEST LAP — none yet</span>
+              </div>
+
+              <div class="title-setup">
+                <div class="setup-card">
+                  <span class="label">CAR</span>
+                  <b id="title-car">—</b>
+                </div>
+                <div class="setup-card">
+                  <span class="label">CIRCUIT</span>
+                  <b id="title-track">—</b>
+                </div>
+              </div>
+            </section>
+
+            <nav class="title-menu" aria-label="Main menu">
+              <div class="title-menu-head">
+                <span class="label">RACE MODES</span>
+                <span class="t-menu-line"></span>
+                <span class="t-menu-count">06</span>
+              </div>
+              <div class="menu-actions">
+                <button class="btn title-tile tile-career" data-action="go-career">
+                  <span class="tile-top"><span class="tile-num">01</span><span class="tile-ico" aria-hidden="true">◆</span></span>
+                  <span class="tile-name">CAREER</span>
+                  <span class="tile-sub">APEX CUP · 5 STAGES · UPGRADES</span>
+                </button>
+                <button class="btn title-tile" data-action="quick-race">
+                  <span class="tile-top"><span class="tile-num">02</span><span class="tile-ico" aria-hidden="true">▶</span></span>
+                  <span class="tile-name">QUICK RACE</span>
+                  <span class="tile-sub">JUMP STRAIGHT IN</span>
+                </button>
+                <button class="btn title-tile" data-action="start-timetrial">
+                  <span class="tile-top"><span class="tile-num">03</span><span class="tile-ico" aria-hidden="true">◎</span></span>
+                  <span class="tile-name">TIME TRIAL</span>
+                  <span class="tile-sub">BEAT THE CLOCK</span>
+                </button>
+                <button class="btn title-tile" data-action="go-garage">
+                  <span class="tile-top"><span class="tile-num">04</span><span class="tile-ico" aria-hidden="true">◈</span></span>
+                  <span class="tile-name">GARAGE</span>
+                  <span class="tile-sub">CARS · PAINT · STATS</span>
+                </button>
+                <button class="btn title-tile" data-action="go-tracks">
+                  <span class="tile-top"><span class="tile-num">05</span><span class="tile-ico" aria-hidden="true">◉</span></span>
+                  <span class="tile-name">CIRCUITS</span>
+                  <span class="tile-sub">7 TRACKS · RECORDS</span>
+                </button>
+                <button class="btn title-tile tile-help" data-action="go-help">
+                  <span class="tile-top"><span class="tile-num">06</span><span class="tile-ico" aria-hidden="true">?</span></span>
+                  <span class="tile-name">HOW TO PLAY</span>
+                  <span class="tile-sub">CONTROLS · TIPS</span>
+                </button>
+              </div>
+              <div class="title-menu-foot">
+                <span class="t-legend"><i></i> LIVE SAVE</span>
+                <span class="t-legend t-legend-dim">v1.1.2</span>
+              </div>
+            </nav>
           </div>
         </div>
       </div>
