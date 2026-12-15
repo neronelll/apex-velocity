@@ -50,7 +50,7 @@ export class Environment {
       Math.cos(elevation) * Math.cos(azimuth),
     ).multiplyScalar(118);
 
-    scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity * 0.52 * (theme.wet ? 1.3 : 1));
+    scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity * 0.86 * (theme.wet ? 1.3 : 1));
     this.atmosphere.add(buildSky(theme, this.sunOffset));
     this.group.add(this.atmosphere);
     this.rain = theme.wet ? new Rain() : null;
