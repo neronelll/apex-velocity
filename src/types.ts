@@ -173,6 +173,8 @@ export interface RaceConfig {
   rulesProfile?: string;
   /** Event regulation set (31.04): 'arcade' (default) or 'circuit'. */
   ruleset?: RulesetId;
+  /** Apex Trials event id (regular or generated daily trial). */
+  trialId?: string;
 }
 
 export type QualityMode = 'auto' | 'low' | 'medium' | 'high';

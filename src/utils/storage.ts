@@ -6,6 +6,7 @@ import { isRulesetId, rulesetFromProfile } from '../sim/Ruleset';
 import { storeDamage } from '../sim/Damage';
 import { sanitizeTilt } from '../core/Tilt';
 import { storedIntensity } from '../ui/strings';
+import { emptyTrialSave, sanitizeTrialSave, type TrialSaveData } from '../systems/TrialSave';
 
 /** Storage failed (quota, private mode, unavailable). The game keeps running
  *  on the in-memory save; the UI shows `warning` and offers an export. */
@@ -38,7 +39,7 @@ function freshDefaults(): SaveData {
     bestLaps: {}, bestPositions: {}, lastCar: 'vipr', lastTrack: 'costa-aurora',
     difficulty: 'pro', laps: 3, volume: 0.7, fxEnabled: true, races: 0, wins: 0,
     money: 500,     upgrades: {}, career: null, paints: {}, achievements: [],
-    paidRaceIds: [], damage: {}, tutorial: {},
+    paidRaceIds: [], damage: {}, tutorial: {}, trials: emptyTrialSave(),
     stats: emptyStats(), settings: defaultSettings(),
   };
 }
@@ -163,6 +164,7 @@ function normalizeSave(parsed: Partial<SaveData>): SaveData {
     upgrades: sanitizeUpgrades(parsed.upgrades),
     damage: sanitizeDamage(parsed.damage),
     tutorial: sanitizeTutorial(parsed.tutorial),
+    trials: sanitizeTrialSave(parsed.trials),
     career: sanitizeCareer(parsed.career),
     paints: sanitizePaints(parsed.paints),
     achievements: Array.isArray(parsed.achievements) ? parsed.achievements.filter((a) => typeof a === 'string') : [],
@@ -265,6 +267,8 @@ export interface SaveData {
   damage: Record<string, number>;
   /** First-lap tutorial outcome (34.02): done or skipped keeps it off later laps. */
   tutorial?: { done?: boolean; skipped?: boolean };
+  /** Apex Trials records, medals, daily streak and history. */
+  trials: TrialSaveData;
   upgrades: Record<string, CarUpgrades>;
   career: CareerState | null;
   paints: Record<string, number>;
@@ -315,6 +319,7 @@ const DEFAULTS: SaveData = {
   paidRaceIds: [],
   damage: {},
   tutorial: {},
+  trials: emptyTrialSave(),
   upgrades: {},
   career: null,
   paints: {},

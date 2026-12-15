@@ -12,6 +12,7 @@ import { Minimap, outlineCache } from './Minimap';
 import { formatShortTime, ordinal } from '../utils/math';
 import { describeAssistProfile } from '../core/Driving';
 import { t as tr, type Lang } from './strings';
+import { renderTrialResultBlock, trialResultTitle, type TrialResultSummary } from './TrialViews';
 
 const PAINT_COLORS = [0x0085e8, 0xe30c25, 0xc6ff2e, 0xff2e63, 0x00f0ff, 0xffb02e, 0x9d6bff, 0x2ee6a8, 0xf2f5f7, 0x2f3cff];
 import type { RaceManager, Racer } from '../systems/RaceManager';
@@ -23,6 +24,7 @@ export type ScreenName =
   | 'help'
   | 'career'
   | 'shop'
+  | 'events'
   | 'profile'
   | 'settings'
   | 'pause'
@@ -38,7 +40,7 @@ export type ScreenName =
  * never pushed onto the stack.
  */
 export const NAV_SCREENS: ScreenName[] = [
-  'title', 'garage', 'tracks', 'help', 'career', 'shop', 'profile', 'settings',
+  'title', 'garage', 'tracks', 'help', 'career', 'shop', 'events', 'profile', 'settings',
 ];
 
 export type NavParent = Record<ScreenName, ScreenName | null>;
@@ -51,6 +53,7 @@ export const NAV_PARENT: NavParent = {
   help: 'title',
   career: 'title',
   shop: 'career',
+  events: 'title',
   profile: 'title',
   settings: 'title',
   pause: null,
@@ -69,6 +72,8 @@ export interface RaceReward {
   ratedWin?: boolean;
   /** Damage/maintenance settlement for the event (31.05). */
   maintenance?: { bill: number; charged: number; carried: number; label: string };
+  /** Apex Trials result summary (medal, targets, pay-out, streak). */
+  trial?: TrialResultSummary;
 }
 
 export interface UIActions {
@@ -88,6 +93,8 @@ export interface UIActions {
   startTimeTrial: (config: RaceConfig) => void;
   openProfile: () => void;
   openSettings: () => void;
+  /** Apex Trials hub (title tile). Optional so older test doubles keep working. */
+  openEvents?: () => void;
 }
 
 export interface Selection {
@@ -154,6 +161,7 @@ export class UIManager {
       'help',
       'career',
       'shop',
+      'events',
       'profile',
       'settings',
       'pause',
@@ -263,6 +271,7 @@ export class UIManager {
     this.screens.help.classList.remove('active');
     this.screens.career.classList.remove('active');
     this.screens.shop.classList.remove('active');
+    this.screens.events.classList.remove('active');
     this.screens.profile.classList.remove('active');
     this.screens.settings.classList.remove('active');
     this.screens.results.classList.remove('active');
@@ -273,7 +282,7 @@ export class UIManager {
   /** Update every money readout at once. */
   setMoney(amount: number): void {
     const text = String(Math.max(0, Math.round(amount)));
-    for (const id of ['title-money', 'career-money', 'shop-money']) {
+    for (const id of ['title-money', 'career-money', 'shop-money', 'events-money']) {
       const node = document.getElementById(id);
       if (node) node.textContent = text;
     }
@@ -330,6 +339,9 @@ export class UIManager {
             break;
           case 'go-career':
             this.actions.openCareer();
+            break;
+          case 'go-events':
+            this.actions.openEvents?.();
             break;
           case 'career-start':
             this.actions.startCareerStage();
@@ -434,6 +446,9 @@ export class UIManager {
     setText('set-effects-title', 'effectsIntensity');
     setText('set-effects-sub', 'effectsIntensitySub');
     setText('screen-settings-title', 'settings');
+    setText('screen-events-title', 'trials');
+    setText('trials-sub', 'trialsSub');
+    setText('trials-history-title', 'trialsHistory');
     // Header back buttons: keep the arrow, swap the word.
     document.querySelectorAll<HTMLElement>('[data-action="back-title"]').forEach((n) => {
       n.textContent = n.textContent.includes('MENU') || n.textContent.includes('МЕНЮ')
@@ -802,37 +817,49 @@ export class UIManager {
     const drift = document.getElementById('result-drift') as HTMLElement;
     const table = document.getElementById('result-table') as HTMLElement;
     const rewardBox = document.getElementById('result-reward') as HTMLElement;
+    const trialBox = document.getElementById('result-trial') as HTMLElement | null;
     const continueBtn = document.getElementById('results-continue') as HTMLElement;
     const againBtn = document.getElementById('results-again') as HTMLElement;
 
     const solo = race.racers.length === 1;
-    place.textContent = solo ? 'TT' : ordinal(player.position);
-    title.textContent = solo
-      ? 'TIME ATTACK'
-      : player.position === 1
-        ? 'VICTORY'
-        : player.position <= 3
-          ? 'PODIUM FINISH'
-          : 'RACE COMPLETE';
-    trackName.textContent = `${race.track.spec.name} · ${race.laps} ${race.laps === 1 ? 'LAP' : 'LAPS'}${solo ? '' : ` · ${race.difficulty.toUpperCase()}`}`;
+    const trial = reward?.trial;
+    if (trial) {
+      place.textContent = trial.medal === 'none' ? '—' : trial.medal.toUpperCase();
+      title.textContent = trialResultTitle(trial, this.lang);
+      trackName.textContent = `${trial.name}${trial.daily ? ' · DAILY CHALLENGE' : ''}`;
+    } else {
+      place.textContent = solo ? 'TT' : ordinal(player.position);
+      title.textContent = solo
+        ? 'TIME ATTACK'
+        : player.position === 1
+          ? 'VICTORY'
+          : player.position <= 3
+            ? 'PODIUM FINISH'
+            : 'RACE COMPLETE';
+      trackName.textContent = `${race.track.spec.name} · ${race.laps} ${race.laps === 1 ? 'LAP' : 'LAPS'}${solo ? '' : ` · ${race.difficulty.toUpperCase()}`}`;
+    }
     total.textContent = formatShortTime(player.finishTime);
     best.textContent = player.bestLap ? formatShortTime(player.bestLap) + (newBest ? ' ★' : '') : '—';
     top.textContent = `${Math.round(player.car.topSpeedReached)} KM/H`;
     drift.textContent = player.car.bestDrift > 0 ? String(player.car.bestDrift) : '—';
 
-    table.innerHTML = race
-      .standings()
-      .map((r) => {
-        const color = `#${r.color.toString(16).padStart(6, '0')}`;
-        const time = r.finished ? formatShortTime(r.finishTime) : `+${race.gapToLeader(r).toFixed(1)}s`;
-        return `<div class="result-row${r.isPlayer ? ' is-player' : ''}">
-          <span class="r-pos">${r.position}</span>
-          <span class="r-dot" style="background:${color};color:${color}"></span>
-          <span class="r-name">${r.name}</span>
-          <span class="r-time">${time}</span>
-        </div>`;
-      })
-      .join('');
+    table.innerHTML = trial
+      ? ''
+      : race
+          .standings()
+          .map((r) => {
+            const color = `#${r.color.toString(16).padStart(6, '0')}`;
+            const time = r.finished ? formatShortTime(r.finishTime) : `+${race.gapToLeader(r).toFixed(1)}s`;
+            return `<div class="result-row${r.isPlayer ? ' is-player' : ''}">
+              <span class="r-pos">${r.position}</span>
+              <span class="r-dot" style="background:${color};color:${color}"></span>
+              <span class="r-name">${r.name}</span>
+              <span class="r-time">${time}</span>
+            </div>`;
+          })
+          .join('');
+    table.style.display = trial ? 'none' : '';
+    if (trialBox) trialBox.innerHTML = trial ? renderTrialResultBlock(trial, this.lang) : '';
 
     const lapsBox = document.getElementById('result-laps');
     if (lapsBox) {
@@ -852,7 +879,8 @@ export class UIManager {
           ? `<span class="partner-chip">${maintenance.label} −$${maintenance.charged}</span>`
           : `<span class="partner-chip">${maintenance.label} $${maintenance.bill} DUE</span>`
         : '';
-      rewardBox.innerHTML = [
+      // Trial pay-out chips live inside the trial result block.
+      rewardBox.innerHTML = trial ? '' : [
         `<span class="reward-chip">+$${reward.money}</span>`,
         reward.bestLap ? '<span class="reward-chip alt">BEST LAP +$150</span>' : '',
         reward.career ? `<span class="reward-chip alt">+${reward.points} PTS</span>` : '',

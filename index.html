@@ -325,6 +325,24 @@ THE SOFTWARE.
           </div>
         </div>
 
+        <div id="trial-hud" class="trial-hud hidden" aria-live="polite">
+          <div class="trial-hud-head">
+            <span class="trial-hud-badge" id="trial-hud-badge">TRIAL</span>
+            <span class="trial-hud-name" id="trial-hud-name">—</span>
+            <span class="trial-hud-mods" id="trial-hud-mods"></span>
+          </div>
+          <div class="trial-hud-main">
+            <span class="trial-hud-label" id="trial-hud-label">SCORE</span>
+            <b class="trial-hud-value" id="trial-hud-value">0</b>
+          </div>
+          <div class="trial-hud-meter"><div class="trial-hud-fill" id="trial-hud-fill"></div></div>
+          <div class="trial-hud-foot">
+            <span class="trial-hud-target" id="trial-hud-target">—</span>
+            <span class="trial-hud-laps" id="trial-hud-laps">LAPS 0/2</span>
+            <span class="trial-hud-medal" id="trial-hud-medal"></span>
+          </div>
+        </div>
+
         <div id="drift-tag" class="drift-tag">
           <div class="drift-word">DRIFT</div>
           <div class="drift-points"><span id="drift-score">0</span> PTS</div>
@@ -433,7 +451,7 @@ THE SOFTWARE.
               <div class="title-menu-head">
                 <span class="label">RACE MODES</span>
                 <span class="t-menu-line"></span>
-                <span class="t-menu-count">06</span>
+                <span class="t-menu-count">07</span>
               </div>
               <div class="menu-actions">
                 <button class="btn title-tile tile-career" data-action="go-career">
@@ -451,25 +469,30 @@ THE SOFTWARE.
                   <span class="tile-name">TIME TRIAL</span>
                   <span class="tile-sub">BEAT THE CLOCK</span>
                 </button>
+                <button class="btn title-tile tile-events" data-action="go-events">
+                  <span class="tile-top"><span class="tile-num">04</span><span class="tile-ico" aria-hidden="true">★</span></span>
+                  <span class="tile-name">TRIALS</span>
+                  <span class="tile-sub">32 EVENTS · DAILY MEDALS</span>
+                </button>
                 <button class="btn title-tile" data-action="go-garage">
-                  <span class="tile-top"><span class="tile-num">04</span><span class="tile-ico" aria-hidden="true">◈</span></span>
+                  <span class="tile-top"><span class="tile-num">05</span><span class="tile-ico" aria-hidden="true">◈</span></span>
                   <span class="tile-name">GARAGE</span>
                   <span class="tile-sub">CARS · PAINT · STATS</span>
                 </button>
                 <button class="btn title-tile" data-action="go-tracks">
-                  <span class="tile-top"><span class="tile-num">05</span><span class="tile-ico" aria-hidden="true">◉</span></span>
+                  <span class="tile-top"><span class="tile-num">06</span><span class="tile-ico" aria-hidden="true">◉</span></span>
                   <span class="tile-name">CIRCUITS</span>
                   <span class="tile-sub">7 TRACKS · RECORDS</span>
                 </button>
                 <button class="btn title-tile tile-help" data-action="go-help">
-                  <span class="tile-top"><span class="tile-num">06</span><span class="tile-ico" aria-hidden="true">?</span></span>
+                  <span class="tile-top"><span class="tile-num">07</span><span class="tile-ico" aria-hidden="true">?</span></span>
                   <span class="tile-name">HOW TO PLAY</span>
                   <span class="tile-sub">CONTROLS · TIPS</span>
                 </button>
               </div>
               <div class="title-menu-foot">
                 <span class="t-legend"><i></i> LIVE SAVE</span>
-                <span class="t-legend t-legend-dim">v1.1.2</span>
+                <span class="t-legend t-legend-dim">v1.2.0</span>
               </div>
             </nav>
           </div>
@@ -782,6 +805,43 @@ THE SOFTWARE.
         </div>
       </div>
 
+      <!-- ================= APEX TRIALS ================= -->
+      <div id="screen-events" class="screen">
+        <div class="screen-header">
+          <button class="btn btn-ghost" data-action="back-title">◀ MENU</button>
+          <h2 id="screen-events-title">APEX TRIALS</h2>
+          <div class="header-right"><span class="money-pill">$<span id="events-money">0</span></span></div>
+        </div>
+        <div class="events-body">
+          <div class="trials-top">
+            <div class="trials-intro">
+              <span class="label">SOLO MEDAL EVENTS</span>
+              <p id="trials-sub">32 solo medal events · 4 disciplines · daily challenge</p>
+            </div>
+            <div class="trials-summary" id="trials-summary"></div>
+          </div>
+          <section class="daily-wrap" aria-label="Daily challenge">
+            <div id="daily-card"></div>
+          </section>
+          <div class="trials-browser">
+            <div class="trials-list-col">
+              <div class="trial-filters" id="trial-filters" role="tablist" aria-label="Trial categories"></div>
+              <div class="trial-grid" id="trial-grid"></div>
+              <div class="trials-history-block">
+                <div class="career-section-head">
+                  <span class="label" id="trials-history-title">RECENT RUNS</span>
+                  <span class="label">BEST SCORES &amp; TIMES</span>
+                </div>
+                <div id="trials-history"></div>
+              </div>
+            </div>
+            <aside class="trial-detail-col">
+              <div class="trial-detail" id="trial-detail"></div>
+            </aside>
+          </div>
+        </div>
+      </div>
+
       <!-- ================= UPGRADE SHOP ================= -->
       <div id="screen-shop" class="screen">
         <div class="screen-header">
@@ -862,6 +922,7 @@ THE SOFTWARE.
           </div>
           <div class="result-table" id="result-table"></div>
           <div class="result-laps" id="result-laps"></div>
+          <div class="result-trial" id="result-trial"></div>
           <div class="result-reward" id="result-reward"></div>
           <div class="menu-actions row">
             <button class="btn btn-primary hidden" id="results-continue" data-action="results-continue">CONTINUE ▶</button>

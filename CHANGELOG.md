@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.0 — Apex Trials
+
+- New **Apex Trials** mode: 32 solo medal events — 8 drift, 8 time attack,
+  8 top speed and 8 clean run — across all 7 circuits, each with bronze,
+  silver and gold targets and cash rewards.
+- **Daily Challenge**: one generated event per day with deterministic
+  modifiers (Pressure, Clean Sweep, No Limits, Long Haul), a daily reward
+  bonus, a seven-day streak strip and best-streak tracking. Works offline.
+- New TRIALS tile on the title screen and an events hub with a medal
+  summary, category filters, event cards, a detail panel (brief, tip,
+  targets, best result, attempts) and a recent runs list.
+- In-race trial HUD: live metric, meter, next medal target, clean-lap
+  counter and a clear void state for dirty laps or track-limit warnings.
+- Trial results block in the results screen: medal rows, clean laps,
+  modifiers, new-medal and pay-out chips. Pay-outs are idempotent: only
+  the difference to a better medal is paid.
+- Save data now stores trial records, paid amounts, daily results, streak
+  and run history. Older saves load with empty trials. Trials use the
+  stock car so every medal target means the same thing.
+- Tests cover trial data, the runner, daily generation, save sanitising,
+  progress and pay-outs, view markup, navigation and shell wiring.
+
 ## 1.1.0 — Phase 0 + Phase 1
 
 - Lock all dependencies with `package-lock.json`; CI and Pages now run `npm ci`.

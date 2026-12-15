@@ -2,6 +2,7 @@
 
 import './styles/main.css';
 import './styles/race.css';
+import './styles/trials.css';
 import { Game } from './core/Game';
 import { registerOfflineCore } from './core/OfflineCache';
 import { trace } from './systems/StartupTrace';

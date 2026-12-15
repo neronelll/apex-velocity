@@ -8,6 +8,7 @@ cars, circuits, textures and sounds are generated in code.
 - 7 circuits with different layouts and palettes: Neon Bay, Canyon Run, Alpine Pass, Harbor Loop, Tokyo Spiral, Salt Flats, Costa Aurora.
 - 8 cars with different handling: top speed, grip, brakes, mass and paint colours.
 - Quick race, time trial with a ghost car, and the APEX CUP career championship.
+- Apex Trials: 32 solo medal events (drift, time attack, top speed, clean run) across all circuits, a daily challenge with modifiers and streaks, in-race trial HUD and a recent runs list.
 - Career: 5 stages, points table, standings, prize money, champion screen, saved progress.
 - Garage with 4 upgrade parts (engine, tires, brakes, nitro) and 4 levels each.
 - 15 achievements, profile screen with records, settings for quality, sound and effects.

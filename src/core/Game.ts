@@ -55,6 +55,13 @@ import type { QualityMode, RaceConfig } from '../types';
 import { clamp, formatShortTime, Rng } from '../utils/math';
 import { CHAMPIONSHIP, CAREER_RIVALS } from '../data/championship';
 import { BEST_LAP_BONUS, CAREER_STAGE_BONUS, moneyForPosition } from '../data/upgrades';
+import { trialFromId, type TrialDef } from '../data/trials';
+import { TrialRunner } from '../systems/TrialEngine';
+import { TrialProgress } from '../systems/TrialProgress';
+import { buildDailyTrial } from '../systems/DailyTrials';
+import { TrialsUI } from '../ui/TrialsUI';
+import { TrialHud } from '../ui/TrialHud';
+import type { TrialResultSummary } from '../ui/TrialViews';
 
 type GameState = 'menu' | 'loading' | 'countdown' | 'racing' | 'paused' | 'finished';
 
@@ -107,13 +114,21 @@ export class Game {
   private audio = new AudioEngine();
   private save = new SaveStore();
   private progress = new Progress(this.save);
+  private trialProgress = new TrialProgress(this.save);
   private ui: UIManager;
   private careerUI: CareerUI;
+  private trialsUI: TrialsUI;
+  private trialHud: TrialHud;
   private hud: HUD;
   private profileUI: ProfileUI;
   private achievements: Achievements;
   private raceConfig: RaceConfig | null = null;
   private returnToShop = false;
+  /** Apex Trials: active definition, frame runner, lap result and settlement flag. */
+  private activeTrial: TrialDef | null = null;
+  private trialRunner: TrialRunner | null = null;
+  private trialLapResult: boolean | null = null;
+  private trialSettled = false;
 
   private skidMarks: SkidMarks | null = null;
   private skidState = new Map<Car, { l: THREE.Vector3; r: THREE.Vector3; has: boolean }>();
@@ -265,6 +280,7 @@ export class Game {
       startTimeTrial: (config) => this.startRace(config),
       openProfile: () => this.openProfile(),
       openSettings: () => this.openSettings(),
+      openEvents: () => this.openTrials(),
     });
     this.ui.init();
 
@@ -301,6 +317,11 @@ export class Game {
     this.profileUI.bindSettings();
 
     this.hud = new HUD();
+    this.trialsUI = new TrialsUI(this.save, this.audio, this.trialProgress, {
+      startTrial: (trial) => this.startTrial(trial),
+      moneyChanged: (amount) => this.ui.setMoney(amount),
+    });
+    this.trialHud = new TrialHud();
 
     // Player input: keyboard, gamepad and the touch buttons. Without this
     // call the car only moves on assists (10.05 dropped it).
@@ -527,6 +548,7 @@ export class Game {
     this.hud?.setLang(lang);
     this.ui.applyLang(lang);
     this.profileUI.setLang(lang);
+    this.trialsUI?.setLang(lang);
   }
 
   private syncFpsVisibility(): void {
@@ -647,9 +669,42 @@ export class Game {
     this.ui.navigateTo('career');
   }
 
+  /** Apex Trials hub: open the events screen with fresh records. */
+  openTrials(): void {
+    this.state = 'menu';
+    this.setRaceControls(false);
+    this.hud.hide();
+    this.audio.idle();
+    this.ui.hideAll();
+    if (!this.showcaseCar) this.buildShowcase(this.ui.selection.trackId);
+    this.trialsUI.render();
+    this.ui.setMoney(this.progress.money);
+    this.ui.navigateTo('events');
+  }
+
+  /** Launch a regular or daily trial with its fixed circuit, car and laps. */
+  startTrial(trial: TrialDef): void {
+    this.startRace({
+      trackId: trial.trackId,
+      carId: trial.carId,
+      laps: trial.laps,
+      difficulty: 'pro',
+      career: false,
+      timeTrial: false,
+      ruleset: 'arcade',
+      trialId: trial.id,
+    });
+  }
+
   startRace(config: RaceConfig): void {
     if (!this.startGate.begin(this.state)) return;
     this.raceSession = this.sessions.next();
+    this.activeTrial = config.trialId
+      ? trialFromId(config.trialId, (key) => buildDailyTrial(key))
+      : null;
+    this.trialRunner = null;
+    this.trialLapResult = null;
+    this.trialSettled = false;
     this.events.clear();
     this.events.setRace(this.raceSession);
     this.events.subscribe((event) => {
@@ -710,7 +765,9 @@ export class Game {
           // A finished/skipped save never starts it again; skipping and
           // finishing are saved so the prompts stay off on later races.
           this.tutorial = newTutorialState();
-          this.tutorialActive = !tutorialFinished(this.save.getTutorial()) && !config.timeTrial;
+          this.tutorialActive = !tutorialFinished(this.save.getTutorial()) && !config.timeTrial && !this.activeTrial;
+          if (this.activeTrial) this.trialHud.show(this.activeTrial, this.lang);
+          else this.trialHud.hide();
           this.tutorialPrevPosition = 0;
           this.tutorialDistanceM = 0;
           if (this.profileMode === 'nohud') document.getElementById('hud')?.classList.add('hidden');
@@ -757,9 +814,17 @@ export class Game {
     this.lodTimers.clear();
     this.lodElapsed = 0;
 
-    const playerSpec = this.ui.paintedSpec(this.progress.tuneCar(getCar(config.carId)));
+    // Trials use the stock car so every medal target means the same thing.
+    const baseCar = getCar(config.carId);
+    const carSpec = this.activeTrial
+      ? { ...baseCar, shape: { ...baseCar.shape } }
+      : this.progress.tuneCar(baseCar);
+    const playerSpec = this.ui.paintedSpec(carSpec);
+    this.trialRunner = this.activeTrial ? new TrialRunner(this.activeTrial) : null;
+    this.trialLapResult = null;
+    const soloRace = config.timeTrial || !!this.activeTrial;
     const player = new Car(playerSpec, this.renderer ? 'high' : 'flat');
-    const playerSlot = config.timeTrial ? 0 : 3;
+    const playerSlot = soloRace ? 0 : 3;
     const grid = track.gridSlot(playerSlot);
     player.position.copy(grid.position);
     player.yaw = grid.yaw;
@@ -773,7 +838,7 @@ export class Game {
     this.cars.push(player);
     this.fx.set(player, { smokeAccum: 0, sparkAccum: 0, lastImpact: 0, sprayAccum: 0 });
 
-    if (config.timeTrial) this.setupGhost();
+    if (config.timeTrial && !this.activeTrial) this.setupGhost();
 
     // Headlights make night circuits readable and look good on the road.
     // Kept on level 1 too: the auto watchdog drops to 1 on weak GPUs, and a
@@ -835,6 +900,10 @@ export class Game {
           this.hud.flash(final ? tr(this.lang, 'finalLap') : tr(this.lang, 'lapOf', { lap: racer.lap, laps: config.laps }));
           this.audio.lapChime();
         }
+        if (this.trialRunner) {
+          // racer.lapInvalidated still describes the lap that just ended.
+          this.trialLapResult = this.lapClean && !racer.lapInvalidated;
+        }
       },
     });
 
@@ -854,7 +923,7 @@ export class Game {
       finishTime: 0,
     });
 
-    if (config.timeTrial) {
+    if (soloRace) {
       this.racers = this.race.racers;
       this.hud.setTrack(this.race);
       this.hud.setTrackForMinimap(this.race);
@@ -1108,6 +1177,9 @@ export class Game {
 
   quitToMenu(): void {
     this.sessions.cancel();
+    this.activeTrial = null;
+    this.trialRunner = null;
+    this.trialHud.hide();
     this.state = 'menu';
     this.setRaceControls(false);
     this.hud.hide();
@@ -1443,6 +1515,27 @@ export class Game {
 
     // ---------------- hud + speed effects ----------------
     const playerRacer = race.player;
+    // Apex Trials: feed the runner with this frame's facts and refresh the
+    // trial overlay. The lap result is captured in onLapComplete, so a cut
+    // or contact on the final corner still counts against the finished lap.
+    if (this.activeTrial && this.trialRunner && racing && playerRacer) {
+      const lapResult = this.trialLapResult;
+      this.trialLapResult = null;
+      const driftDisplay = Math.floor(
+        playerRacer.car.driftScore * race.ruleset.drift.scoreMultiplier * 10,
+      );
+      const live = this.trialRunner.update({
+        elapsedMs: race.time,
+        topSpeedKmh: playerRacer.car.topSpeedReached,
+        driftPoints: driftDisplay,
+        warnings: playerRacer.warnings,
+        onGrass: t.surface === 'grass',
+        hardImpact: t.impact > 0.08,
+        lapInvalidated: playerRacer.lapInvalidated,
+        lapJustCompleted: lapResult,
+      });
+      this.trialHud.update(live, this.activeTrial, this.lang);
+    }
     // 34.02: first-lap tutorial ticks on real driving facts only while
     // racing. A pause stops the ticks, so the step and its partial hold
     // survive the pause and the prompt returns on resume. Gaining a
@@ -1519,6 +1612,51 @@ export class Game {
             (this.bestBeforeRace === 0 || playerRacerState.bestLap < this.bestBeforeRace);
           const trackId = this.raceConfig?.trackId ?? this.ui.selection.trackId;
           const careerRace = !!this.raceConfig?.career;
+          if (this.activeTrial && this.trialRunner) {
+            const trial = this.activeTrial;
+            const outcome = this.trialRunner.outcome();
+            const applied = this.trialSettled
+              ? null
+              : this.trialProgress.applyOutcome(trial, outcome, { now: new Date() });
+            this.trialSettled = true;
+            this.ui.setMoney(this.progress.money);
+            if (applied && applied.paid > 0) this.audio.record();
+            const summary: TrialResultSummary = {
+              trialId: trial.id,
+              name: trial.name,
+              category: trial.category,
+              metric: trial.metric,
+              metricText: outcome.metricText,
+              medal: outcome.medal,
+              valid: outcome.valid,
+              reason: outcome.reason,
+              reward: outcome.reward,
+              paid: applied?.paid ?? 0,
+              improvedMedal: applied?.improvedMedal ?? false,
+              medalBefore: applied?.medalBefore ?? outcome.medal,
+              daily: !!trial.daily,
+              streak: applied?.streak ?? this.trialProgress.data.daily.streak,
+              streakCounted: applied?.streakCounted ?? false,
+              modifiers: trial.modifiers,
+              medals: trial.medals,
+              cleanLaps: outcome.cleanLaps,
+              dirtyLaps: outcome.dirtyLaps,
+              totalLaps: outcome.totalLaps,
+              requireClean: trial.requireClean,
+              requireNoPenalty: trial.requireNoPenalty,
+            };
+            this.ui.showResults(race, playerRacerState, false, {
+              money: summary.paid,
+              points: 0,
+              career: false,
+              bestLap: false,
+              trial: summary,
+            });
+            this.hud.hide();
+            this.trialHud.hide();
+            this.maybeApplyUpdate();
+            return;
+          }
           if (this.raceConfig?.timeTrial) {
             if (newBest) this.achievements.check({ type: 'record' });
             this.ui.showResults(race, playerRacerState, newBest);
