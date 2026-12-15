@@ -47,7 +47,7 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
         float elevation = max(0.0, ray.y);
         float towardLight = max(0.0, dot(ray, lightDirection));
         vec3 dayHorizon = mix(vec3(.57,.84,1.12),horizon,.22 + .48*sunset);
-        vec3 dayBlue = mix(vec3(.016,.150,.49),zenith,0.16);
+        vec3 dayBlue = mix(vec3(.044,.211,.58),zenith,0.16);
         vec3 color = mix(mix(dayHorizon, horizon, night), mix(dayBlue, zenith, night),
                          smoothstep(-0.02, mix(0.38,0.77,night), elevation));
         color += vec3(.36,.14,.032) * (1. + sunset) * (1.-night) * exp(-elevation*8.) * pow(towardLight,4.);
@@ -79,7 +79,8 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
                     + noise(q * 2.15 + 5.2) * .25
                     + noise(q * 5.4 - 3.1) * .19
                     + noise(q * 12.5 + 7.7) * .15;
-        float coverage = smoothstep(mix(0.55, 0.32, wet), 0.79, cloud);
+        cloud += .064 * (noise(q * 31.7) - .5) + .038 * (noise(q * 73.4) - .5);
+        float coverage = smoothstep(mix(0.54, 0.32, wet), 0.695, cloud);
         coverage *= smoothstep(0.015, 0.22, elevation);
         float body = smoothstep(.46, .82, cloud);
         float sunSide = clamp(towardLight * .72 + body * .30 + .18, 0.0, 1.0);
@@ -107,9 +108,10 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
           float silhouette = 1. - smoothstep(r-.0015, r+.0015, ray.y);
           if (silhouette < .001) continue;
           // Warp the gullies down the face, breaking the snow line on exposed rock.
-          vec2 uv = p*5.2 + vec2(5.,-6.)*ray.y;
+          vec2 slopeDir = vec2(-ring.y,ring.x);
+          vec2 uv = p*5.2 + (ring*24. + slopeDir*((2.*noise(p*2.)-1.)*21.))*ray.y;
           float valley = noise(uv);
-          float spur = noise(uv*3.1 + valley*2.7 + ray.y*23.);
+          float spur = noise(uv*3.1 + valley*2.7 + slopeDir*ray.y*38.);
           float rock = noise(uv*10. + spur*2. + vec2(-26.,52.)*ray.y);
           float facet = smoothstep(.26,.76,.42*valley+.42*spur+.16*rock);
           float sunlit = smoothstep(.23,.77,facet+.19*(rock-.5));
@@ -122,6 +124,28 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
           slope = mix(slope, mix(vec3(.66,.79,.9),haze,sunset),mist);
           color = mix(color, slope, silhouette);
         }
+        #ifdef CIRCUIT_PROBE
+          // Captured once, in world space. A dark floor, discontinuous
+          // treeline and sunlit roof edges give the lacquer a horizon.
+          float height = ray.y;
+          if (height < 0.) {
+            float bounce = .03 + .055 * smoothstep(-.75, -.03, height);
+            color = mix(vec3(1.,.98,.93), vec3(.23,.27,.39), night) * bounce;
+            if (height > -.105 && height < -.065) color *= 2.4;
+          } else if (night < .5) {
+            float segment = atan(ring.y, ring.x) * (12. / 3.14159265);
+            float bay = fract(segment);
+            float top = .095 + .12 * hash(vec2(floor(segment), 6.));
+            if (height < top && bay < .78 && fract(segment * .5) < .88) {
+              float glass = step(.52, height / top) * step(.12, fract(bay * 12.));
+              color = mix(vec3(.029,.033,.039), vec3(.125,.21,.29), glass);
+              if (height > top - .023) color = vec3(3.9,3.8,3.6);
+              if (height < .036) color = vec3(.54,.51,.46);
+            } else if (height < .046 + noise(ring * 57.) * .094) {
+              color = vec3(.034,.059,.038);
+            }
+          }
+        #endif
         gl_FragColor = vec4(color, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

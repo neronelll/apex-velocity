@@ -63,14 +63,14 @@ export function gradeMoodFor(night: boolean, wet: boolean, sunset: boolean): Gra
   }
   if (sunset) {
     return {
-      threshold: 0.78, strength: 0.74, nitroBoost: 0.36,
-      exposure: 1.08, warmth: 0.34, saturation: 1.18,
+      threshold: 0.78, strength: 0.48, nitroBoost: 0.36,
+      exposure: 1.08, warmth: 0.22, saturation: 1.03,
       motionBlur: 0.5, vignette: 0.32,
     };
   }
   return {
-    threshold: 0.84, strength: 0.64, nitroBoost: 0.36,
-    exposure: 1.06, warmth: 0.1, saturation: 1.14,
+    threshold: 0.84, strength: 0.44, nitroBoost: 0.36,
+    exposure: 1.06, warmth: 0.08, saturation: 1.02,
     motionBlur: 0.5, vignette: 0.3,
   };
 }
@@ -149,7 +149,7 @@ const GradeShader = {
       // Warm/cool split tone: warm highlights, cooler shadows when warmth < 0.
       float lum0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c += vec3(0.045, 0.012, -0.028) * uWarmth * (lum0 * 1.6);
-      c += vec3(-0.012, 0.004, 0.030) * uWarmth * (1.0 - clamp(lum0 * 2.2, 0.0, 1.0));
+      c += vec3(-0.012, 0.004, 0.030) * uWarmth * (1.0 - clamp(lum0 * 2.2, 0.0, 1.0)) * smoothstep(0., .14, lum0);
       // Saturation around luminance, with a slight vibrance bias toward
       // already-saturated hues so the scene keeps a photographic feel.
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));

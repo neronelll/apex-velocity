@@ -11,12 +11,13 @@ import {
   concreteTexture,
   groundTexture,
   gantryTexture,
-  dryTrackDirtyTexture,
+  rubberTexture,
   roadRoughnessTexture,
   asphaltNormalTexture,
   concreteNormalTexture,
   groundNormalTexture,
   kerbTexture,
+  railTexture,
 } from './Textures';
 
 interface RibbonOptions {
@@ -220,15 +221,18 @@ function buildWall(track: Track, lateral: number, height: number, color: number)
   geo.setIndex(indices);
   geo.computeVertexNormals();
 
+  const openCircuit = !['city', 'harbor'].includes(track.spec.theme.decor);
   const mat = new THREE.MeshStandardMaterial({
-    map: concreteTexture(color, 17),
-    normalMap: concreteNormalTexture(),
+    map: openCircuit ? railTexture() : concreteTexture(color, 17),
+    normalMap: openCircuit ? null : concreteNormalTexture(),
     normalScale: new THREE.Vector2(1.05, 1.05),
-    color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35),
-    roughness: 0.9,
+    color: openCircuit ? 0xf6f7f8 : new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35),
+    roughness: openCircuit ? .43 : .9,
+    metalness: openCircuit ? .48 : .05,
     side: THREE.DoubleSide,
   });
   const wall = new THREE.Mesh(geo, mat);
+  wall.name = openCircuit ? 'guardrail' : 'barrier';
   wall.receiveShadow = true;
   wall.castShadow = true;
   group.add(wall);
@@ -276,7 +280,7 @@ export function buildCircuit(track: Track): THREE.Group {
   const roadMat = new THREE.MeshStandardMaterial({
     map: roadTex,
     normalMap: asphaltNormalTexture(),
-    normalScale: theme.wet ? new THREE.Vector2(0.16, 0.16) : new THREE.Vector2(0.16, 0.16),
+    normalScale: new THREE.Vector2().setScalar(theme.wet ? .105 : .18),
     roughnessMap: roadRoughnessTexture(),
     roughness: theme.wet ? 0.46 : 0.94,
     metalness: theme.wet ? 0.3 : 0.04,
@@ -286,18 +290,7 @@ export function buildCircuit(track: Track): THREE.Group {
     lightMapIntensity: theme.wet ? 0.55 : 0.38,
     side: THREE.DoubleSide,
   });
-  if (!theme.night) applyRoadWear(track, road.geometry, roadMat, dryTrackDirtyTexture());
-  {
-    // Bump relief is a near-field cue. Past ~50 m it is finer than the screen
-    // pixel, and the minified normal map read as camouflage blotches.
-    const compile = roadMat.onBeforeCompile;
-    roadMat.onBeforeCompile = (shader, renderer) => {
-      compile.call(roadMat, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>\n        normal = normalize(mix(normal, vec3(0., 0., 1.), smoothstep(16., 48., length(vViewPosition))));`);
-    };
-    roadMat.customProgramCacheKey = () => `${theme.night ? 'road' : 'daylight-rubber-v7-dirty'}-normal-fade`;
-  }
+  applyRoadWear(track, road.geometry, roadMat, rubberTexture());
   // uv1 = rotated/scaled road UVs for the lightMap channel.
   {
     const uvA = road.geometry.getAttribute('uv');
@@ -326,6 +319,19 @@ export function buildCircuit(track: Track): THREE.Group {
       color: i => new THREE.Color().setScalar(0.90 + 0.08 * Math.sin(i * 0.71)),
       step: 1,
     });
+    // Make the wall-side shoulder continuous even where the pit apron
+    // borders the painted racing kerb. Reuse the ribbon for both finishes.
+    const color = kerb.geometry.getAttribute('color');
+    const kerbUv = kerb.geometry.getAttribute('uv');
+    const last = kerbUv.count - 1;
+    const repeat = Math.round(kerbUv.getY(last)) / kerbUv.getY(last);
+    for (let k = 0; k <= last; k++) {
+      const along = Math.floor(k / 2) * track.length / (last >> 1);
+      const d = along > track.length / 2 ? along - track.length : along;
+      const pit = side < 0 && d > -68 && d < (theme.decor === 'coast' ? 106 : 47);
+      color.setZ(k, pit ? 0 : color.getZ(k));
+      kerbUv.setY(k, kerbUv.getY(k) * repeat);
+    }
     const kerbMat = new THREE.MeshStandardMaterial({
       map: kerbTexture(theme.kerbA, theme.kerbB),
       vertexColors: true,
@@ -333,6 +339,18 @@ export function buildCircuit(track: Track): THREE.Group {
       envMapIntensity: 0.7,
       side: THREE.DoubleSide,
     });
+    kerbMat.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `
+        float paint = diffuseColor.g;
+        float pitBorder = 1. - smoothstep(.08, .68, vColor.b);
+        float seam = abs(fract(vMapUv.y * 16.) - .5);
+        float stripe = smoothstep(.06, .12, vMapUv.x) * (1. - smoothstep(.84, .89, vMapUv.x));
+        vec3 pitPaint = mix(vec3(.74), vec3(.022, .22, .49), stripe);
+        diffuseColor.rgb = mix(diffuseColor.rgb, pitPaint * (.78 + .22 * paint), pitBorder);
+        diffuseColor.rgb *= vColor.r * (1. - .27 * smoothstep(.39, .5, seam));
+        diffuseColor.rgb *= 1. - .55 * smoothstep(.63, 1., vMapUv.x);
+      `);
+    };
     const kerbMesh = new THREE.Mesh(kerb.geometry, kerbMat);
     kerbMesh.receiveShadow = true;
     kerbMesh.name = 'kerb';
@@ -448,6 +466,7 @@ export function buildCircuit(track: Track): THREE.Group {
   }
   // Edge lines and reflectors read clearly through the next bend.
   const guardMat = new THREE.MeshStandardMaterial({
+    map: concreteTexture(0xf6f5ee, 33),
     color: theme.night ? theme.accentLight : 0xe9e9da,
     emissive: theme.accentLight,
     emissiveIntensity: theme.night ? 0.55 : 0.04,
@@ -470,17 +489,19 @@ export function buildCircuit(track: Track): THREE.Group {
   const lineMat = new THREE.MeshStandardMaterial({
     map: checkerTexture(), roughness: 0.68, polygonOffset: true, polygonOffsetFactor: -1,
   });
-  const start = surfaceMarker(track, 0, 0, track.spec.width, 2.4);
+  const start = surfaceMarker(track, 0, 0, track.spec.width, 1.16);
   const uv = start.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * Math.round(track.spec.width / 2));
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.round(track.spec.width / 2.9), uv.getY(i) * .4);
   const startMesh = new THREE.Mesh(start, lineMat);
   startMesh.name = 'start-line';
   group.add(startMesh);
 
   const gridMat = new THREE.MeshStandardMaterial({
-    color: 0xe9e9df, roughness: 0.9, transparent: true, opacity: 0.72, depthWrite: false,
+    map: concreteTexture(0xf6f5ee, 33),
+    vertexColors: true, roughness: 0.9, transparent: true, opacity: 0.72, depthWrite: false,
   });
   const gridLines: THREE.BufferGeometry[] = [];
+  const stopBars: THREE.BufferGeometry[] = [];
   for (let slot = 0; slot < 8; slot++) {
     const distance = -12 - Math.floor(slot / 2) * 8;
     const lateral = (slot % 2 === 0 ? -1 : 1) * track.halfWidth * 0.42;
@@ -488,8 +509,19 @@ export function buildCircuit(track: Track): THREE.Group {
       gridLines.push(surfaceMarker(track, distance + 1.48, lateral + side * 1.35, 0.105, 1.64));
     }
     gridLines.push(surfaceMarker(track, distance + 2.3, lateral, 2.8, 0.105));
+    stopBars.push(surfaceMarker(track, distance + 2.03, lateral, 1.18, .088));
   }
-  const gridPaint = new THREE.Mesh(mergeGeometries(gridLines), gridMat);
+  // Banked white boxes and yellow stop marks share the same paint pass.
+  for (const [parts, tint] of [[gridLines, 0xe9e9df], [stopBars, 0xffb526]] as const) {
+    const color = new THREE.Color(tint);
+    for (const part of parts) {
+      const count = part.getAttribute('position').count;
+      const paint = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+      for (let i = 0; i < count; i++) paint.setXYZ(i, color.r, color.g, color.b);
+      part.setAttribute('color', paint);
+    }
+  }
+  const gridPaint = new THREE.Mesh(mergeGeometries([...gridLines, ...stopBars]), gridMat);
   gridPaint.receiveShadow = true;
   gridPaint.name = 'grid-lines';
   group.add(gridPaint);

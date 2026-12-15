@@ -208,6 +208,7 @@ export class Game {
   private quality = 3;
   private fpsAvg = 60;
   private qualityCooldown = 0;
+  private stalledFrames = 0;
   /** First-lap tutorial (34.02): the step machine and its frame facts. */
   private tutorial: TutorialState = newTutorialState();
   private tutorialActive = false;
@@ -414,7 +415,20 @@ export class Game {
   private adaptQuality(rawDt: number): void {
     if (rawDt <= 0) return;
     this.fpsAvg += (Math.min(1 / rawDt, 240) - this.fpsAvg) * Math.min(rawDt * 2, 1);
-    if (this.qualityMode !== 'auto' || this.state === 'paused' || this.state === 'loading') return;
+    if (this.state === 'paused' || this.state === 'loading' || document.hidden) {
+      this.stalledFrames = 0;
+      return;
+    }
+    // A software renderer can spend seconds per frame on the HDR passes.
+    // Keep High for slow but interactive play. Only rescue repeated stalls,
+    // leaving the saved preset intact so a new session can retry it.
+    if (this.qualityMode !== 'auto') {
+      if (this.quality >= 2 && this.renderer) {
+        this.stalledFrames = rawDt > .5 ? this.stalledFrames + 1 : 0;
+        if (this.stalledFrames >= 4) this.setQuality(1);
+      }
+      return;
+    }
     this.qualityCooldown -= rawDt;
     if (this.fpsAvg >= 34 || this.qualityCooldown > 0 || this.quality === 0) return;
     this.setQuality(this.quality - 1);
@@ -434,19 +448,7 @@ export class Game {
     }
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     const shadows = level >= 2;
-    // High preset: 2048px shadow map for crisper contact shadows; dispose the
-    // old map so Three reallocates at the new size. Changing mapSize alone
-    // is silently ignored once a shadow map exists.
-    const sun = this.env?.sun;
-    if (sun) {
-      const size = level >= 3 ? 4096 : 2048;
-      if (sun.shadow.mapSize.x !== size) {
-        sun.shadow.mapSize.set(size, size);
-        sun.shadow.map?.dispose();
-        sun.shadow.map = null;
-      }
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    }
+    this.configureSunShadows();
     if (this.renderer.shadowMap.enabled === shadows) return;
     this.renderer.shadowMap.enabled = shadows;
     this.renderer.shadowMap.needsUpdate = shadows;
@@ -457,6 +459,25 @@ export class Game {
         material.needsUpdate = true;
       }
     });
+  }
+
+  /** Apply the same shadow preset after a track switch as in Settings. */
+  private configureSunShadows(): void {
+    if (!this.renderer || !this.env) return;
+    const shadow = this.env.sun.shadow;
+    if (this.quality < 2) {
+      shadow.map?.dispose();
+      shadow.map = null;
+      return;
+    }
+    const limit = this.renderer.capabilities.maxTextureSize;
+    const size = Math.min(limit, this.quality === 3 ? 4096 : 1024);
+    if (shadow.mapSize.x === size && shadow.map) return;
+    shadow.mapSize.set(size, size);
+    shadow.map?.dispose();
+    shadow.map = null;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.shadowTick = 0;
   }
 
   // ================================================================ lifecycle
@@ -492,6 +513,7 @@ export class Game {
       circuit.add(buildTrackHints(track));
       this.env = new Environment(track, this.scene);
       this.scene.add(this.env.group);
+      this.configureSunShadows();
     }
     return track;
   }
@@ -558,6 +580,7 @@ export class Game {
   /** Apply a quality preset. 'auto' hands control back to the FPS watchdog. */
   private applyQuality(mode: QualityMode, atRuntime: boolean): void {
     this.qualityMode = mode;
+    this.stalledFrames = 0;
     this.qualityCooldown = 3;
     // Small landscape screens can start with shadow maps. The frame-time
     // watchdog still steps down and large touch displays keep their pixel cap.
@@ -1839,8 +1862,9 @@ export class Game {
           vx: this.fxRng.range(-4.5, 4.5),
           vy: this.fxRng.range(0, 5),
           vz: this.fxRng.range(-4.5, 4.5),
-          size: 0.16,
-          life: 0.5,
+          size: .055,
+          life: .28,
+          alpha: .8,
           color: PARTICLE_COLORS.spark,
           gravity: 14,
           drag: 1.2,
@@ -1917,12 +1941,14 @@ export class Game {
       // Nitro flames.
       if (t.boostActive && state.sparkAccum > 0.016 && particles.canEmit(emitter, budget)) {
         state.sparkAccum = 0;
-        const baseX = car.position.x - forward.x * car.spec.shape.length * 1.42;
-        const baseY = car.position.y + 0.45;
-        const baseZ = car.position.z - forward.z * car.spec.shape.length * 1.42;
+        const tail = car.spec.shape.length + .112;
+        const spacing = car.spec.shape.width * (car.spec.id === 'vipr' ? .084 : .425);
+        const baseX = car.position.x - forward.x * tail;
+        const baseY = car.position.y + car.spec.shape.wheelRadius * .35 + .103;
+        const baseZ = car.position.z - forward.z * tail;
         for (let side = -1; side <= 1; side += 2) {
-          const pX = baseX + right.x * side * halfW * 0.5;
-          const pZ = baseZ + right.z * side * halfW * 0.5;
+          const pX = baseX + right.x * side * spacing;
+          const pZ = baseZ + right.z * side * spacing;
           particles.emit({
             x: pX,
             y: baseY,
@@ -1930,11 +1956,11 @@ export class Game {
             vx: -forward.x * 6 + this.fxRng.range(-1, 1),
             vy: 0.3,
             vz: -forward.z * 6 + this.fxRng.range(-1, 1),
-            size: 0.55,
-            grow: -0.6,
-            life: 0.28,
+            size: .255,
+            grow: -1.6,
+            life: .095,
             color: PARTICLE_COLORS.nitro,
-            alpha: 0.95,
+            alpha: .73,
             drag: 2,
             emitter,
           });
@@ -1958,11 +1984,11 @@ export class Game {
             vx: -forward.x * (2 + speed * 0.14) + this.fxRng.range(-1.4, 1.4),
             vy: this.fxRng.range(1.2, 3.2),
             vz: -forward.z * (2 + speed * 0.14) + this.fxRng.range(-1.4, 1.4),
-            size: 0.24,
-            grow: 0.72,
+            size: .53,
+            grow: 1.48,
             life: this.fxRng.range(0.3, 0.5),
             color: PARTICLE_COLORS.spray,
-            alpha: 0.34,
+            alpha: .14,
             gravity: 5.5,
             drag: 1.1,
             emitter,
@@ -1981,8 +2007,9 @@ export class Game {
             vx: this.fxRng.range(-5, 5),
             vy: this.fxRng.range(0, 6),
             vz: this.fxRng.range(-5, 5),
-            size: 0.14,
-            life: 0.45,
+            size: .05,
+            life: .26,
+            alpha: .8,
             color: PARTICLE_COLORS.spark,
             gravity: 16,
             drag: 1,

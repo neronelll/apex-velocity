@@ -50,6 +50,7 @@ export class ParticleSystem {
   private colors: Float32Array;
   private sizes: Float32Array;
   private alphas: Float32Array;
+  private readonly startAlpha = new Float32Array(PARTICLE_MAX);
   private vel: Float32Array;
   private life: Float32Array;
   private maxLife: Float32Array;
@@ -150,7 +151,7 @@ export class ParticleSystem {
     this.colors[i * 3 + 2] = opts.color.b;
     this.sizes[i] = opts.size;
     this.growth[i] = opts.grow ?? 0;
-    this.alphas[i] = opts.alpha ?? 1;
+    this.startAlpha[i] = this.alphas[i] = opts.alpha ?? 1;
     this.life[i] = opts.life;
     this.maxLife[i] = opts.life;
     this.gravity[i] = opts.gravity ?? 0;
@@ -188,11 +189,12 @@ export class ParticleSystem {
       this.vel[i3 + 1] *= d;
       this.vel[i3 + 2] *= d;
       this.sizes[i] += this.growth[i] * dt;
-      this.alphas[i] = t * t * 0.9;
+      this.alphas[i] = t * t * this.startAlpha[i];
     }
+    // The last expired sprite also has to disappear from the GPU buffer.
+    this.geometry.attributes.aAlpha.needsUpdate = true;
     if (this.live > 0) {
       this.geometry.attributes.position.needsUpdate = true;
-      this.geometry.attributes.aAlpha.needsUpdate = true;
       this.geometry.attributes.aSize.needsUpdate = true;
       this.geometry.attributes.aColor.needsUpdate = true;
     }

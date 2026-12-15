@@ -1,3 +1,4 @@
+import { rockNoise } from './Rock';
 import * as T from 'three';
 import { Rng, smoothstep } from '../utils/math';
 import type { Track } from './Track';
@@ -94,27 +95,21 @@ export function buildCoast(track:Track, foliage?:T.Texture, time={value:0}):T.Gr
     shader.vertexShader='varying vec3 vSlope;\n'+shader.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vSlope=position;');
     shader.fragmentShader=`varying vec3 vSlope;
-      float gridHash(vec2 c) {
-        vec3 p=fract(c.xyx*vec3(.1031,.1030,.0973));
-        p+=dot(p,p.yzx+33.33);
-        return fract((p.x+p.y)*p.z);
-      }
-      float grainAt(vec2 uv) {
-        vec2 c=floor(uv), t=fract(uv);
-        t=t*t*(3.-2.*t);
-        return mix(mix(gridHash(c),gridHash(c+vec2(1.,0.)),t.x),
-                   mix(gridHash(c+vec2(0.,1.)),gridHash(c+1.),t.x),t.y);
-      }
+${rockNoise}
     `+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-      vec2 p=vec2(vSlope.x+.28*vSlope.y,vSlope.z-.63*vSlope.y);
-      float fold=grainAt(p*vec2(.048,.016));
-      float scree=grainAt(p*.17+fold*3.);
-      float chips=grainAt(p*.63+scree*1.8);
-      float exposed=smoothstep(.27,.63,.54*fold+.3*scree+.16*chips+.0023*(vSlope.y-83.));
-      vec3 cliff=mix(vec3(.115,.148,.165),vec3(.48,.43,.34),scree);
-      vec3 shrub=mix(vec3(.024,.068,.047),vec3(.12,.17,.061),fold);
-      vec3 rock=mix(shrub,cliff,exposed)*(.47+.79*chips);
-      diffuseColor.rgb=mix(diffuseColor.rgb,rock,smoothstep(383.,505.,vSlope.z));
+      // Combine two projections so a steep wall never stretches the
+      // ground texture into long streaks. Low ledges retain dark scrub.
+      vec2 p = vec2(vSlope.x + .28*vSlope.z, vSlope.y + .22*vSlope.z);
+      float fold = grainAt(vSlope.xz*.052 + vSlope.y*.007);
+      float scree = grainAt(p*vec2(.068,.105) + 1.7*fold);
+      float chips = grainAt(p*.62 + scree*2.7);
+      float slopeHeight = smoothstep(30., 210., vSlope.y);
+      float exposed = smoothstep(.44,.67,.40*fold + .31*scree + .29*chips + .21*slopeHeight);
+      vec3 cliff = mix(vec3(.048,.07,.092),vec3(.39,.36,.33),scree);
+      vec3 shrub = mix(vec3(.012,.036,.027),vec3(.089,.146,.039),fold);
+      float beds = .78 + .22*grainAt(p*vec2(.045, .58) + fold);
+      vec3 rock = mix(shrub,cliff*beds,exposed)*(.46+.86*chips);
+      diffuseColor.rgb = mix(diffuseColor.rgb, rock, smoothstep(361.,432.,vSlope.z));
     `).replace('#include <fog_fragment>',`#ifdef USE_FOG
       float mist=1.-exp(-fogDensity*fogDensity*vFogDepth*vFogDepth*.55);
       gl_FragColor.rgb=mix(gl_FragColor.rgb,mix(fogColor,vec3(.68,.77,.84),.67),mist);

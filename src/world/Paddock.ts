@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Track } from './Track';
 import { pitFrontTexture, meshFenceTexture, sponsorTexture, pineTexture, spectatorsTexture, gantryTexture } from './Textures';
 import { Rng } from '../utils/math';
+import { hintCorners } from './TrackHints';
 
 /** Build in the local road frame. Long walls are ribbons, short structural
  * pieces use a single instance buffer, independent of circuit length. */
@@ -55,9 +56,18 @@ export function buildPaddock(track: Track): THREE.Group {
       const p = track.positionAt(at, side * (wall + (screen ? 0.12 : -0.07)));
       const v = (side === 1 ? u : 1 - u) * repeats;
       positions.push(p.x, p.y + (screen ? 1 : 0.012), p.z, p.x, p.y + (screen ? 3.65 : 1.045), p.z);
-      uv.push(v, 0, v, 1);
-      const j = i * 2;
-      if (i) indices.push(j - 2, j - 1, j, j - 1, j + 1, j);
+      uv.push(v, 0, v, screen ? .79 : 1);
+      const stride = screen ? 3 : 2;
+      if (screen) {
+        const cap = raised(at, side * (wall - .265), 4.27);
+        positions.push(cap.x, cap.y, cap.z);
+        uv.push(v, 1);
+      }
+      if (!i) continue;
+      for (let row = 0; row < stride - 1; row++) {
+        const j = i * stride + row;
+        indices.push(j - stride, j - stride + 1, j, j - stride + 1, j + 1, j);
+      }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -66,7 +76,7 @@ export function buildPaddock(track: Track): THREE.Group {
     geo.computeVertexNormals();
     const material = new THREE.MeshLambertMaterial({
       map: screen ? meshFenceTexture() : sponsorTexture(), side: THREE.DoubleSide,
-      transparent: screen, depthWrite: !screen, opacity: screen ? 0.82 : 1,
+      transparent: screen, depthWrite: !screen, opacity: screen ? 0.6 : 1,
       emissive: screen ? 0x000000 : night ? 0x33262b : 0x100605,
     });
     const panel = new THREE.Mesh(geo, material);
@@ -74,7 +84,10 @@ export function buildPaddock(track: Track): THREE.Group {
     result.add(panel);
     if (!screen) return;
     for (let d = 0; d <= length; d += 5) {
-      block(start + d, side * (wall + .12), 2.26, .084, 2.92, .084, 0x3b4149);
+      const at = start + d;
+      block(at, side * (wall + .12), 2.26, .081, 2.92, .081, 0x3b4149);
+      const peak = raised(at, side * (wall - .265), 4.27);
+      brace(raised(at, side * (wall + .12), 3.65), peak, .078, 0x3b4149);
     }
   }
 
@@ -112,6 +125,17 @@ export function buildPaddock(track: Track): THREE.Group {
     const p = track.positionAt(along, x);
     if (track.samples.some(s => s.pos.distanceToSquared(p) < (wall + 4.5) ** 2)) continue;
     block(along, x, 1.13, 7.3, 5.2, 6.15, 0xa39e92);
+    // Recesses between projecting piers, pit equipment and the lane edge.
+    block(along + 2.92, x + 4, 1.82, .78, 3.86, .38, 0xbeb9ad);
+    block(along + 2.62, x + 4.22, .82, .24, 1.45, .19, 0xb7281b);
+    block(along + 2.62, x + 4.22, 1.61, .26, .17, .18, 0x222731);
+    block(along, x + 5.18, -.07, 2.83, .2, 6.05, 0x848582);
+    block(along, x + 5.96, .04, .62, .018, 6.05, 0x237eb6);
+    block(along, x + 5.59, .045, .115, .022, 6.05, 0xe9e9eb);
+    if (i % 3 !== 1) {
+      block(along - 1.98, x + 4.18, .51, .62, .96, 1.14, 0x282e33);
+      for (let shelf=0; shelf<4; shelf++) block(along-1.98,x+4.5,.32+shelf*.17,.05,.024,1.04,0xa59f99);
+    }
     block(along, x + 3.7, 1.64, .18, 3.25, 5.56, 0x25313c);
     face(along,3.825,.02,3.28,5.6,i,false);
     face(along,4.19,4.23,6.91,6.03,i,true);
@@ -157,15 +181,19 @@ export function buildPaddock(track: Track): THREE.Group {
     for (let i = 0; i < sections; i++) {
       const along = start + i * 6;
       if (!clear(along, wall + 8.5, 6.7)) continue;
-      const at = positions.length / 3;
-      for (const d of [-3, 3]) {
-        const rise = track.positionAt(along + d, wall + 5);
-        const back = track.positionAt(along + d, wall + 12);
-        positions.push(rise.x, rise.y + 2.45, rise.z, back.x, rise.y + 7.18, back.z);
-        const u = (i + (d > 0 ? 1 : 0)) / 3;
-        uv.push(u,0,u,1);
+      // Each row has its own vertical silhouette, all rows share a draw.
+      for (let row = 0; row < 11; row++) {
+        const at = positions.length / 3;
+        const atlas = (i * 3 + row * 5) % 8;
+        const h = 2.4 + row * .398;
+        for (const d of [-3, 3]) {
+          const p = track.positionAt(along + d, wall + 5.48 + row * .575);
+          positions.push(p.x, p.y + h, p.z, p.x, p.y + h + 1.295, p.z);
+          const u = (i + (d > 0 ? 1 : 0)) * .5;
+          uv.push(u,(atlas+.009)/8,u,(atlas+.99)/8);
+        }
+        indices.push(at, at+1, at+2, at+1, at+3, at+2);
       }
-      indices.push(at, at+1, at+2, at+1, at+3, at+2);
       const colour = decor === 'coast' ? 0x25445c : track.spec.theme.grandstand;
       block(along, wall + 5.2, .95, .53, 3.25, 6.2, 0xaca694);
       block(along, wall + 5, 2.42, .24, .38, 6.2, 0x254764);
@@ -182,6 +210,9 @@ export function buildPaddock(track: Track): THREE.Group {
       for (let k=0;k<6;k++) {
         const a = wall+3.58+1.58*k;
         brace(raised(rib,a,k%2 ? 8.35 : 9.1),raised(rib,a+1.58,k%2 ? 9.1 : 8.35),.087,0x78838a);
+      }
+      for (const depth of [4.1, 6.15, 8.15, 10.1]) {
+        block(along, wall+depth, 9.245, .115, .17, 6.04, 0x475562);
       }
       block(along,wall+4.98,2.95,.05,.05,6.2,0xa6b2b8);
       for(const z of [-2.75,0]) block(along+z,wall+4.98,2.94,.054,.89,.054,0x434a56);
@@ -202,7 +233,7 @@ export function buildPaddock(track: Track): THREE.Group {
     seats.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     seats.setIndex(indices);
     const gallery = new THREE.Mesh(seats, new THREE.MeshBasicMaterial({
-      map: spectatorsTexture(), side: THREE.DoubleSide, color: night ? 0x91a2d4 : 0xffffff,
+      map: spectatorsTexture(), side: THREE.DoubleSide, alphaTest: .39, color: night ? 0x91a2d4 : 0xffffff,
     }));
     gallery.name = 'grandstands';
     result.add(gallery);
@@ -232,6 +263,45 @@ export function buildPaddock(track: Track): THREE.Group {
     result.add(sign);
   }
 
+  // Remoulded tyre packs sit on the outside of fast exits, beyond the
+  // collision rail. Each stack is one lathed mesh; all stacks share a draw.
+  const packs: THREE.Vector3[] = [];
+  const paint: number[] = [];
+  let previous = 0;
+  for (const turn of hintCorners(track)) {
+    if (turn.apexM < 158 || turn.apexM > track.length - 110 || turn.apexM - previous < 92) continue;
+    if (Math.abs(track.samples[track.frameAt(turn.apexM).index].curvature) < .009) continue;
+    previous = turn.apexM;
+    const offset = (wall + .76) * (turn.direction === 'right' ? -1 : 1);
+    for (let i = 0; i < 16; i++) {
+      const along = turn.apexM + 5.2 + i * .704;
+      if (!clear(along, offset, .38)) continue;
+      packs.push(raised(along, offset, -.065));
+      paint.push(i % 8 < 4 ? 0x242326 : 0xb22d29);
+    }
+    if (packs.length >= 80) break;
+  }
+  if (packs.length) {
+    const profile: THREE.Vector2[] = [];
+    for (let j = 0; j < 6; j++) {
+      const y = j * .262;
+      for (const [r, h] of [[.28, 0], [.345, .037], [.345, .222], [.28, .256]]) {
+        profile.push(new THREE.Vector2(r, y + h));
+      }
+    }
+    profile.push(new THREE.Vector2(.18, 1.57), new THREE.Vector2(.18, 1.30), new THREE.Vector2(0, 1.30));
+    const stacks = new THREE.InstancedMesh(new THREE.LatheGeometry(profile, 12),
+      new THREE.MeshLambertMaterial(), packs.length);
+    stacks.name = 'tyre-stacks';
+    stacks.receiveShadow = true;
+    const matrix = new THREE.Matrix4();
+    packs.forEach((point, i) => {
+      stacks.setMatrixAt(i, matrix.makeTranslation(point.x, point.y, point.z));
+      stacks.setColorAt(i, new THREE.Color(paint[i]));
+    });
+    result.add(stacks);
+  }
+
   const steel = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshLambertMaterial(), blocks.length);
   blocks.forEach((m, i) => { steel.setMatrixAt(i, m); steel.setColorAt(i, colors[i]); });
   steel.castShadow = true;
@@ -242,20 +312,18 @@ export function buildPaddock(track: Track): THREE.Group {
 
 export function buildWoodland(track: Track): THREE.InstancedMesh {
   const rng = new Rng(2062);
-  const foliage = new THREE.PlaneGeometry(1, 1);
-  // Slight dome bend so a card catches light gradients instead of reading as a flat billboard.
-  for (const bend of [foliage.getAttribute('position')]) {
-    for (let i = 0; i < bend.count; i++) {
-      const x = bend.getX(i), y = bend.getY(i);
-      bend.setZ(i, 0.18 * Math.max(0, 1 - Math.abs(x) * 2 - Math.abs(y)) );
-    }
-    bend.needsUpdate = true;
-    foliage.computeVertexNormals();
+  const foliage = new THREE.PlaneGeometry(1, 1, 2, 2);
+  // Bend the centre column and shade the lower crown at the forest floor.
+  const positions = foliage.getAttribute('position');
+  const tones: number[] = [];
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i), y = positions.getY(i);
+    const depth = Math.max(0, 1 - 2 * Math.abs(x) - Math.abs(y));
+    positions.setZ(i, .18 * depth);
+    const light = (y + .5) * (.86 - .1 * x + .16 * depth);
+    tones.push(.17 + .83 * light, .25 + .75 * light, .28 + .72 * light);
   }
-  // A shaded lower crown keeps the forest floor dark even without shadow maps.
-  foliage.setAttribute('color', new THREE.Float32BufferAttribute([
-    1,1,1, .9,.96,1, .22,.31,.36, .18,.26,.29,
-  ], 3));
+  foliage.setAttribute('color', new THREE.Float32BufferAttribute(tones, 3));
   const trees = new THREE.InstancedMesh(foliage,
     new THREE.MeshBasicMaterial({ map: pineTexture(), vertexColors: true, alphaTest: .46, side: THREE.DoubleSide, toneMapped: false }), 2400);
   const pen = new THREE.Object3D();

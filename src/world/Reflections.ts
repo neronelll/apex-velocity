@@ -27,7 +27,9 @@ export function skyReflections(renderer: THREE.WebGLRenderer, theme: TrackTheme)
   const sky = buildSky(theme, themeSunDirection(theme));
   // Keep linear values (the sun may exceed 1): tone mapping is applied when
   // the reflection is drawn, not baked into the environment map.
-  (sky.material as THREE.ShaderMaterial).toneMapped = false;
+  const skyMaterial = sky.material as THREE.ShaderMaterial;
+  skyMaterial.toneMapped = false;
+  skyMaterial.defines.CIRCUIT_PROBE = 1;
   sky.frustumCulled = false;
   scene.add(sky);
 

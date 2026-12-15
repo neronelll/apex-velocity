@@ -57,7 +57,7 @@ function grain(ctx: CanvasRenderingContext2D, w: number, h: number, rng: Rng, am
 /** Seamless 16 m course layer. Fine aggregate is sampled at a separate
  * frequency so flecks never turn into large square stones in chase view. */
 export function asphaltTexture(color: number): THREE.Texture {
-  const key = `asphalt5-${color}`;
+  const key = `asphalt6-${color}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const n = 1024;
@@ -77,15 +77,15 @@ export function asphaltTexture(color: number): THREE.Texture {
       const i = (y * n + x) * 4;
       // Real asphalt is a dark matte surface with fine stone; the old ±33
       // grain read as pale gravel from the chase camera.
-      const grain = (rng.next() + rng.next() - 1) * 14 + (rng.next() - 0.5) * 7;
+      const grain = (rng.next() + rng.next() - 1) * 23 + (rng.next() - 0.5) * 10;
       // Slow tonal patches from old repairs and binder richness.
-      const patch = 5.5 * Math.sin(phase * .7 + x * .011) * Math.cos(x * .026 - phase * .6)
-        + 2.6 * Math.sin(x * .077 + phase * 1.9);
-      const v = 4 - wear[(x + drift + n) % n] * .75 + grain + patch
+      const patch = 5.5 * Math.sin(phase + x * .011) * Math.cos(x * .026 - phase)
+        + 2.6 * Math.sin(x * .077 + phase * 2);
+      const v = -1 - wear[(x + drift + n) % n] * .75 + grain + patch
         + 2.4 * Math.sin(14 * Math.PI * x / n + phase);
       img.data[i] = (color >> 16) + v + 3;
       img.data[i + 1] = ((color >> 8) & 255) + v;
-      img.data[i + 2] = (color & 255) + v - 4;
+      img.data[i + 2] = (color & 255) + v - 6;
       img.data[i + 3] = 255;
     }
   }
@@ -118,19 +118,36 @@ export function aggregateTexture(): THREE.Texture {
 
 /** Unitless road roughness: matte dry asphalt with wide tonal variation and wet-sheen pooling. Roughness multiplies this map because Three samples roughnessMap.g. */
 export function roadRoughnessTexture(): THREE.Texture {
-  const key = 'road-roughness-2';
+  const key = 'road-roughness-3';
   const hit = cache.get(key);
   if (hit) return hit;
   const { canvas, ctx } = makeCanvas(512);
   const rng = new Rng(6419);
   const img = ctx.getImageData(0, 0, 512, 512);
-  for (let y = 0; y < 512; y++) for (let x = 0; x < 512; x++) {
-    const i = (y * 512 + x) * 4;
-    const low = .5 + .5 * Math.sin(x * .035 + 2.2 * Math.sin(y * .011)) * Math.cos(y * .027 - 1.7 * Math.sin(x * .009));
-    const grain = rng.next() * .16;
-    const v = Math.max(90, Math.min(242, Math.round(128 + low * 112 + grain * 255)));
-    img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
-    img.data[i + 3] = 255;
+  // Tileable value noise. R stores low spots for standing water, G the
+  // asphalt roughness and B the aggregate. One fetch serves all three.
+  const relief = new Float32Array(512 * 512);
+  for (const [size, amplitude] of [[5, .52], [13, .27], [31, .14], [87, .07]]) {
+    const grid = Float32Array.from({ length: size * size }, () => rng.next());
+    for (let y = 0; y < 512; y++) {
+      const v = y * size / 512, row = Math.floor(v);
+      const a = row * size, b = ((row + 1) % size) * size;
+      const t = THREE.MathUtils.smoothstep(v - row, 0, 1);
+      for (let x = 0; x < 512; x++) {
+        const u = x * size / 512, k = Math.floor(u), j = (k + 1) % size;
+        const f = THREE.MathUtils.smoothstep(u - k, 0, 1);
+        const low = grid[a+k] + (grid[a+j] - grid[a+k]) * f;
+        const high = grid[b+k] + (grid[b+j] - grid[b+k]) * f;
+        relief[y * 512 + x] += (low + (high - low) * t) * amplitude;
+      }
+    }
+  }
+  for (let i = 0; i < relief.length; i++) {
+    const stone = (rng.next() + rng.next()) * .5;
+    img.data[4*i] = relief[i] * 255;
+    img.data[4*i+1] = 241 - relief[i] * 86 + stone * 32;
+    img.data[4*i+2] = stone * 255;
+    img.data[4*i+3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   const tex = finish(canvas, key);
@@ -177,18 +194,8 @@ export function asphaltNormalTexture(): THREE.Texture {
     h[y * n + x] = .09 * Math.sin(u * 3 + 1.7) * Math.cos(v * 2 + .4)
       + .05 * Math.sin(u * 7 - v * 5 + 2.1) + .04 * Math.cos(v * 11 + u * 2);
   }
-  // Aggregate stones: fewer and larger than before. Sub-pixel stones were the
-  // high-frequency source that turned into blotches when the map was minified.
-  for (let i = 0; i < 9000; i++) {
-    const cx = rng.range(0, n), cy = rng.range(0, n), r = rng.range(1.6, 4.2);
-    const a = rng.range(.22, .5);
-    const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r);
-    const y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r);
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const q = 1 - Math.hypot(x - cx, y - cy) / r;
-      if (q > 0) h[((y + n) % n) * n + ((x + n) % n)] += a * q;
-    }
-  }
+  // At this scale a four-texel stone would be a 12 cm pothole.
+  for (let i = 0; i < h.length; i++) h[i] += (rng.next() - .5) * .092;
   // Hairline cracks: short random walks carved down.
   for (let i = 0; i < 24; i++) {
     let x = rng.range(0, n), y = rng.range(0, n), ang = rng.range(0, Math.PI * 2);
@@ -258,71 +265,52 @@ export function groundNormalTexture(): THREE.Texture {
   return normalMapFromHeight(h, n, 3.4, key);
 }
 
-/** Single-channel dirty factor for the road shader: 255 = clean, 0 = grimy.
- * Bright base with dark streaks, plus dark shoulder strips at both edges.
- * Red channel is sampled by RoadWear (Three reads .r for this use). */
-export function dryTrackDirtyTexture(): THREE.Texture {
-  const key = 'dry-track-dirty-v4';
+/** About 90 m per tile along the racing line. Paint pairs of worn tyre
+ * tracks, then the narrow darker ribs left by individual tread blocks. */
+export function rubberTexture(): THREE.Texture {
+  const key = 'braking-trails';
   const hit = cache.get(key);
   if (hit) return hit;
-  const { canvas, ctx } = makeCanvas(512);
+  const w = 512, h = 1024;
+  const { canvas, ctx } = makeCanvas(w, h);
   const rng = new Rng(1237);
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 512, 512);
-  const edge = ctx.createLinearGradient(0, 0, 512, 0);
-  edge.addColorStop(0, 'rgba(18,12,6,0.96)');
-  edge.addColorStop(0.10, 'rgba(18,12,6,0.82)');
-  edge.addColorStop(0.18, 'rgba(18,12,6,0.28)');
-  edge.addColorStop(0.26, 'rgba(18,12,6,0)');
-  edge.addColorStop(0.5, 'rgba(0,0,0,0)');
-  edge.addColorStop(0.88, 'rgba(0,0,0,0)');
-  edge.addColorStop(0.74, 'rgba(18,12,6,0)');
-  edge.addColorStop(0.82, 'rgba(18,12,6,0.28)');
-  edge.addColorStop(0.90, 'rgba(18,12,6,0.82)');
-  edge.addColorStop(1, 'rgba(18,12,6,0.96)');
-  ctx.fillStyle = edge;
-  ctx.fillRect(0, 0, 512, 512);
-  // Wheel ruts: dry dust collects there too, so the band is wider and
-  // slightly stronger than the shoulder falloff.
-  for (const cx of [154, 358]) {
-    const band = ctx.createLinearGradient(cx - 74, 0, cx + 74, 0);
-    band.addColorStop(0, 'rgba(0,0,0,0)');
-    band.addColorStop(0.5, 'rgba(20,14,8,0.96)');
-    band.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = band;
-    ctx.fillRect(cx - 74, 0, 148, 512);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 44; i++) {
+    const x = w * .5 + (rng.next() + rng.next() - 1) * 136;
+    const y = rng.range(0, h);
+    const length = rng.range(80, 580);
+    const drift = rng.range(-27, 27);
+    const bend = rng.range(-18, 18);
+    const width = rng.range(8, 15);
+    const opacity = rng.range(.06, .33);
+    for (const sign of [-1, 1]) {
+      const axle = x + sign * 40;
+      for (let stripe = 0; stripe < 5; stripe++) {
+        const u = axle + (stripe ? (stripe - 2.5) * width * .26 : 0);
+        ctx.lineWidth = stripe ? rng.range(.6, 2.4) : width;
+        const alpha = opacity * (stripe ? .53 : 1);
+        for (const start of y + length > h ? [y - h, y] : [y]) {
+          const fade = ctx.createLinearGradient(0, start, 0, start + length);
+          fade.addColorStop(0, '#fff0');
+          fade.addColorStop(.24, 'rgba(255,255,255,' + alpha + ')');
+          fade.addColorStop(.72, 'rgba(255,255,255,' + alpha * .84 + ')');
+          fade.addColorStop(1, '#fff0');
+          ctx.strokeStyle = fade;
+          ctx.beginPath();
+          ctx.moveTo(u, start);
+          ctx.quadraticCurveTo(u + bend, start + length * .5, u + drift, start + length);
+          ctx.stroke();
+        }
+      }
+    }
   }
-  for (let i = 0; i < 90; i++) {
-    const x = rng.range(0, 512), y = rng.range(0, 512), l = rng.range(60, 300);
-    // Keep the middle of the lanes relatively clean so the dirt reads at the edges and in the ruts.
-    const centre = 1 - Math.min(1, Math.abs(x - 256) / 190);
-    ctx.strokeStyle = `rgba(24,17,10,${rng.range(0.10, 0.32) * (1 - .75 * centre)})`;
-    ctx.lineWidth = rng.range(2, 9);
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + rng.range(-8, 8), y + l);
-    ctx.stroke();
-  }
-  // Dust drifts ALONG the road, so the stains are stretched in V. Round blobs
-  // read as camouflage patches every 16 m of tarmac.
-  for (let i = 0; i < 34; i++) {
-    const x = rng.range(0, 512), y = rng.range(0, 512), r = rng.range(14, 46);
-    const centre = 1 - Math.min(1, Math.abs(x - 256) / 190);
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(1, rng.range(2.4, 4.6));
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-    g.addColorStop(0, `rgba(26,19,11,${rng.range(0.14, 0.3) * (1 - .7 * centre)})`);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
-  grain(ctx, 512, 512, rng, 14);
   const tex = finish(canvas, key);
   tex.colorSpace = THREE.NoColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
+
 export function kerbTexture(a: number, b: number): THREE.Texture {
   const key = `kerbs-${a}-${b}`;
   const hit = cache.get(key);
@@ -909,100 +897,52 @@ export function windowsTexture(base: number, lit: number, seed = 5, variant = 0,
   return finish(canvas, key);
 }
 
-/**
- * Race livery painted on a canvas: diagonal stripes, sponsor panels,
- * a big door number and small logos. Applied as a decal skin over the
- * body colour so cars are never plain single-colour.
- */
-export function liveryTexture(body: number, accent: number, number: number, seed = 1): THREE.Texture {
-  const key = `livery-${body}-${accent}-${number}-${seed}`;
-  const hit = cache.get(key);
-  if (hit) return hit;
-  const w = 1024, h = 256;
-  const { canvas, ctx } = makeCanvas(w, h);
-  const rng = new Rng(seed * 31337 + number);
+/** Transparent ink so repainting never introduces a flat rectangle over
+ * the curved door. The canvas is shared by every colour of this model. */
+export function liveryTexture(number: number): THREE.Texture {
+  const key = 'rs-door-' + number;
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const { canvas, ctx } = makeCanvas(1024, 192);
+  ctx.fillStyle = '#b8101c';
+  ctx.fillRect(0, 68, 1024, 103);
+  ctx.fillStyle = '#13171d';
+  ctx.fillRect(0, 178, 1024, 12);
+  ctx.fillRect(0, 55, 1024, 6);
+  ctx.font = 'italic 900 142px Arial, sans-serif';
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = '#ffffff';
+  ctx.strokeText?.('VIPR GT', 165, 141);
+  ctx.fillText('VIPR GT', 165, 141);
+  ctx.font = 'italic 900 80px Arial, sans-serif';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(String(number), 848, 149);
+  return finish(canvas, key, false);
+}
 
-  // Base: body colour with a soft vertical shade.
-  ctx.fillStyle = toCss(body);
-  ctx.fillRect(0, 0, w, h);
-  const shade = ctx.createLinearGradient(0, 0, 0, h);
-  shade.addColorStop(0, 'rgba(255,255,255,0.10)');
-  shade.addColorStop(0.55, 'rgba(0,0,0,0)');
-  shade.addColorStop(1, 'rgba(0,0,0,0.22)');
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, w, h);
-
-  // Diagonal accent slashes along the side.
-  ctx.fillStyle = toCss(accent);
-  ctx.globalAlpha = 0.95;
-  ctx.beginPath();
-  ctx.moveTo(w * 0.06, h); ctx.lineTo(w * 0.44, 0); ctx.lineTo(w * 0.56, 0); ctx.lineTo(w * 0.18, h);
-  ctx.closePath(); ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(w * 0.2, h); ctx.lineTo(w * 0.58, 0); ctx.lineTo(w * 0.63, 0); ctx.lineTo(w * 0.25, h);
-  ctx.closePath(); ctx.fill();
-  ctx.globalAlpha = 0.75;
-  ctx.beginPath();
-  ctx.moveTo(w * 0.62, h); ctx.lineTo(w * 0.84, 0); ctx.lineTo(w * 0.9, 0); ctx.lineTo(w * 0.68, h);
-  ctx.closePath(); ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // White sponsor panel with dark text bars (no font risk: blocks + letters).
-  ctx.fillStyle = '#f2f5f8';
-  ctx.fillRect(w * 0.66, h * 0.14, w * 0.3, h * 0.3);
-  ctx.fillStyle = toCss(accent);
-  ctx.fillRect(w * 0.68, h * 0.18, w * 0.16, 14);
-  ctx.fillRect(w * 0.68, h * 0.18 + 24, w * 0.11, 14);
-  ctx.fillRect(w * 0.68, h * 0.18 + 48, w * 0.2, 10);
-  ctx.fillStyle = '#11141a';
-  ctx.fillRect(w * 0.88, h * 0.18, 26, 26);
-
-  // Fake sponsor stickers row along the bottom edge.
-  const stickers = ['#ff2e63', '#00f0ff', '#ffd23f', '#9d6bff', '#2ee6a8', '#f2f5f8'];
-  for (let i = 0; i < 6; i++) {
-    ctx.fillStyle = stickers[i % stickers.length];
-    ctx.fillRect(w * 0.08 + i * (w * 0.14), h * 0.82, w * 0.1, 16);
+/** Disc caps use radial UVs, so both faces share one drilled rotor. */
+export function brakeRotorTexture(): THREE.Texture {
+  const key = 'cross-drilled';
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const { canvas, ctx } = makeCanvas(256);
+  const rng = new Rng(50);
+  ctx.fillStyle = '#46494c';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let r = 58; r < 128; r++) {
+    ctx.strokeStyle = mix(0x788087, 0xe7e6dd, rng.next());
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(128, 128, r, 0, Math.PI * 2); ctx.stroke();
   }
-
-  // Big racing number in a white roundel on the door (right half).
-  const nx = w * 0.42, ny = h * 0.46;
-  ctx.fillStyle = '#f2f5f8';
-  ctx.beginPath();
-  ctx.arc(nx, ny, 58, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = toCss(accent);
-  ctx.lineWidth = 6;
-  ctx.stroke();
-  ctx.fillStyle = toCss(accent);
-  ctx.font = 'bold 92px Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(String(number), nx, ny + 4);
-
-  // Camber stripe near the rear.: thin accent line + checker squares.
-  ctx.fillStyle = toCss(accent);
-  ctx.fillRect(w * 0.86, 0, 10, h);
-  for (let i = 0; i < 8; i++) {
-    ctx.fillStyle = i % 2 ? '#11141a' : '#f2f5f8';
-    ctx.fillRect(w * 0.9 + (i % 2) * 12, Math.floor(i / 2) * 24, 12, 24);
-    ctx.fillStyle = i % 2 ? '#f2f5f8' : '#11141a';
-    ctx.fillRect(w * 0.9 + (1 - (i % 2)) * 12, Math.floor(i / 2) * 24, 12, 24);
+  ctx.fillStyle = '#161a20';
+  for (let i = 0; i < 21; i++) for (let j = 0; j < 3; j++) {
+    const a = i * Math.PI * 2 / 21 + j * .097;
+    const r = 74 + 18 * j;
+    ctx.beginPath();
+    ctx.arc(128 + r * Math.cos(a), 128 + r * Math.sin(a), 4, 0, Math.PI * 2);
+    ctx.fill();
   }
-
-  // Panel gaps: door outline + handle recess.
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(w * 0.34, h * 0.18, w * 0.3, h * 0.68);
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  ctx.fillRect(w * 0.56, h * 0.34, 34, 7);
-
-  grain(ctx, w, h, rng, 6);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 16;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  cache.set(key, tex);
-  return tex;
+  return finish(canvas, key, false);
 }
 
 /** Licence plate with a plate number in bold type. Drawn once per number. */
@@ -1398,27 +1338,38 @@ export function startLightsTexture(): THREE.Texture {
 
 /** One continuous vinyl along the concrete wall, in track metres. */
 export function sponsorTexture(): THREE.Texture {
-  const key = 'apex-trackside';
+  const key = 'sponsors-race';
   const hit = cache.get(key);
   if (hit) return hit;
   const { canvas, ctx } = makeCanvas(2048, 128);
   for (let i = 0; i < 4; i++) {
     const x = i * 512;
-    ctx.fillStyle = ['#b51622', '#b51622', '#edece5', '#13253a'][i];
+    ctx.fillStyle = ['#172333', '#e1e1dc', '#103154', '#b6161a'][i];
     ctx.fillRect(x, 0, 512, 128);
     ctx.save();
-    ctx.translate(x + 256, 67);
-    ctx.fillStyle = i === 2 ? '#0e2842' : '#fff';
-    ctx.font = 'italic 900 78px Arial, sans-serif';
+    ctx.translate(x + 256, 64);
+    ctx.fillStyle = i === 1 ? '#172233' : '#f5f4ed';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(i < 2 ? 'APEX' : 'VELOCITY', i < 2 ? 24 : 0, 0);
-    if (i < 2) {
-      for (let j = 0; j < 3; j++) {
-        const dx = -178 + j * 19;
+    if (i === 0) {
+      ctx.font = 'italic 900 60px Arial, sans-serif';
+      ctx.fillText('APEX', -28, -22);
+      ctx.font = 'italic 900 45px Arial, sans-serif';
+      ctx.fillText('VELOCITY', 17, 26);
+      ctx.fillStyle = '#e1302a';
+      for (let j = 0; j < 2; j++) {
+        const dx = 61 + j * 18;
         ctx.beginPath();
-        ctx.moveTo(dx, 24); ctx.lineTo(dx + 26, -31);
-        ctx.lineTo(dx + 39, -31); ctx.lineTo(dx + 13, 24); ctx.fill();
+        ctx.moveTo(dx, -4); ctx.lineTo(dx + 35, -45);
+        ctx.lineTo(dx + 48, -45); ctx.lineTo(dx + 13, -4); ctx.fill();
+      }
+    } else {
+      ctx.font = i === 3 ? 'italic 900 69px Arial, sans-serif' : 'italic 900 59px Arial, sans-serif';
+      ctx.fillText(['','NEXTRON','VORTEX','RIVET'][i], 0, i === 2 ? -13 : 0);
+      if (i === 2) {
+        ctx.font = 'bold 22px Arial, sans-serif';
+        ctx.fillStyle = '#87d7ee';
+        ctx.fillText('E N E R G Y', 18, 30);
       }
     }
     ctx.restore();
@@ -1486,47 +1437,82 @@ export function pineTexture(): THREE.Texture {
 }
 
 /** Textured seating rake. Rows share one atlas, including breaks for aisles. */
+/** Alpha-cut upright rows. Leave space between heads for the row behind. */
 export function spectatorsTexture(): THREE.Texture {
-  const key = 'spectators';
+  const key = 'crowd-rows';
   const hit = cache.get(key);
   if (hit) return hit;
-  const { canvas, ctx } = makeCanvas(1024, 512);
+  const { canvas, ctx } = makeCanvas(1536, 1024);
   const rng = new Rng(9357);
-  ctx.fillStyle = '#28333a';
-  ctx.fillRect(0, 0, 1024, 512);
-  for (let row = 0; row < 12; row++) {
-    const y = row * 42;
-    ctx.fillStyle = '#7b7c77';
-    ctx.fillRect(0, y + 26, 1024, 15);
-    ctx.fillStyle = '#c9bfb1';
-    ctx.fillRect(0, y + 26, 1024, 3);
+  const ellipse = (x: number, y: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.ellipse(x,y,w,h,0,0,2*Math.PI); ctx.fill();
+  };
+  for (let row = 0; row < 8; row++) {
+    const y = row * 128;
+    ctx.fillStyle = '#141d28';
+    ctx.fillRect(0, y + 94, 1536, 34);
     for (let seat = 0; seat < 32; seat++) {
-      if (seat % 16 < 2) continue;
-      const x = seat * 32 + 16 + rng.range(-3,3);
-      ctx.fillStyle = row < 6 ? '#274665' : '#5e7993';
-      ctx.fillRect(x - 15, y + 11, 30, 28);
-      if (rng.chance(.12)) continue;
-      const top = y + rng.range(3, 10);
-      ctx.fillStyle = rng.pick(['#c18963','#eabda1','#875743','#c9a388']);
-      ctx.beginPath();
-      ctx.arc(x, top + 5, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = rng.pick(['#202533','#564837','#1d1b18','#e2dfd5','#bd3324']);
-      ctx.fillRect(x - 7, top - 2, 14, 5);
-      ctx.fillStyle = rng.pick(['#eeedda','#365983','#811e23','#e1b254','#dc3716','#c8d6e0','#1b3653','#272629']);
-      ctx.fillRect(x - 10, top + 11, 20, 17);
-      ctx.fillRect(x - 13, top + 13, 26, 9);
-      ctx.fillStyle = '#192632';
-      ctx.fillRect(x - 9, top + 28, 17, 7);
+      if (seat % 16 === 0) continue;
+      const x = seat * 48 + 23 + rng.range(-4, 4);
+      const shirt = rng.pick(['#bac8cf','#293445','#a73b2d','#e4c990','#1e394a','#597295','#ede8da','#302932','#a1b6bb','#335079']);
+      const skin = rng.pick(['#aa7153','#d6ae88','#82543f','#d69371']);
+      const hair = rng.pick(['#272421','#534236','#181b21','#d1b588']);
+      ctx.fillStyle = '#233650';
+      ctx.fillRect(x-21, y+65, 43, 61);
+      if (rng.chance(.08)) continue;
+      const top = y + rng.range(14,32);
+      ellipse(x,top+57,21,32,shirt);
+      ellipse(x-10,top+83,9,21,'#19212c');
+      ellipse(x+10,top+83,9,21,'#222f3a');
+      ellipse(x,top+24,6,9,skin);
+      ellipse(x,top+13,11,14,skin);
+      ellipse(x-1,top+4,12,7,hair);
+      if (rng.chance(.36)) {
+        const cap = rng.pick(['#dfd5ba','#b62212','#314f7d','#151c26']);
+        ellipse(x,top+3,12,8,cap);
+        ellipse(x+3,top+8,15,2,cap);
+      }
+      if (rng.chance(.55)) {
+        ctx.fillStyle = '#15181e'; ctx.fillRect(x-10,top+10,20,5);
+      }
+      for (const sign of [-1,1]) {
+        const raised = rng.chance(.075);
+        ctx.strokeStyle = skin; ctx.lineWidth = 6;
+        ctx.beginPath(); ctx.moveTo(x + sign*16, top+47);
+        ctx.lineTo(x + sign*19, top + (raised ? 19 : 66));
+        ctx.lineTo(x + sign*(raised ? 24 : 6), top + (raised ? -6 : 72)); ctx.stroke();
+        ellipse(x + sign*16,top+39,6,10,shirt);
+      }
+      ctx.fillStyle = '#07112532'; ctx.fillRect(x - 15, top + 48, 9, 20);
     }
   }
-  const shade = ctx.createLinearGradient(0, 0, 0, 512);
-  shade.addColorStop(0, '#070f25bc');
-  shade.addColorStop(.58, '#040d2433');
-  shade.addColorStop(1, '#0919320a');
-  ctx.fillStyle = shade;
-  ctx.fillRect(0, 0, 1024, 512);
-  grain(ctx, 1024, 512, rng, 18);
+  return finish(canvas, key);
+}
+
+/** Guardrail profile in U, repeated along the rail in V. */
+export function railTexture(): THREE.Texture {
+  const key = 'armco';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const {canvas, ctx} = makeCanvas(256, 512);
+  ctx.fillStyle = '#343934';
+  ctx.fillRect(0, 0, 256, 512);
+  for (let rail = 0; rail < 3; rail++) {
+    const x = 43 + rail * 71;
+    const g = ctx.createLinearGradient(x, 0, x + 70, 0);
+    for (const [at, color] of [[0,'#2d3641'], [.18,'#8e9ba8'], [.32,'#dfe3e1'],
+      [.42,'#58636e'], [.61,'#757e82'], [.85,'#d3d9df'], [1,'#646971']] as const) {
+      g.addColorStop(at,color);
+    }
+    ctx.fillStyle = g; ctx.fillRect(x, 0, 70, 512);
+    for (const y of [16, 236, 273, 493]) for (const offset of [17, 47]) {
+      ctx.fillStyle = '#253343'; ctx.fillRect(x + offset, y, 6, 6);
+      ctx.fillStyle = '#decfc1'; ctx.fillRect(x + offset + 2, y + 1, 4, 4);
+    }
+  }
+  ctx.fillStyle = '#10172299'; ctx.fillRect(0, 251, 256, 4);
+  grain(ctx, 256, 512, new Rng(789), 12);
   return finish(canvas, key);
 }
 

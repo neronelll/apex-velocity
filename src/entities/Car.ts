@@ -287,7 +287,7 @@ export class Car implements Vehicle {
       const flash = sim.telemetry.contactFlash;
       for (const bl of this.model.brakeLights) {
         const mat = bl.material as THREE.MeshBasicMaterial;
-        mat.color.setRGB(0.5 + flash * 1.2, 0.1 + flash * 1.6, 0.12 + flash * 1.6);
+        mat.color.setRGB(1.2 + flash * 2.4, .024 + flash * .15, .03 + flash * .05);
       }
     }
     // Headlights: steady HDR so bloom catches them at night/golden hour.

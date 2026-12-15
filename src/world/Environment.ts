@@ -1,3 +1,4 @@
+import { sandstoneGeometry, sandstoneMaterial } from './Rock';
 import { buildPaddock, buildWoodland } from './Paddock';
 import { Trackside, clearOfRoad } from './Trackside';
 import { buildCoast } from './Coast';
@@ -83,17 +84,16 @@ export class Environment {
     }
 
     // ---------- lights ----------
-    this.hemi = new THREE.HemisphereLight(theme.night ? 0x7d8cff : 0xcfe6ff, theme.ground, theme.night ? 1.3 : 1.0);
+    this.hemi = new THREE.HemisphereLight(theme.night ? 0x7d8cff : 0xcfe6ff, theme.ground, theme.night ? 1.3 : .86);
     this.group.add(this.hemi);
 
-    this.ambient = new THREE.AmbientLight(theme.night ? 0xaab6d8 : 0xffffff, theme.night ? 0.55 : 0.32);
+    this.ambient = new THREE.AmbientLight(theme.night ? 0xaab6d8 : 0xffffff, theme.night ? 0.55 : 0.22);
     this.group.add(this.ambient);
 
     this.sun = new THREE.DirectionalLight(theme.night ? 0xbcd0ff : 0xfff1d8, theme.night ? 1.7 : 4.1);
     this.sun.castShadow = true;
-    // 1024^2 over the 92 m span (~9 cm texels): the 12-tap PCFSoft kernel
-    // keeps car shadows smooth at screen sizes, while the depth texture
-    // drops from 16 MB to 4 MB (cache + every-2nd-frame re-render cost).
+    // Medium starts with a 92 m span at ~9 cm per texel. Game applies
+    // the selected preset after construction and on every track change.
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 260;
@@ -120,7 +120,7 @@ export class Environment {
 
     if (!theme.night) {
       // Bright tracks get a soft fill from the opposite side.
-      const fill = new THREE.DirectionalLight(0xbfd8ff, 0.7);
+      const fill = new THREE.DirectionalLight(0xcbdfff, 0.48);
       fill.position.set(-80, 60, -90);
       this.group.add(fill);
     }
@@ -209,33 +209,12 @@ export class Environment {
 
     // ---------- canyon walls ----------
     if (decor === 'canyon') {
-      // Continuous rings give the mesas sharp strata and undercut ledges.
-      const wallGeo = new THREE.CylinderGeometry(1, 1, 12, 14, 9);
-      const verts=wallGeo.getAttribute('position');
-      const tones:number[]=[];
-      const widths=[.72,.80,.77,.86,.93,.87,1.04,1.19,1.33,1.52];
-      const strata=[0xd79257,0xb56239,0x964523,0x632f23,0xba6744,0xb5734b,0x874125,0x9b5439,0xc17b4a,0x7d4631];
-      for(let i=0;i<verts.count;i++) {
-        const x=verts.getX(i), y=verts.getY(i), z=verts.getZ(i);
-        const ring=Math.round((6-y)*.75);
-        const a=Math.atan2(z,x);
-        const f=widths[ring]*(.87+.09*Math.sin(3*a)+.06*Math.sin(5*a));
-        const elevation=[6,5.63,5.32,3.8,3.42,3.23,1.62,.45,-1,-6][ring];
-        verts.setXYZ(i,x*f,elevation+.11*Math.cos(3*a)+.19*x,z*f);
-        const col=new THREE.Color(strata[ring]);
-        tones.push(col.r,col.g,col.b);
-      }
-      wallGeo.setAttribute('color',new THREE.Float32BufferAttribute(tones,3));
-      const wallMat = new THREE.MeshStandardMaterial({ vertexColors:true, roughness: 1, flatShading: true });
-      const stone=concreteTexture(0xead8c8,39);
-      stone.repeat.set(5,3);
-      wallMat.map=stone;
-      const walls = new THREE.InstancedMesh(wallGeo, wallMat, 90);
+      const walls = new THREE.InstancedMesh(sandstoneGeometry(), sandstoneMaterial(), 90);
       walls.name='sandstone';
       walls.castShadow=walls.receiveShadow=true;
       this.scatter(walls, track, rng, 90, (_pos, scale) => {
         const s = scale * rng.range(7, 22);
-        return { scale: new THREE.Vector3(s, rng.range(1.8,7.5), s*rng.range(.57,1.3)), rotY: rng.range(0, 6.28), tilt: 0 };
+        return { scale: new THREE.Vector3(s, rng.range(1.4,6.5), s*rng.range(.57,1.3)), rotY: rng.range(0, 6.28), tilt: 0 };
       });
       this.group.add(walls);
     }

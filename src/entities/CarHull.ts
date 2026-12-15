@@ -132,61 +132,91 @@ export function hullHalfWidthAt(m: HullMetrics, z: number): number {
 
 /** Closed lofted body with wheel-arch cutouts carved into the lower sides. */
 export function buildHullGeometry(m: HullMetrics, wedge: number, rings: number, samples: number): THREE.BufferGeometry {
-  const { L, beltY, baseY, xCut } = m;
-  const p = THREE.MathUtils.lerp(3.9, 4.8, wedge);
-  const zs: number[] = [];
-  for (let i = 0; i < rings; i++) zs.push(-L + (2 * L * i) / (rings - 1));
+  const { L, baseY, xCut, wr } = m;
+  const exponent = 2 / THREE.MathUtils.lerp(3.9, 4.8, wedge);
   const sides = samples * 2;
   const pos: number[] = [];
   const uv: number[] = [];
   const idx: number[] = [];
-  const sList: number[] = [];
-  for (let k = 0; k < samples; k++) sList.push(1 - (2 * k) / (samples - 1)); // +1 -> -1
-
-  for (let i = 0; i < rings; i++) {
-    const z = zs[i];
-    const topY = Math.max(bodyTopAt(m, wedge, z), baseY + 0.08);
+  // Add rings at the arch tangents. Uniform Z steps alone leave a diagonal
+  // cut through each tyre at the ends of the wheel opening.
+  const stations = Array.from({length: rings}, (_, i) => (2 * i / (rings - 1) - 1) * L);
+  for (const axle of [m.zF, m.zR]) {
+    for (const sign of [-1, 1]) {
+      for (const fraction of [.86, .96, .998, 1.012]) {
+        const z = axle + sign * m.archR * fraction;
+        if (stations.every(v => Math.abs(z - v) > .003)) stations.push(z);
+      }
+    }
+  }
+  stations.sort((a,b) => a - b);
+  const signedPower = (x: number) => Math.sign(x) * Math.abs(x) ** exponent;
+  for (const z of stations) {
+    const top = bodyTopAt(m, wedge, z);
     const halfW = halfWidthAt(m, z);
     const lift = archLiftAt(m, z);
-    const cy = (baseY + topY) / 2;
-    const hh = (topY - baseY) / 2;
-    const point = (s: number, top: boolean): [number, number] => {
-      const x = s * halfW;
-      const f = Math.max(0, 1 - Math.abs(s) ** p) ** (1 / p);
-      const rawTop = cy + hh * f;
-      const rawBot = cy - hh * f;
-      const inArch = Math.abs(x) >= xCut && lift > baseY;
-      const bot = inArch ? Math.max(rawBot, lift) : rawBot;
-      const minThick = 0.014;
-      const topYv = top ? Math.max(rawTop, bot + minThick) : bot;
-      return [x, topYv];
-    };
-    for (let k = 0; k < samples; k++) {
-      const [x, y] = point(sList[k], true);
-      pos.push(x, y, z);
-      uv.push(k / (samples - 1), i / (rings - 1));
-    }
-    // Bottom chain from -halfW back to +halfW.
-    for (let k = samples - 1; k >= 0; k--) {
-      const [x, y] = point(sList[k], false);
-      pos.push(x, y, z);
-      uv.push(k / (samples - 1), i / (rings - 1));
-    }
-  }
-  for (let i = 1; i < rings; i++) {
+    const hh = (top - baseY) * .5;
+    const cy = top - hh;
+    // More samples near the shoulder and sill, so reflections roll smoothly
+    // around the side even at the reduced rival tessellation.
     for (let j = 0; j < sides; j++) {
-      const a = i * sides + j;
-      const b = i * sides + ((j + 1) % sides);
-      idx.push(a - sides, b - sides, a, b - sides, b, a);
+      const theta = j * Math.PI / samples;
+      const u = signedPower(Math.cos(theta));
+      const v = signedPower(Math.sin(theta));
+      const x = halfW * u;
+      let y = cy + hh * v;
+      const outer = THREE.MathUtils.smoothstep(Math.abs(x), xCut - .045, xCut + .03);
+      if (lift > baseY && outer > 0) {
+        const arch = Math.max(y, lift + .017 * (1 + v));
+        y = THREE.MathUtils.lerp(y, arch, outer);
+      }
+      // The upper edges of the wings stand clear of the bonnet.
+      const crown = Math.exp(-(((Math.abs(u) - .74) / .205) ** 2));
+      const axle = Math.min(Math.abs(z - m.zF), Math.abs(z - m.zR));
+      y += .047 * crown * Math.max(v, 0) * Math.exp(-((axle / (wr * 1.6)) ** 2));
+      const end = THREE.MathUtils.smoothstep(Math.abs(z) / L, .84, 1);
+      const setback = .024 + .096 * u ** 4 + .036 * v ** 6;
+      pos.push(x, y, z - Math.sign(z) * end * setback);
+      uv.push(j / sides, (z + L) / (2 * L));
     }
   }
-  // End caps.
-  for (let j = 1; j < sides - 1; j++) idx.push(0, j + 1, j);
-  const last = (rings - 1) * sides;
-  for (let j = 1; j < sides - 1; j++) idx.push(last, last + j, last + j + 1);
+  const join = (first: number, next: number) => {
+    for (let j = 0; j < sides; j++) {
+      const k = (j + 1) % sides;
+      idx.push(first + j, first + k, next + j, first + k, next + k, next + j);
+    }
+  };
+  for (let i = 1; i < stations.length; i++) join((i - 1) * sides, i * sides);
 
-  // Duplicate one seam vertex with a matching normal (the same welded-seam
-  // topology as a UV-split shell) so seam-normal audits can exercise it.
+  // Rounded shoulders and a crowned bumper. A single flat triangle fan
+  // stretching from one corner used to pull the normals across the tail.
+  for (const sign of [-1, 1]) {
+    const rim = sign < 0 ? 0 : (stations.length - 1) * sides;
+    const cy = (bodyTopAt(m, wedge, sign * L) + baseY) * .5;
+    let previous = rim;
+    for (const [width, height] of [[.978, .93], [.91, .75], [.68, .47]]) {
+      const start = pos.length / 3;
+      for (let j = 0; j < sides; j++) {
+        const k = (rim + j) * 3;
+        const x = pos[k] * width;
+        const y = cy + (pos[k + 1] - cy) * height;
+        const recess = .088 * (x / m.W) ** 4 + .03 * height ** 6;
+        pos.push(x, y, sign * (L - recess));
+        uv.push(.5 + x / (2 * m.W), y);
+      }
+      if (sign > 0) join(previous, start);
+      else join(start, previous);
+      previous = start;
+    }
+    const center = pos.length / 3;
+    pos.push(0, cy, sign * L);
+    uv.push(.5, .5);
+    for (let j = 0; j < sides; j++) {
+      const a = previous + j, b = previous + ((j + 1) % sides);
+      if (sign > 0) idx.push(a, b, center);
+      else idx.push(b, a, center);
+    }
+  }
   pos.push(pos[0], pos[1], pos[2]);
   uv.push(uv[0], uv[1]);
 
@@ -216,12 +246,12 @@ export function canopyMetrics(m: HullMetrics, shape: {
   L: number; W: number; cabinLength: number; cabinHeight: number; cabinOffset: number; blockiness: number;
 }): CanopyMetrics {
   const zC = shape.cabinOffset * shape.L;
-  const halfLen = shape.L * shape.cabinLength * 0.92;
+  const halfLen = shape.L * Math.min(.69, shape.cabinLength * 1.13);
   const cabinHeight = shape.cabinHeight * 0.92;
   const yBase = m.beltY - 0.018;
   const yPeak = m.beltY + cabinHeight * 0.97;
-  const roofFront = 0.36;
-  const roofRear = -0.46;
+  const roofFront = 0.23;
+  const roofRear = -0.32;
   const roofTaper = THREE.MathUtils.lerp(0.68, 0.84, shape.blockiness);
   return { zC, halfLen, yBase, yPeak, roofFront, roofRear, roofTaper, wedge: shape.blockiness, m };
 }
@@ -343,8 +373,8 @@ export function buildRoofGeometry(c: CanopyMetrics, rings: number, cols: number)
         const a = base + (i - 1) * cols + j;
         const b = base + i * cols + j;
         const c1 = a + 1, d = b + 1;
-        if (outer) idx.push(a, c1, b, c1, d, b);
-        else idx.push(a, b, c1, c1, b, d);
+        if (outer) idx.push(a, b, c1, c1, b, d);
+        else idx.push(a, c1, b, c1, d, b);
       }
     }
   };
@@ -361,8 +391,8 @@ export function buildRoofGeometry(c: CanopyMetrics, rings: number, cols: number)
       const b = outerBase + i * cols + j;
       const c1 = innerBase + (i - 1) * cols + j;
       const d = innerBase + i * cols + j;
-      if (j === 0) idx.push(a, b, c1, b, d, c1);
-      else idx.push(a, c1, b, b, c1, d);
+      if (j === 0) idx.push(a, c1, b, b, c1, d);
+      else idx.push(a, b, c1, b, d, c1);
     }
   }
   for (let j = 0; j < cols - 1; j++) {

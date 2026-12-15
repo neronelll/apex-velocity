@@ -289,7 +289,7 @@ export const emptyStats = (): PlayerStats => ({
 });
 
 export const defaultSettings = (): GameSettings => ({
-  quality: 'auto', autoGas: true, steeringAssist: true, brakeAssist: 'high', assistProfile: 'comfort',
+  quality: 'high', autoGas: true, steeringAssist: true, brakeAssist: 'high', assistProfile: 'comfort',
   ghost: true,
   speedFx: true,
   showFps: false,

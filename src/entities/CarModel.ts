@@ -10,22 +10,8 @@ import { buildPrototype, isOpenWheel } from './Prototype';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarSpec } from '../types';
 import { buildCarExport, type CarExport } from '../data/car-export';
-import { carbonTexture, liveryTexture, plateTexture, radiatorTexture, tyreTexture } from '../world/Textures';
+import { carbonTexture, tyreTexture, brakeRotorTexture } from '../world/Textures';
 import { buildBodyKit } from './CarBodyKit';
-
-/** Sweep a narrow trim piece over the curved tail. All lenses share the
- * same crown so the running light remains continuous in a three-quarter view. */
-function tailBand(halfWidth: number, x0: number, x1: number, height: number, depth: number): THREE.BoxGeometry {
-  const geo = new THREE.BoxGeometry((x1 - x0) * halfWidth, height, 0.024, 24, 1, 1);
-  const pos = geo.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i) + (x1 + x0) * 0.5 * halfWidth;
-    const edge = x / halfWidth;
-    pos.setXYZ(i, x, pos.getY(i) + 0.095 * edge ** 6, pos.getZ(i) + depth + 0.21 * edge ** 4);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
 
 /**
  * Rounded box: a segmented BoxGeometry whose vertices are pulled toward the
@@ -175,7 +161,7 @@ function getShapeGeometryCache(
     sidewall: makeWheelGeometry(wr, wheelSegments, 0.985, 0.272),
     rim: makeWheelGeometry(wr, rimSegments, 0.70, 0.28),
     disc: makeWheelGeometry(wr, discSegments, 0.50, 0.05),
-    lip: new THREE.TorusGeometry(wr * 0.70, 0.018, 6, lipSegments),
+    lip: new THREE.TorusGeometry(wr * 0.70, 0.009, 6, lipSegments),
   };
   for (const geo of [cache.wheel, cache.sidewall, cache.rim, cache.disc, cache.lip]) {
     geo.userData.sharedGeometry = true;
@@ -205,7 +191,9 @@ export type CarDetail = 'high' | 'low' | 'far';
 
 export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {}): CarModel {
   const detail = opts.detail ?? 'high';
-  const shape = spec.shape;
+  // Keep the visual package separate from the handling model. hasSpoiler
+  // on the simulation spec also controls downforce.
+  const shape = spec.id === 'vipr' ? { ...spec.shape, hasSpoiler: true, spoilerHeight: .35 } : spec.shape;
   const group = new THREE.Group();
   // Standard export contract (07.03): every builder names its nodes after
   // it, so garage and track builds resolve wheels/lights/livery identically.
@@ -231,11 +219,11 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
   const hi = detail === 'high';
   const bodyMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({
-        color: spec.bodyColor, roughness: 0.22, metalness: 0.05,
-        clearcoat: 1, clearcoatRoughness: 0.025, envMapIntensity: 1.55, flatShading: false,
+        color: spec.bodyColor, roughness: 0.28, metalness: 0.39,
+        clearcoat: 1, clearcoatRoughness: 0.078, envMapIntensity: 1.18, flatShading: false,
         specularIntensity: 1.0,
       })
-    : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.28, metalness: 0.12, envMapIntensity: 1.3 });
+    : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.24, metalness: 0.35, envMapIntensity: 1.12 });
   const darkMat = new THREE.MeshStandardMaterial({ color: spec.accentColor, roughness: 0.7, metalness: 0.35 });
   const carbonMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({
@@ -247,23 +235,22 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
   const glassMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({
         color: 0x0d1a28, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.015,
-        transparent: true, opacity: 0.82, envMapIntensity: 2.1,
+        transparent: true, opacity: 0.92, envMapIntensity: 1.24,
       })
-    : new THREE.MeshStandardMaterial({ color: 0x0d1a28, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.78, envMapIntensity: 1.6 });
+    : new THREE.MeshStandardMaterial({ color: 0x0d1a28, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.89, envMapIntensity: 1.08 });
   const tireTex = tyreTexture();
   const tireMat = new THREE.MeshStandardMaterial({ map: tireTex, color: 0x70767d, roughness: 0.9, metalness: 0 });
-  const rubber = new THREE.MeshStandardMaterial({color: 0x181a1d, roughness: .9});
+  const rubber = new THREE.MeshStandardMaterial({color: 0x121418, roughness: .86});
   const rimMat = new THREE.MeshStandardMaterial({
     color: 0x2f343c,
     roughness: 0.26,
     metalness: 1,
     envMapIntensity: 1.5,
   });
-  const steelRim = new THREE.MeshStandardMaterial({ color: 0xb9c2cb, metalness: 0.95, roughness: 0.22, envMapIntensity: 1.5 });
-  const discMat = new THREE.MeshStandardMaterial({ color: 0x5c656f, roughness: 0.36, metalness: 0.95, envMapIntensity: 0.9 });
+  const steelRim = new THREE.MeshStandardMaterial({ color: 0x767d85, metalness: 0.88, roughness: 0.26, envMapIntensity: 1.18 });
+  const discMat = new THREE.MeshStandardMaterial({ map: hi ? brakeRotorTexture() : null, color: 0xb7bdc0, roughness: .48, metalness: .66, envMapIntensity: .65 });
   const caliperMat = new THREE.MeshStandardMaterial({
-    color: spec.bodyColor, roughness: 0.35, metalness: 0.35,
-    emissive: new THREE.Color(spec.bodyColor).multiplyScalar(0.4),
+    color: 0xd3170b, roughness: .32, metalness: .28,
   });
 
   const L = shape.length;
@@ -357,7 +344,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
     nameNode('light-brake-center', thirdBrake);
   } else {
     const kitMats = { bodyMat, darkMat, carbonMat, chromeMat, glassMat };
-    const kit = buildBodyKit(group, detail, spec, hi, kitMats, nameNode, headLights, brakeLights);
+    const kit = buildBodyKit(group, detail, { ...spec, shape }, hi, kitMats, nameNode, headLights, brakeLights);
     bodyHull = kit.hull;
   }
 
@@ -380,7 +367,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
   ];
 
   // Twin-spoke layout: 5 wide spokes, each split into two thin arms.
-  const spokeGeo = new THREE.BoxGeometry(.022, wr * .52, .022);
+  const spokeGeo = new THREE.BoxGeometry(.018, wr * .57, .017);
   const hubGeo = new THREE.CylinderGeometry(wr * 0.145, wr * 0.145, 0.036, 14);
   hubGeo.rotateZ(Math.PI / 2);
   const discGeo = geometryCache.disc;
@@ -411,7 +398,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
       // Build low-detail star explicitly (rotating each arm radially).
       const lowSpokes: THREE.BufferGeometry[] = [];
       for (let n = 0; n < 5; n++) {
-        const a = n * Math.PI * .2;
+        const a = n * Math.PI * .4;
         lowSpokes.push(transformed(
           new THREE.BoxGeometry(.016, wr * .54, .024),
           Math.sign(x) * .146, Math.cos(a) * wr * .4, Math.sin(a) * wr * .4,
@@ -434,8 +421,8 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
       disc.scale.x = .1;
       disc.position.x = outer * .143;
       spin.add(disc);
-      const caliper = new THREE.Mesh(new THREE.BoxGeometry(.045, wr * .28, .065), caliperMat);
-      caliper.position.set(spin.position.x + outer * .13, wr * .04, -wr * .3);
+      const caliper = new THREE.Mesh(new THREE.BoxGeometry(.022, wr * .46, .084), caliperMat);
+      caliper.position.set(spin.position.x + outer * .149, wr * .04, -wr * .39);
       pivot.add(caliper);
       // Rim barrel + 5 twin spokes + hub + lugs (outer face, proud of the tyre).
       const rim = new THREE.Mesh(rimGeo, rimMat);
@@ -444,28 +431,28 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
       const lipGeo = geometryCache.lip;
       const lip = new THREE.Mesh(lipGeo, steelRim);
       lip.rotation.y = Math.PI / 2;
-      lip.position.x = outer * 0.145;
+      lip.position.x = outer * 0.17;
       spin.add(lip);
       for (let s = 0; s < 5; s++) {
         const a = (s / 5) * Math.PI * 2;
         for (const tilt of [-0.15, 0.15]) {
           const spoke = new THREE.Mesh(spokeGeo, steelRim);
-          spoke.position.set(outer * 0.15, Math.cos(a + tilt * 0.35) * wr * 0.39, Math.sin(a + tilt * 0.35) * wr * 0.39);
-          spoke.rotation.x = a + tilt * 1.5;
+          spoke.position.set(outer * 0.172, Math.cos(a + tilt) * wr * 0.40, Math.sin(a + tilt) * wr * 0.40);
+          spoke.rotation.x = a + tilt * 1.72;
           spin.add(spoke);
         }
       }
       const hub = new THREE.Mesh(hubGeo, steelRim);
-      hub.position.x = outer * 0.153;
+      hub.position.x = outer * 0.17;
       spin.add(hub);
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(wr * 0.07, wr * 0.07, 0.02, 12), rimMat);
       cap.rotation.z = Math.PI / 2;
-      cap.position.x = outer * 0.166;
+      cap.position.x = outer * 0.19;
       spin.add(cap);
       for (let s = 0; s < 5; s++) {
         const a = (s / 5) * Math.PI * 2;
         const lug = new THREE.Mesh(lugGeo, discMat);
-        lug.position.set(outer * 0.17, Math.cos(a) * wr * 0.1, Math.sin(a) * wr * 0.1);
+        lug.position.set(outer * 0.19, Math.cos(a) * wr * 0.1, Math.sin(a) * wr * 0.1);
         spin.add(lug);
       }
     }
