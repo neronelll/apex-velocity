@@ -246,9 +246,21 @@ export class Car implements Vehicle {
   }
 
   update(dt: number, input: CarInput, track: Track, allowBoost = true): void {
-    this.sim.step(dt, input, track, allowBoost);
+    this.stepSimulation(dt, input, track, allowBoost);
     this.applyVisuals();
     this.syncTransform();
+  }
+
+  /** Simulation-only step for multi-substep race frames. Game applies the
+   *  visual pose once per rendered frame instead of after every substep. */
+  stepSimulation(dt: number, input: CarInput, track: Track, allowBoost = true): void {
+    this.sim.step(dt, input, track, allowBoost);
+  }
+
+  /** Apply wheel/brake state and the interpolated pose once per frame. */
+  syncVisuals(alpha = 1): void {
+    this.applyVisuals();
+    this.syncTransform(alpha);
   }
 
   /** Copy simulated wheel, brake and body state onto the model. */

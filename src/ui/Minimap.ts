@@ -18,6 +18,8 @@ export class Minimap {
   private offsetY = 0;
   private size = 260;
   private dpr = 1;
+  /** Static outline cached once per track/size; per-frame drawing only moves dots. */
+  private baseCanvas: HTMLCanvasElement | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -35,11 +37,45 @@ export class Minimap {
     this.canvas.width = Math.round(cssSize * this.dpr);
     this.canvas.height = Math.round(cssSize * this.dpr);
     if (this.outline.length) this.fit(this.outline);
+    this.renderBase();
   }
 
   setTrack(track: Track): void {
     this.outline = track.flatOutline();
     this.updateSize();
+  }
+
+  /** Redraw the track outline/start marker into an offscreen layer. */
+  private renderBase(): void {
+    if (!this.outline.length) { this.baseCanvas = null; return; }
+    const px = Math.max(1, this.canvas.width);
+    if (!this.baseCanvas) this.baseCanvas = document.createElement('canvas');
+    const base = this.baseCanvas;
+    if (base.width !== px || base.height !== px) { base.width = px; base.height = px; }
+    const ctx = base.getContext('2d');
+    if (!ctx) return;
+    const s = this.size;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.clearRect(0, 0, s, s);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const sc = this.scale, ox = this.offsetX, oy = this.offsetY;
+    ctx.moveTo(this.outline[0].x * sc + ox, this.outline[0].y * sc + oy);
+    for (let i = 1; i < this.outline.length; i++) {
+      ctx.lineTo(this.outline[i].x * sc + ox, this.outline[i].y * sc + oy);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = 'rgba(10, 14, 22, 0.9)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(this.outline[0].x * sc + ox, this.outline[0].y * sc + oy, 2.2, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   private fit(pts: Point[]): void {
@@ -72,33 +108,19 @@ export class Minimap {
   draw(racers: Racer[], playerYaw: number): void {
     const ctx = this.ctx;
     const s = this.size;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.clearRect(0, 0, s, s);
-
-    if (this.outline.length === 0) return;
-
-    // Track body.
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    const sc = this.scale, ox = this.offsetX, oy = this.offsetY;
-    ctx.moveTo(this.outline[0].x * sc + ox, this.outline[0].y * sc + oy);
-    for (let i = 1; i < this.outline.length; i++) {
-      ctx.lineTo(this.outline[i].x * sc + ox, this.outline[i].y * sc + oy);
+    if (this.outline.length === 0) {
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      ctx.clearRect(0, 0, s, s);
+      return;
     }
-    ctx.closePath();
-    ctx.strokeStyle = 'rgba(10, 14, 22, 0.9)';
-    ctx.lineWidth = 5;
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.98)';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
+    if (!this.baseCanvas) this.renderBase();
 
-    // Start line marker.
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(this.outline[0].x * sc + ox, this.outline[0].y * sc + oy, 2.2, 0, Math.PI * 2);
-    ctx.fill();
+    // One drawImage replaces the multi-hundred-point outline stroke path.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (this.baseCanvas) ctx.drawImage(this.baseCanvas, 0, 0);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const sc = this.scale, ox = this.offsetX, oy = this.offsetY;
 
     // Rivals.
     for (const racer of racers) {

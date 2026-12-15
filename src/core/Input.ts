@@ -71,6 +71,8 @@ export class Input {
   boostReleased = false;
 
   keyboardActive = false;
+  /** Reused output for the 60 Hz sample loop. */
+  private readonly out: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
 
   attach(target: HTMLElement): void {
     window.addEventListener('keydown', this.onKeyDown, { passive: false });
@@ -232,20 +234,20 @@ export class Input {
     if (boostNow) this.prevKeys.add('boost');
     else this.prevKeys.delete('boost');
 
-    return {
-      throttle,
-      brake,
-      // SIGN FIX (inverted steering): in this game's yaw convention,
-      // increasing yaw rotates the car toward track.right, which is
-      // screen-LEFT from the chase camera (camera looks along +forward,
-      // so screen-right = -(up x forward) = -track.right).
-      // Player input is screen-based (Right key/stick = +1), so negate
-      // here, at the input boundary. Car physics and AI keep working in
-      // yaw space and stay correct.
-      steer: -this.steerValue,
-      handbrake: this.isDown('drift') || pad.drift,
-      boost: boostNow,
-    };
+    const out = this.out;
+    out.throttle = throttle;
+    out.brake = brake;
+    // SIGN FIX (inverted steering): in this game's yaw convention,
+    // increasing yaw rotates the car toward track.right, which is
+    // screen-LEFT from the chase camera (camera looks along +forward,
+    // so screen-right = -(up x forward) = -track.right).
+    // Player input is screen-based (Right key/stick = +1), so negate
+    // here, at the input boundary. Car physics and AI keep working in
+    // yaw space and stay correct.
+    out.steer = -this.steerValue;
+    out.handbrake = this.isDown('drift') || pad.drift;
+    out.boost = boostNow;
+    return out;
   }
 
   /** Clear the smoothing so a new race starts neutral. */

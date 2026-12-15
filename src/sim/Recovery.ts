@@ -57,12 +57,25 @@ export interface SituationFrame {
   noseSpeed: number;
 }
 
+/** Allocation-free classification used by the per-step AI hot path. */
+export function classifySituationFields(
+  blockedForSec: number,
+  wantsForward: boolean,
+  reverseForSec: number,
+  yawErrorRad: number,
+  noseSpeed: number,
+): RecoverySituation {
+  if (blockedForSec >= BLOCKED_AFTER_SEC && wantsForward) return 'blocked';
+  if (reverseForSec >= REVERSE_AFTER_SEC) return 'reversing';
+  if (yawErrorRad >= LOST_YAW_RAD && Math.abs(noseSpeed) < 6) return 'lost';
+  return 'none';
+}
+
 /** Pure classification of one measured frame. */
 export function classifySituation(f: SituationFrame): RecoverySituation {
-  if (f.blockedForSec >= BLOCKED_AFTER_SEC && f.wantsForward) return 'blocked';
-  if (f.reverseForSec >= REVERSE_AFTER_SEC) return 'reversing';
-  if (f.yawErrorRad >= LOST_YAW_RAD && Math.abs(f.noseSpeed) < 6) return 'lost';
-  return 'none';
+  return classifySituationFields(
+    f.blockedForSec, f.wantsForward, f.reverseForSec, f.yawErrorRad, f.noseSpeed,
+  );
 }
 
 /** A concrete reposition target on the track. */
@@ -169,16 +182,12 @@ export class RecoveryTracker {
     }
     const trackYaw = Math.atan2(tangent.x, tangent.z);
     const yawError = Math.abs(wrapAngle(car.yaw - trackYaw));
-    const noseSpeed = car.velocity.dot(car.forward());
+    // Scalar dot product; car.forward() would allocate a Vector3 per step.
+    const noseSpeed = car.velocity.x * Math.sin(car.yaw) + car.velocity.z * Math.cos(car.yaw);
 
-    this.situation = classifySituation({
-      alongRate,
-      wantsForward,
-      blockedForSec: this.blockedFor,
-      reverseForSec: this.reverseFor,
-      yawErrorRad: yawError,
-      noseSpeed,
-    });
+    this.situation = classifySituationFields(
+      this.blockedFor, wantsForward, this.reverseFor, yawError, noseSpeed,
+    );
     return this.situation;
   }
 

@@ -60,6 +60,8 @@ export class ParticleSystem {
   private geometry: THREE.BufferGeometry;
   /** Live (not yet expired) particles, maintained incrementally. */
   private live = 0;
+  /** Highest pool slot touched since clear; lets update skip untouched slots. */
+  private used = 0;
   /** Total particles ever emitted; monotonic, for tests/diagnostics. */
   emittedTotal = 0;
   /** Particles refused by resolveBudget; monotonic, for tests/diagnostics. */
@@ -121,6 +123,10 @@ export class ParticleSystem {
   }): void {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % PARTICLE_MAX;
+    if (i >= this.used) {
+      this.used = i + 1;
+      this.geometry.setDrawRange(0, this.used);
+    }
     const prevEmitter = this.slotEmitter[i];
     if (this.life[i] > 0) {
       this.live--;
@@ -150,7 +156,9 @@ export class ParticleSystem {
   }
 
   update(dt: number): void {
-    for (let i = 0; i < PARTICLE_MAX; i++) {
+    if (this.live === 0) return;
+    const count = this.used;
+    for (let i = 0; i < count; i++) {
       if (this.life[i] <= 0) {
         if (this.alphas[i] !== 0) this.alphas[i] = 0;
         continue;
@@ -195,6 +203,9 @@ export class ParticleSystem {
     this.slotEmitter.fill(-1);
     this.byEmitter.clear();
     this.live = 0;
+    this.used = 0;
+    this.cursor = 0;
+    this.geometry.setDrawRange(0, 0);
     this.geometry.attributes.aAlpha.needsUpdate = true;
   }
 

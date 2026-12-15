@@ -64,7 +64,10 @@ export function tyreFor(car: Pick<CarSpec, 'className'>): TyreCompound {
 export function tempGrip(temps: readonly number[], compound: TyreCompound): number {
   const spec = TYRES[compound];
   if (!temps.length) return 1;
-  const avg = temps.reduce((sum, t) => sum + t, 0) / temps.length;
+  // Four-corner tyre arrays are the hot path; avoid reduce's closure.
+  const avg = temps.length === 4
+    ? (temps[0] + temps[1] + temps[2] + temps[3]) / 4
+    : temps.reduce((sum, t) => sum + t, 0) / temps.length;
   if (avg < 62) return 0.9;
   if (avg < 82) return 0.9 + ((avg - 62) / 20) * 0.1;
   if (avg <= spec.fadeC) return 1;

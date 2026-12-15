@@ -149,10 +149,14 @@ export function profileSpeedNow(
   const n = line.speed.length;
   const steps = Math.min(n, Math.max(1, Math.round(horizonM / line.sampleSpacing)));
   let allowed = topSpeed;
+  const speeds = line.speed;
+  // Incremental wrap avoids a modulo in every horizon sample.
+  let at = ((index % n) + n) % n;
   for (let k = 0; k <= steps; k += 2) {
-    const v = Math.min(line.speed[(index + k) % n], topSpeed);
+    const v = Math.min(speeds[at], topSpeed);
     const d = k * line.sampleSpacing;
     allowed = Math.min(allowed, Math.sqrt(v * v + 2 * brakeDecel * d));
+    at += 2; if (at >= n) at -= n;
   }
   return allowed;
 }

@@ -26,13 +26,19 @@ export interface TrackSample {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const SPACING = 1.6;
-const SEARCH_WINDOW = 48;
+/** Local projection window (± samples). A racing car moves less than one
+ * sample per step and camera/contact queries stay within a few metres of
+ * the car's hint, so a wide scan was pure repeated work. Far teleports still
+ * trigger the full-track fallback below. */
+const SEARCH_WINDOW = 12;
 
 export class Track {
   readonly spec: TrackSpec;
   readonly curve: THREE.CatmullRomCurve3;
   readonly samples: TrackSample[] = [];
   readonly length: number;
+  /** Exact distance between adjacent samples (metres). */
+  readonly sampleSpacing: number;
   readonly halfWidth: number;
   /** Sample index where the start / finish line sits. */
   readonly startIndex = 0;
@@ -107,6 +113,7 @@ export class Track {
       const c = this.samples[i].curvature;
       this.samples[i].bank = clamp(-c * 26, -0.12, 0.12);
     }
+    this.sampleSpacing = this.length / this.samples.length;
   }
 
   get sampleCount(): number {
@@ -121,27 +128,6 @@ export class Track {
 
   sampleAt(index: number): TrackSample {
     return this.samples[this.wrapIndex(index)];
-  }
-
-  /** Interpolated scalar frame components — allocation-free bank/center.
-   *  Writes centre position into `posOut` when given; returns shared
-   *  scratch fields via the returned object only when `bankOut` is
-   *  unused — prefer bankAt()/surfaceYAt() for scalar-only queries. */
-  private frameScalars(distance: number): { posY: number; bank: number; index: number; t: number } {
-    const d = ((distance % this.length) + this.length) % this.length;
-    const exactSpacing = this.length / this.samples.length;
-    const f = d / exactSpacing;
-    const i0 = Math.floor(f) % this.samples.length;
-    const i1 = (i0 + 1) % this.samples.length;
-    const t = Math.max(0, Math.min(1, f - Math.floor(f)));
-    const a = this.samples[i0];
-    const b = this.samples[i1];
-    return {
-      posY: a.pos.y + (b.pos.y - a.pos.y) * t,
-      bank: a.bank + (b.bank - a.bank) * t,
-      index: i0,
-      t,
-    };
   }
 
   /** Interpolated frame at a distance: position + right + bank + slope.
@@ -159,11 +145,11 @@ export class Track {
     t: number;
   } {
     const d = ((distance % this.length) + this.length) % this.length;
-    const exactSpacing = this.length / this.samples.length;
-    const f = d / exactSpacing;
-    const i0 = Math.floor(f) % this.samples.length;
+    const f = d / this.sampleSpacing;
+    const floor = Math.floor(f);
+    const i0 = floor % this.samples.length;
     const i1 = (i0 + 1) % this.samples.length;
-    const t = Math.max(0, Math.min(1, f - Math.floor(f)));
+    const t = Math.max(0, Math.min(1, f - floor));
     const a = this.samples[i0];
     const b = this.samples[i1];
     const pos = out ? out.pos.lerpVectors(a.pos, b.pos, t) : new THREE.Vector3().lerpVectors(a.pos, b.pos, t);
@@ -176,13 +162,28 @@ export class Track {
 
   /** Centre-line surface height at a distance/lateral — scalar, no allocation. */
   surfaceYAt(distance: number, lateral: number): number {
-    const fr = this.frameScalars(distance);
-    return fr.posY + this.sectionHeight(lateral, fr.bank);
+    const d = ((distance % this.length) + this.length) % this.length;
+    const f = d / this.sampleSpacing;
+    const floor = Math.floor(f);
+    const n = this.samples.length;
+    const a = this.samples[floor % n];
+    const b = this.samples[(floor + 1) % n];
+    const t = Math.max(0, Math.min(1, f - floor));
+    const posY = a.pos.y + (b.pos.y - a.pos.y) * t;
+    const bank = a.bank + (b.bank - a.bank) * t;
+    return posY + this.sectionHeight(lateral, bank);
   }
 
   /** Interpolated bank at a distance — scalar, no allocation. */
   bankAt(distance: number): number {
-    return this.frameScalars(distance).bank;
+    const d = ((distance % this.length) + this.length) % this.length;
+    const f = d / this.sampleSpacing;
+    const floor = Math.floor(f);
+    const n = this.samples.length;
+    const a = this.samples[floor % n];
+    const b = this.samples[(floor + 1) % n];
+    const t = Math.max(0, Math.min(1, f - floor));
+    return a.bank + (b.bank - a.bank) * t;
   }
 
   /** Nearest sample index for a point (identical search rules to project()). */
@@ -233,11 +234,28 @@ export class Track {
   /** Position at a distance along the lap, on the road surface.
    *  Pass `out` to reuse it (hot paths). */
   positionAt(distance: number, lateral = 0, out?: THREE.Vector3): THREE.Vector3 {
-    const fr = this.frameAt(distance);
-    const pos = out ?? fr.pos.clone();
-    if (out) pos.copy(fr.pos);
-    pos.addScaledVector(fr.right, lateral);
-    pos.y += this.sectionHeight(lateral, fr.bank);
+    const d = ((distance % this.length) + this.length) % this.length;
+    const f = d / this.sampleSpacing;
+    const floor = Math.floor(f);
+    const n = this.samples.length;
+    const i0 = floor % n;
+    const a = this.samples[i0];
+    const b = this.samples[(i0 + 1) % n];
+    const t = Math.max(0, Math.min(1, f - floor));
+    // Same arithmetic as frameAt(...).right.normalize(), without allocating.
+    let rx = a.right.x + (b.right.x - a.right.x) * t;
+    let ry = a.right.y + (b.right.y - a.right.y) * t;
+    let rz = a.right.z + (b.right.z - a.right.z) * t;
+    const inv = 1 / (Math.sqrt(rx * rx + ry * ry + rz * rz) || 1);
+    rx *= inv; ry *= inv; rz *= inv;
+    const pos = out ?? new THREE.Vector3();
+    pos.set(
+      a.pos.x + (b.pos.x - a.pos.x) * t + rx * lateral,
+      a.pos.y + (b.pos.y - a.pos.y) * t + ry * lateral,
+      a.pos.z + (b.pos.z - a.pos.z) * t + rz * lateral,
+    );
+    const bank = a.bank + (b.bank - a.bank) * t;
+    pos.y += this.sectionHeight(lateral, bank);
     return pos;
   }
 
@@ -246,37 +264,46 @@ export class Track {
     return this.frameAt(distance).tangent;
   }
 
-  /** Nearest point on the spline, searched around a hint index. */
-  project(point: THREE.Vector3, hint = -1, out?: Projection): Projection {
+  /** Nearest point on the spline, searched around a hint index.
+   *  `windowSamples` lets per-step car queries use a tiny local window;
+   *  a full scan still runs whenever the local best is too far to trust. */
+  project(point: THREE.Vector3, hint = -1, out?: Projection, windowSamples = SEARCH_WINDOW): Projection {
     const n = this.samples.length;
     let bestIndex = hint >= 0 ? hint : 0;
     let bestDist = Infinity;
 
     if (hint < 0) {
       for (let i = 0; i < n; i++) {
-        const d = this.samples[i].pos.distanceToSquared(point);
+        const s = this.samples[i].pos;
+        const dx = s.x - point.x; const dy = s.y - point.y; const dz = s.z - point.z;
+        const d = dx * dx + dy * dy + dz * dz;
         if (d < bestDist) {
           bestDist = d;
           bestIndex = i;
         }
       }
     } else {
-      for (let k = -SEARCH_WINDOW; k <= SEARCH_WINDOW; k++) {
+      const w = Math.max(1, windowSamples | 0);
+      for (let k = -w; k <= w; k++) {
         const i = (hint + k + n) % n;
-        const s = this.samples[i];
+        const s = this.samples[i].pos;
         // Cheap planar distance keeps the search stable on slopes.
-        const dx = s.pos.x - point.x;
-        const dz = s.pos.z - point.z;
+        const dx = s.x - point.x;
+        const dz = s.z - point.z;
         const d = dx * dx + dz * dz;
         if (d < bestDist) {
           bestDist = d;
           bestIndex = i;
         }
       }
-      // If the car is far from the hint (teleported), fall back to a full scan.
-      if (bestDist > 60 * 60) {
+      // If the local window did not get close (far hint / teleport), fall
+      // back to a full scan. The margin covers road width and normal motion.
+      const trust = w * this.sampleSpacing * 0.75;
+      if (bestDist > trust * trust) {
         for (let i = 0; i < n; i++) {
-          const d = this.samples[i].pos.distanceToSquared(point);
+          const s = this.samples[i].pos;
+          const dx = s.x - point.x; const dy = s.y - point.y; const dz = s.z - point.z;
+          const d = dx * dx + dy * dy + dz * dz;
           if (d < bestDist) {
             bestDist = d;
             bestIndex = i;
@@ -296,9 +323,16 @@ export class Track {
 
     // Height from the SAME interpolated frame the mesh is built with.
     // (surfaceHeight from the nearest sample floated/sank the car on
-    // slopes — the "levitation" bug.)
-    const frame = this.frameAt(along);
-    const surfaceY = frame.pos.y + this.sectionHeight(lateral, frame.bank);
+    // slopes — the "levitation" bug.) Scalar interpolation avoids three
+    // vector allocations on every projection.
+    const f = along / this.sampleSpacing;
+    const floor = Math.floor(f);
+    const fa = this.samples[floor % n];
+    const fb = this.samples[(floor + 1) % n];
+    const ft = Math.max(0, Math.min(1, f - floor));
+    const posY = fa.pos.y + (fb.pos.y - fa.pos.y) * ft;
+    const bank = fa.bank + (fb.bank - fa.bank) * ft;
+    const surfaceY = posY + this.sectionHeight(lateral, bank);
 
     if (out) {
       out.index = bestIndex;
@@ -385,10 +419,14 @@ export class Track {
   /** Peak absolute curvature in the next `distance` metres. */
   maxCurvatureAhead(index: number, distance: number): number {
     const steps = Math.max(1, Math.round(distance / SPACING));
+    const samples = this.samples;
+    const n = samples.length;
+    let i = this.wrapIndex(index);
     let max = 0;
     for (let k = 0; k < steps; k++) {
-      const c = Math.abs(this.sampleAt(index + k).curvature);
+      const c = Math.abs(samples[i].curvature);
       if (c > max) max = c;
+      i++; if (i === n) i = 0;
     }
     return max;
   }
@@ -436,10 +474,14 @@ export class Track {
 
   /** How far the car has to drive before the next corner at a sample. */
   distanceToCorner(index: number, threshold = 0.012): number {
+    const samples = this.samples;
+    const n = samples.length;
+    let i = this.wrapIndex(index);
     for (let k = 0; k < 300; k++) {
-      if (Math.abs(this.sampleAt(index + k).curvature) > threshold) {
+      if (Math.abs(samples[i].curvature) > threshold) {
         return k * SPACING;
       }
+      i++; if (i === n) i = 0;
     }
     return -1;
   }

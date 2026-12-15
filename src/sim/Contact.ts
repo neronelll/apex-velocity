@@ -87,10 +87,12 @@ function halfExtents(car: Vehicle): { halfLength: number; halfWidth: number } {
   };
 }
 
-/** Broad-phase reach of one body box (its diagonal). */
+/** Broad-phase reach of one body box (its diagonal), allocation-free. */
 function bodyReach(car: Vehicle): number {
-  const { halfLength, halfWidth } = halfExtents(car);
-  return Math.hypot(halfLength, halfWidth);
+  return Math.hypot(
+    car.spec.shape.length + BODY_SKIN_M,
+    car.spec.shape.width + BODY_SKIN_M,
+  );
 }
 
 /**
@@ -108,7 +110,8 @@ export function detectContacts(cars: Vehicle[]): ContactInfo[] {
     const reachA = bodyReach(a);
     const syA = Math.sin(a.yaw), cyA = Math.cos(a.yaw);
     const fwdA = { x: syA, z: cyA }, rightA = { x: cyA, z: -syA };
-    const { halfLength: hlA, halfWidth: hwA } = halfExtents(a);
+    const hlA = a.spec.shape.length + BODY_SKIN_M;
+    const hwA = a.spec.shape.width + BODY_SKIN_M;
     for (let j = i + 1; j < cars.length; j++) {
       const b = cars[j];
       const dx = b.position.x - a.position.x;
@@ -117,17 +120,9 @@ export function detectContacts(cars: Vehicle[]): ContactInfo[] {
       if (dx * dx + dz * dz > limit * limit) continue;
 
       const syB = Math.sin(b.yaw), cyB = Math.cos(b.yaw);
-      const fwdB = { x: syB, z: cyB }, rightB = { x: cyB, z: -syB };
-      const { halfLength: hlB, halfWidth: hwB } = halfExtents(b);
-      const axes: [number, number][] = [
-        [fwdA.x, fwdA.z],
-        [rightA.x, rightA.z],
-        [fwdB.x, fwdB.z],
-        [rightB.x, rightB.z],
-      ];
-      const radius = (fwdX: number, fwdZ: number, rgtX: number, rgtZ: number, hl: number, hw: number, ax: number, az: number): number =>
-        Math.abs(ax * fwdX + az * fwdZ) * hl + Math.abs(ax * rgtX + az * rgtZ) * hw;
-
+      const fwdBX = syB, fwdBZ = cyB, rightBX = cyB, rightBZ = -syB;
+      const hlB = b.spec.shape.length + BODY_SKIN_M;
+      const hwB = b.spec.shape.width + BODY_SKIN_M;
       const relVx = b.velocity.x - a.velocity.x;
       const relVz = b.velocity.z - a.velocity.z;
       let depth = Infinity;
@@ -137,10 +132,14 @@ export function detectContacts(cars: Vehicle[]): ContactInfo[] {
       let approachX = 0;
       let approachZ = 0;
       let separated = false;
-      for (const [ax, az] of axes) {
+      // Separating-axis test over the four body axes. Kept scalar and
+      // allocation-free: only pairs that truly touch build corner data.
+      for (let k = 0; k < 4; k++) {
+        const ax = k === 0 ? fwdA.x : k === 1 ? rightA.x : k === 2 ? fwdBX : rightBX;
+        const az = k === 0 ? fwdA.z : k === 1 ? rightA.z : k === 2 ? fwdBZ : rightBZ;
         const overlap =
-          radius(fwdA.x, fwdA.z, rightA.x, rightA.z, hlA, hwA, ax, az) +
-          radius(fwdB.x, fwdB.z, rightB.x, rightB.z, hlB, hwB, ax, az) -
+          Math.abs(ax * fwdA.x + az * fwdA.z) * hlA + Math.abs(ax * rightA.x + az * rightA.z) * hwA +
+          Math.abs(ax * fwdBX + az * fwdBZ) * hlB + Math.abs(ax * rightBX + az * rightBZ) * hwB -
           Math.abs(dx * ax + dz * az);
         if (overlap <= 0) {
           separated = true;
@@ -175,6 +174,7 @@ export function detectContacts(cars: Vehicle[]): ContactInfo[] {
       // Contact point: the deepest body corner of each car inside the other.
       // A corner (not an edge midpoint) keeps the lever arm of an off-centre
       // hit large and of a centred hit near zero.
+      const fwdB = { x: fwdBX, z: fwdBZ }, rightB = { x: rightBX, z: rightBZ };
       const cornerDepth = (corner: { x: number; z: number }, car: Vehicle, fwd: { x: number; z: number }, rgt: { x: number; z: number }, hl: number, hw: number): number => {
         const cx = corner.x - car.position.x;
         const cz = corner.z - car.position.z;

@@ -162,6 +162,8 @@ export class AIDriver {
   private passBrakeReserve = Infinity;
   private passSpaceLeft = 0;
   private readonly scratchTarget = new THREE.Vector3();
+  /** Reused return value so a full grid does not allocate per think(). */
+  private readonly out: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
   private passSpaceRight = 0;
 
   constructor(car: Vehicle, track: Track, difficulty: Difficulty, seed: number, startSlot?: StartSlot) {
@@ -310,13 +312,11 @@ export class AIDriver {
     const committedSide = this.passPhase === 'committed' ? this.passSide : 0;
     void committedSide;
     void bestSpeed;
-    const space = (side: -1 | 1): number => {
-      const edge = side < 0 ? -track.halfWidth : track.halfWidth;
-      const laneLat = clamp(obstacleLat + side * PASS_CLEARANCE, -track.halfWidth, track.halfWidth);
-      return Math.min(Math.abs(laneLat - obstacleLat), Math.abs(edge - laneLat));
-    };
-    const leftSpace = space(-1);
-    const rightSpace = space(1);
+    const halfW = track.halfWidth;
+    const laneLeft = clamp(obstacleLat - PASS_CLEARANCE, -halfW, halfW);
+    const laneRight = clamp(obstacleLat + PASS_CLEARANCE, -halfW, halfW);
+    const leftSpace = Math.min(Math.abs(laneLeft - obstacleLat), Math.abs(-halfW - laneLeft));
+    const rightSpace = Math.min(Math.abs(laneRight - obstacleLat), Math.abs(halfW - laneRight));
     this.passSpaceLeft = leftSpace;
     this.passSpaceRight = rightSpace;
     this.passTarget = best;
@@ -380,7 +380,9 @@ export class AIDriver {
     const track = this.track;
     const proj = car.projection;
     if (!proj) {
-      return { throttle: 0, brake: 0, steer: 0, handbrake: false, boost: false };
+      this.out.throttle = 0; this.out.brake = 0; this.out.steer = 0;
+      this.out.handbrake = false; this.out.boost = false;
+      return this.out;
     }
 
     const speed = Math.max(0, car.velocity.length());
@@ -588,16 +590,22 @@ export class AIDriver {
       // reset on a single good frame (probe v6: it never reached 0.9 s).
       this.recoveryReverseTimer += dt;
       if (this.recoveryReverseTimer < 0.9) {
-        return { throttle: 0, brake: 1, steer: -steer, handbrake: false, boost: false };
+        this.out.throttle = 0; this.out.brake = 1; this.out.steer = -steer;
+        this.out.handbrake = false; this.out.boost = false;
+        return this.out;
       }
       this.recoveryReverseTimer = 0;
       this.recovery.recover(car, track, racers);
-      return { throttle: 0.7, brake: 0, steer: 0, handbrake: false, boost: false };
+      this.out.throttle = 0.7; this.out.brake = 0; this.out.steer = 0;
+      this.out.handbrake = false; this.out.boost = false;
+      return this.out;
     }
     if (situation === 'reversing') {
       this.recoveryReverseTimer = 0;
       this.recovery.recover(car, track, racers);
-      return { throttle: 0.7, brake: 0, steer: 0, handbrake: false, boost: false };
+      this.out.throttle = 0.7; this.out.brake = 0; this.out.steer = 0;
+      this.out.handbrake = false; this.out.boost = false;
+      return this.out;
     }
     // Only clear the window once the car is genuinely driving again.
     if (speed > 8) this.recoveryReverseTimer = 0;
@@ -607,7 +615,12 @@ export class AIDriver {
     const wobble = 0.12 * (1 - this.profile.precision);
     steer = clamp(steer + Math.sin(this.elapsed * 0.0008 + this.wobbleSeed) * wobble, -1, 1);
 
-    return { throttle, brake, steer, handbrake, boost };
+    this.out.throttle = throttle;
+    this.out.brake = brake;
+    this.out.steer = steer;
+    this.out.handbrake = handbrake;
+    this.out.boost = boost;
+    return this.out;
   }
 
   get targetLine(): number {

@@ -78,6 +78,8 @@ export class RaceManager {
   private onTrackLimitEvent?: (racer: Racer, event: TrackLimitEvent) => void;
   private events?: RaceEventBus;
   private raceOverTimer = 0;
+  private readonly sortedScratch: Racer[] = [];
+  private playerRacer: Racer | undefined;
 
   constructor(opts: RaceOptions) {
     this.track = opts.track;
@@ -110,12 +112,13 @@ export class RaceManager {
       lapInvalidated: false,
     };
     this.racers.push(full);
+    if (full.isPlayer) this.playerRacer = full;
     this.updatePositions();
     return full;
   }
 
   get player(): Racer | undefined {
-    return this.racers.find((r) => r.isPlayer);
+    return this.playerRacer;
   }
 
   start(): void {
@@ -167,14 +170,11 @@ export class RaceManager {
       r.prevAlong = along;
 
       const lapBase = (r.lap - 1) * len;
-      const crossed = (distance: number): boolean =>
-        previousProgress < distance && r.progress >= distance;
-      const crossingTime = (distance: number): number =>
-        this.time - dt * 1000 * (r.progress - distance) / travel;
-
-      if (!r.lapStarted && crossed(lapBase)) {
+      // Inline crossings: this loop runs for every racer on every fixed step,
+      // so per-step closures were pure garbage.
+      if (!r.lapStarted && previousProgress < lapBase && r.progress >= lapBase) {
         r.lapStarted = true;
-        r.lapStart = r.sectorStart = crossingTime(lapBase);
+        r.lapStart = r.sectorStart = this.time - dt * 1000 * (r.progress - lapBase) / travel;
         this.onLapStart?.(r);
       }
 
@@ -186,12 +186,13 @@ export class RaceManager {
         }
         while (r.sector < 2) {
           const boundary = lapBase + len * (r.sector + 1) / 3;
-          if (!crossed(boundary)) break;
-          this.recordSector(r, crossingTime(boundary));
+          if (!(previousProgress < boundary && r.progress >= boundary)) break;
+          this.recordSector(r, this.time - dt * 1000 * (r.progress - boundary) / travel);
           r.sector++;
         }
-        if (r.sector === 2 && crossed(lapBase + len)) {
-          const finish = crossingTime(lapBase + len);
+        const finishBoundary = lapBase + len;
+        if (r.sector === 2 && previousProgress < finishBoundary && r.progress >= finishBoundary) {
+          const finish = this.time - dt * 1000 * (r.progress - finishBoundary) / travel;
           this.recordSector(r, finish);
           r.lastLap = finish - r.lapStart;
           r.lapTimes.push(r.lastLap);
@@ -228,9 +229,15 @@ export class RaceManager {
 
     this.updatePositions();
 
-    if (this.state === 'racing' && this.racers.every((r) => r.finished)) {
-      this.raceOverTimer += dt;
-      if (this.raceOverTimer > 1.2) this.state = 'finished';
+    if (this.state === 'racing') {
+      let allFinished = true;
+      for (let i = 0; i < this.racers.length; i++) {
+        if (!this.racers[i].finished) { allFinished = false; break; }
+      }
+      if (allFinished) {
+        this.raceOverTimer += dt;
+        if (this.raceOverTimer > 1.2) this.state = 'finished';
+      }
     }
   }
 
@@ -253,21 +260,34 @@ export class RaceManager {
     return !!proj && Math.abs(proj.lateral) <= this.track.halfWidth + 1.15;
   }
 
+  /** True when `a` must rank ahead of `b`; ties keep insertion order. */
+  private ranksBefore(a: Racer, b: Racer): boolean {
+    if (a.finished && b.finished) {
+      // Winner first by crossing time; an exact dead heat keeps the
+      // grid order, which is the racer insertion order.
+      return a.finishTime !== b.finishTime && a.finishTime < b.finishTime;
+    }
+    if (a.finished) return true;
+    if (b.finished) return false;
+    return a.progress > b.progress;
+  }
+
   private updatePositions(): void {
-    const sorted = [...this.racers].sort((a, b) => {
-      if (a.finished && b.finished) {
-        // Winner first by crossing time; an exact dead heat keeps the
-        // grid order, which is the racer insertion order.
-        if (a.finishTime !== b.finishTime) return a.finishTime - b.finishTime;
-        return this.racers.indexOf(a) - this.racers.indexOf(b);
+    // Stable insertion sort in reusable storage: 8 racers, zero per-step
+    // array/closure allocations and no indexOf in the comparator.
+    const sorted = this.sortedScratch;
+    const racers = this.racers;
+    for (let i = 0; i < racers.length; i++) {
+      const r = racers[i];
+      let j = i - 1;
+      while (j >= 0 && this.ranksBefore(r, sorted[j])) {
+        sorted[j + 1] = sorted[j];
+        j--;
       }
-      if (a.finished) return -1;
-      if (b.finished) return 1;
-      return b.progress - a.progress;
-    });
-    sorted.forEach((r, i) => {
-      r.position = i + 1;
-    });
+      sorted[j + 1] = r;
+    }
+    sorted.length = racers.length;
+    for (let i = 0; i < sorted.length; i++) sorted[i].position = i + 1;
   }
 
   /** Racers in running order. */

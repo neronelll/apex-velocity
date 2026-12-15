@@ -184,6 +184,11 @@ export class Game {
   private fxEnabled = true;
   private tmpVec = new THREE.Vector3();
   private tmpVec2 = new THREE.Vector3();
+  private fxForward = new THREE.Vector3();
+  private fxRight = new THREE.Vector3();
+  private fxMid = new THREE.Vector3();
+  /** Shadow map refresh cadence: alternate frames halves its GPU cost. */
+  private shadowTick = 0;
   private photoMode = false;
   private quality = 3;
   private fpsAvg = 60;
@@ -216,6 +221,10 @@ export class Game {
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // The sun follows the car, but a one-frame shadow lag is invisible at
+    // race speed. Update the shadow map every other frame (see drawScene).
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     // HDR post chain (Real Racing 3 look): bloom + grade + motion blur.
     // Created lazily after the scene/camera/rig exist; see ensurePostFX().
     this.postfx = undefined;
@@ -419,6 +428,8 @@ export class Game {
     }
     if (this.renderer.shadowMap.enabled === shadows) return;
     this.renderer.shadowMap.enabled = shadows;
+    this.renderer.shadowMap.needsUpdate = shadows;
+    this.shadowTick = 0;
     this.scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
@@ -1156,6 +1167,10 @@ export class Game {
   // ================================================================ loop
   private drawScene(): void {
     if (this.renderer) {
+      if (this.renderer.shadowMap.enabled) {
+        if (this.shadowTick === 0) this.renderer.shadowMap.needsUpdate = true;
+        this.shadowTick ^= 1;
+      }
       const inside = !!this.playerCar && this.rig.mode === 'cockpit' && this.state !== 'menu';
       if (inside && !this.cockpit) {
         this.cockpit = new Cockpit();
@@ -1344,7 +1359,11 @@ export class Game {
       }
       for (const racer of this.racers) {
         const input = racer.isPlayer ? playerInput : racer.ai?.think(step, this.cars) ?? Car.idle;
-        racer.car.update(step, racer.finished ? Car.idle : input, track, racing && !racer.finished);
+        const carInput = racer.finished ? Car.idle : input;
+        // Multi-substep frames step the simulation now and update the scene
+        // model once after the loop (instead of once per substep).
+        if (racer.car instanceof Car) racer.car.stepSimulation(step, carInput, track, racing && !racer.finished);
+        else racer.car.update(step, carInput, track, racing && !racer.finished);
       }
       if (!racing) continue;
       this.resolveCarCollisions();
@@ -1364,7 +1383,7 @@ export class Game {
     // Blend the drawn pose between the last two fixed steps.
     // Until the first physics tick prevPosition is still the origin.
     const alpha = this.events.tick === 0 || this.state === 'countdown' ? 1 : this.fixed.alpha;
-    for (const car of this.cars) car.syncTransform(alpha);
+    for (const car of this.cars) car.syncVisuals(alpha);
 
     if (racing) this.updateRivalLods(dt);
 
@@ -1629,29 +1648,34 @@ export class Game {
         this.skidState.set(car, st);
       }
 
-      const fwd = car.forward(new THREE.Vector3());
-      const right = car.right(new THREE.Vector3());
-      const back = car.position.clone().addScaledVector(fwd, -car.spec.shape.length * 0.68);
+      const fwd = car.forward(this.fxForward);
+      const right = car.right(this.fxRight);
+      const rear = car.spec.shape.length * 0.68;
+      const backX = car.position.x - fwd.x * rear;
+      const backY = car.position.y + 0.02;
+      const backZ = car.position.z - fwd.z * rear;
       const halfTrack = car.spec.shape.width * 0.95;
-      const left = back.clone().addScaledVector(right, -halfTrack);
-      const rightP = back.clone().addScaledVector(right, halfTrack);
-      left.y += 0.02;
-      rightP.y += 0.02;
+      const leftX = backX - right.x * halfTrack, leftZ = backZ - right.z * halfTrack;
+      const rightX = backX + right.x * halfTrack, rightZ = backZ + right.z * halfTrack;
 
       if (!st.has) {
-        st.l.copy(left);
-        st.r.copy(rightP);
+        st.l.set(leftX, backY, leftZ);
+        st.r.set(rightX, backY, rightZ);
         st.has = true;
         continue;
       }
 
-      const speed = car.velocity.length();
-      if (skidActive(car.telemetry.slip, speed)) {
-        skids.addSegment(st.l, left, 0.24);
-        skids.addSegment(st.r, rightP, 0.24);
+      if (skidActive(car.telemetry.slip, car.velocity.length())) {
+        // addSegment only reads x/y/z; reuse per-state scratch points.
+        this.tmpVec.set(leftX, backY, leftZ);
+        this.tmpVec2.copy(st.l);
+        skids.addSegment(this.tmpVec2, this.tmpVec, 0.24);
+        this.tmpVec.set(rightX, backY, rightZ);
+        this.tmpVec2.copy(st.r);
+        skids.addSegment(this.tmpVec2, this.tmpVec, 0.24);
       }
-      st.l.copy(left);
-      st.r.copy(rightP);
+      st.l.set(leftX, backY, leftZ);
+      st.r.set(rightX, backY, rightZ);
     }
   }
 
@@ -1666,7 +1690,7 @@ export class Game {
       if (!this.particles || !this.effectsOn) continue;
       const a = this.cars[contact.a - 1];
       const b = this.cars[contact.b - 1];
-      const mid = a.position.clone().add(b.position).multiplyScalar(0.5);
+      const mid = this.fxMid.copy(a.position).add(b.position).multiplyScalar(0.5);
       for (let k = 0; k < 6; k++) {
         this.particles.emit({
           x: mid.x,
@@ -1693,10 +1717,10 @@ export class Game {
 
     // The track weather is the "spray" switch (10.02).
     const wet = !!this.track?.spec.theme.wet;
-    const carIndex = new Map<Car, number>();
-    this.cars.forEach((c, i) => carIndex.set(c, i));
 
-    for (const car of this.cars) {
+    // Index loop: the car's grid index is its emitter id, no Map rebuild.
+    for (let ci = 0; ci < this.cars.length; ci++) {
+      const car = this.cars[ci];
       const state = this.fx.get(car);
       if (!state) continue;
       // On the lowest quality level only the player car emits particles.
@@ -1706,13 +1730,12 @@ export class Game {
       // 10.02: per-car budget. The emitter id is the car's grid
       // index; the player gets the bigger share. The pool itself
       // is a hard ring, so eight cars can never flood it.
-      const emitter = carIndex.get(car) ?? 0;
+      const emitter = ci;
       const budget = car === this.playerCar ? PARTICLE_BUDGET_PLAYER : PARTICLE_BUDGET_PER_CAR;
-      const mayEmit = () => particles.canEmit(emitter, budget);
 
-      // Rear wheel world positions.
-      const forward = car.forward(this.tmpVec).clone();
-      const right = car.right(new THREE.Vector3());
+      // Rear wheel world positions — scratch vectors, no per-car clones.
+      const forward = car.forward(this.fxForward);
+      const right = car.right(this.fxRight);
       const halfW = car.spec.shape.width * 0.98;
       const rearOffset = car.spec.shape.length * 0.92;
 
@@ -1722,17 +1745,20 @@ export class Game {
 
       const slipping = t.slip > 0.22 && speed > 9;
       const onGrass = t.surface === 'grass' && speed > 8;
-      if ((slipping || onGrass) && state.smokeAccum > 0.028 && mayEmit()) {
+      if ((slipping || onGrass) && state.smokeAccum > 0.028 && particles.canEmit(emitter, budget)) {
         state.smokeAccum = 0;
         const intensity = clamp(t.slip * 1.8, 0.25, 1);
-        const base = car.position.clone().addScaledVector(forward, -rearOffset);
-        for (const side of [-1, 1]) {
-          const p = base.clone().addScaledVector(right, side * halfW);
+        const baseX = car.position.x - forward.x * rearOffset;
+        const baseY = car.position.y;
+        const baseZ = car.position.z - forward.z * rearOffset;
+        for (let side = -1; side <= 1; side += 2) {
+          const pX = baseX + right.x * side * halfW;
+          const pZ = baseZ + right.z * side * halfW;
           const color = onGrass ? PARTICLE_COLORS.grass : PARTICLE_COLORS.smoke;
           particles.emit({
-            x: p.x + this.fxRng.range(-0.2, 0.2),
-            y: p.y + 0.18,
-            z: p.z + this.fxRng.range(-0.2, 0.2),
+            x: pX + this.fxRng.range(-0.2, 0.2),
+            y: baseY + 0.18,
+            z: pZ + this.fxRng.range(-0.2, 0.2),
             vx: -forward.x * 3 + this.fxRng.range(-1.2, 1.2),
             vy: this.fxRng.range(0.9, 2.1),
             vz: -forward.z * 3 + this.fxRng.range(-1.2, 1.2),
@@ -1749,15 +1775,18 @@ export class Game {
       }
 
       // Nitro flames.
-      if (t.boostActive && state.sparkAccum > 0.016 && mayEmit()) {
+      if (t.boostActive && state.sparkAccum > 0.016 && particles.canEmit(emitter, budget)) {
         state.sparkAccum = 0;
-        const base = car.position.clone().addScaledVector(forward, -car.spec.shape.length * 1.42);
-        for (const side of [-1, 1]) {
-          const p = base.clone().addScaledVector(right, side * halfW * 0.5);
+        const baseX = car.position.x - forward.x * car.spec.shape.length * 1.42;
+        const baseY = car.position.y + 0.45;
+        const baseZ = car.position.z - forward.z * car.spec.shape.length * 1.42;
+        for (let side = -1; side <= 1; side += 2) {
+          const pX = baseX + right.x * side * halfW * 0.5;
+          const pZ = baseZ + right.z * side * halfW * 0.5;
           particles.emit({
-            x: p.x,
-            y: p.y + 0.45,
-            z: p.z,
+            x: pX,
+            y: baseY,
+            z: pZ,
             vx: -forward.x * 6 + this.fxRng.range(-1, 1),
             vy: 0.3,
             vz: -forward.z * 6 + this.fxRng.range(-1, 1),
@@ -1774,15 +1803,18 @@ export class Game {
 
       // Wet-road spray behind the rear wheels (10.02):
       // tied to speed on a wet track.
-      if (sprayActive(wet, speed) && state.sprayAccum > 0.02 && mayEmit()) {
+      if (sprayActive(wet, speed) && state.sprayAccum > 0.02 && particles.canEmit(emitter, budget)) {
         state.sprayAccum = 0;
-        const base = car.position.clone().addScaledVector(forward, -rearOffset);
-        for (const side of [-1, 1]) {
-          const p = base.clone().addScaledVector(right, side * halfW);
+        const baseX = car.position.x - forward.x * rearOffset;
+        const baseY = car.position.y;
+        const baseZ = car.position.z - forward.z * rearOffset;
+        for (let side = -1; side <= 1; side += 2) {
+          const pX = baseX + right.x * side * halfW;
+          const pZ = baseZ + right.z * side * halfW;
           particles.emit({
-            x: p.x + this.fxRng.range(-0.25, 0.25),
-            y: p.y + 0.12,
-            z: p.z + this.fxRng.range(-0.25, 0.25),
+            x: pX + this.fxRng.range(-0.25, 0.25),
+            y: baseY + 0.12,
+            z: pZ + this.fxRng.range(-0.25, 0.25),
             vx: -forward.x * (2 + speed * 0.14) + this.fxRng.range(-1.4, 1.4),
             vy: this.fxRng.range(1.2, 3.2),
             vz: -forward.z * (2 + speed * 0.14) + this.fxRng.range(-1.4, 1.4),
@@ -1799,7 +1831,7 @@ export class Game {
       }
 
       // Dust / sparks on impact.
-      if (t.impact > 0.1 && state.sparkAccum > 0.05 && mayEmit()) {
+      if (t.impact > 0.1 && state.sparkAccum > 0.05 && particles.canEmit(emitter, budget)) {
         state.sparkAccum = 0;
         for (let k = 0; k < 5; k++) {
           particles.emit({

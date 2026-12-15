@@ -72,31 +72,42 @@ export function driftTier(points: number): string {
  * - 0.9s grace after drift ends: resume keeps chain, expiry banks.
  * - Crash (hard impact) loses current unbanked points.
  */
-export function updateDriftScore(s: DriftState, inp: DriftInput): DriftEvent {
-  const dt = Math.max(0, inp.dt || 0);
+/** Allocation-free drift step; writes the event into `out` when provided. */
+export function advanceDriftScore(
+  s: DriftState,
+  speed: number,
+  slip: number,
+  drifting: boolean,
+  dtRaw: number,
+  onRoad: boolean,
+  crashed: boolean,
+  out?: DriftEvent,
+): DriftEvent {
+  const dt = Math.max(0, dtRaw || 0);
   let points = 0;
   let bankedNow = 0;
   let lost = false;
 
-  if (inp.crashed && s.current > 0) {
+  if (crashed && s.current > 0) {
     s.current = 0;
     s.chain = 1;
     s.cleanTime = 0;
     s.grace = 0;
     lost = true;
+    if (out) { out.points = 0; out.bankedNow = 0; out.lost = true; return out; }
     return { points: 0, bankedNow: 0, lost };
   }
 
-  const active = inp.drifting && inp.onRoad && inp.speed > 8;
+  const active = drifting && onRoad && speed > 8;
 
   if (active) {
     s.grace = 0.9;
     s.cleanTime += dt;
     // chain: +0.25 per second of clean drift, capped at 4
     s.chain = clamp(1 + s.cleanTime * 0.25, 1, 4);
-    const slipFactor = clamp(inp.slip, 0, 1.2);
-    const speedFactor = clamp(inp.speed / 30, 0.4, 1.6);
-    points = inp.speed * slipFactor * dt * 2.6 * s.chain * speedFactor * 0.55;
+    const slipFactor = clamp(slip, 0, 1.2);
+    const speedFactor = clamp(speed / 30, 0.4, 1.6);
+    points = speed * slipFactor * dt * 2.6 * s.chain * speedFactor * 0.55;
     // Normalise so a typical 3s slide banks a few hundred raw points.
     points = Math.max(0, points);
     s.current += points;
@@ -116,7 +127,14 @@ export function updateDriftScore(s: DriftState, inp: DriftInput): DriftEvent {
     if (s.chain !== 1) s.chain = 1;
   }
 
+  if (out) { out.points = points; out.bankedNow = bankedNow; out.lost = lost; return out; }
   return { points, bankedNow, lost };
+}
+
+export function updateDriftScore(s: DriftState, inp: DriftInput): DriftEvent {
+  return advanceDriftScore(
+    s, inp.speed, inp.slip, inp.drifting, inp.dt, inp.onRoad, inp.crashed,
+  );
 }
 
 /** Display points used by HUD/profile (arcade x10). */

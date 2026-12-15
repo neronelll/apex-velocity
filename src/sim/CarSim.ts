@@ -11,10 +11,10 @@ import * as THREE from 'three';
 import type { CarInput, CarSpec, Projection } from '../types';
 import type { Track } from '../world/Track';
 import { clamp, damp, sign } from '../utils/math';
-import { displayDrift, driftTier, freshDrift, updateDriftScore } from '../systems/DriftScore';
-import { updateTyreTemps, type TyreTemps } from '../systems/RaceTelemetry';
+import { advanceDriftScore, displayDrift, driftTier, freshDrift, type DriftEvent } from '../systems/DriftScore';
+import { advanceTyreTemps, type TyreTemps } from '../systems/RaceTelemetry';
 import { classImpactDamage } from './Damage';
-import { TYRES, surfaceGrip as tyreSurfaceGrip, tempGrip, tyreFor } from './Tyres';
+import { TYRES, surfaceGrip as tyreSurfaceGrip, tempGrip, tyreFor, type TyreSpec } from './Tyres';
 import type { CarTelemetry, Vehicle } from './Vehicle';
 const GEAR_RATIOS = [0.2, 0.36, 0.53, 0.7, 0.86, 1.0];
 
@@ -98,6 +98,9 @@ export class CarSim implements Vehicle {
   private rollVel = 0;
   private prevVLong = 0;
   private driftState = freshDrift();
+  private readonly driftEvent: DriftEvent = { points: 0, bankedNow: 0, lost: false };
+  private readonly tyreSpec: TyreSpec;
+  private readonly compound: ReturnType<typeof tyreFor>;
   private wheelSpin = 0;
   /** Simulation clock in seconds: starts at every new step, no wall clock. */
   private simTime = 0;
@@ -108,6 +111,8 @@ export class CarSim implements Vehicle {
 
   constructor(spec: CarSpec) {
     this.spec = spec;
+    this.compound = tyreFor(spec);
+    this.tyreSpec = TYRES[this.compound];
   }
 
   /** Forward unit vector of the chassis. */
@@ -208,7 +213,10 @@ export class CarSim implements Vehicle {
     this.telemetry.contactYawKick = 0;
     this.telemetry.contactFlash = Math.max(0, this.telemetry.contactFlash - dt * 2.5);
     const spec = this.spec;
-    const proj = track.project(this.position, this.sampleIndex, this.ensureProjection());
+    // Four samples each way is >6 m: a car moves at most ~1.7 m per step
+    // and a corner sits under 3 m from centre. Track.project falls back to
+    // a full scan automatically after teleports.
+    const proj = track.project(this.position, this.sampleIndex, this.ensureProjection(), 4);
     this.projection = proj;
     this.sampleIndex = proj.index;
 
@@ -217,8 +225,7 @@ export class CarSim implements Vehicle {
     // 31.03: tyre type + surface + weather + temperature give one grip
     // factor. The dry road factor is 1.0 for every tyre, so base handling
     // is unchanged; rain, kerbs and overheating are where types differ.
-    const compound = tyreFor(spec);
-    const tyreSpec = TYRES[compound];
+    const compound = this.compound;
     const tempGripNow = tempGrip(this.tyreTemps, compound);
     const surfaceGrip = tyreSurfaceGrip(surface, !!track.spec.theme.wet, compound) * tempGripNow;
     // Front/rear load transfer from the previous step's smoothed
@@ -404,7 +411,7 @@ export class CarSim implements Vehicle {
     // wall (or sliding sideways) half the body passed through it.
     // Now every corner of the body's footprint is clamped and the
     // velocity into the wall is reflected with scrub.
-    const proj2 = track.project(this.position, this.sampleIndex, this.ensureProjection());
+    const proj2 = track.project(this.position, this.sampleIndex, this.ensureProjection(), 4);
     this.sampleIndex = proj2.index;
 
     let impact = 0;
@@ -412,14 +419,13 @@ export class CarSim implements Vehicle {
     const hl = spec.shape.length * 1.06 + 0.12; // include the bumpers
     const syawC = Math.sin(this.yaw), cyawC = Math.cos(this.yaw);
     const wallLimit = track.barrierOffset;
-    const cornerLat = (sl: number, sw: number): number => {
+    let worst = 0;
+    for (let ci = 0; ci < 4; ci++) {
+      const sl = ci < 2 ? -hl : hl;
+      const sw = ci % 2 === 0 ? -hw : hw;
       const cx = this.position.x + syawC * sl + cyawC * sw;
       const cz = this.position.z + cyawC * sl - syawC * sw;
-      return (cx - proj2.center.x) * proj2.right.x + (cz - proj2.center.z) * proj2.right.z;
-    };
-    let worst = 0;
-    for (const sl of [-hl, hl]) for (const sw of [-hw, hw]) {
-      const lat = cornerLat(sl, sw);
+      const lat = (cx - proj2.center.x) * proj2.right.x + (cz - proj2.center.z) * proj2.right.z;
       if (Math.abs(lat) > Math.abs(worst)) worst = lat;
     }
     if (Math.abs(worst) > wallLimit) {
@@ -441,14 +447,16 @@ export class CarSim implements Vehicle {
       const afterLat = this.velocity.dot(proj2.right);
       if (afterLat * dir > 0) this.velocity.addScaledVector(proj2.right, -afterLat);
       if (impact > 0) this.telemetry.contactFlash = Math.max(this.telemetry.contactFlash, impact);
-      if (impact > 0) this.telemetry.contactFlash = Math.max(this.telemetry.contactFlash, impact);
       // Re-project after the push-out so height uses the clamped spot.
-      const rp = track.project(this.position, this.sampleIndex, this.ensureProjection());
+      const rp = track.project(this.position, this.sampleIndex, this.ensureProjection(), 4);
       this.sampleIndex = rp.index;
     }
 
     // ---------- vertical placement and body attitude ----------
-    const surfaceY = track.meshHeight(this.projection);
+    // projection.surfaceY already holds frame.pos.y + sectionHeight(...);
+    // meshHeight only adds the 2 cm visual lift. Reuse it instead of
+    // interpolating the same frame a third time.
+    const surfaceY = this.projection.surfaceY + 0.02;
     this.position.y = surfaceY;
 
     const tangent = this.projection.tangent;
@@ -482,23 +490,23 @@ export class CarSim implements Vehicle {
       const syawW = Math.sin(this.yaw), cyawW = Math.cos(this.yaw);
       const wb = spec.shape.wheelbase ?? spec.shape.length * 1.34;
       const halfTrack = (0.99) * (spec.shape.width);
-      // FL, FR, RL, RR (indices 0..3)
-      const slArr = [wb / 2, wb / 2, -wb / 2, -wb / 2];
-      const swArr = [-halfTrack, halfTrack, -halfTrack, halfTrack];
-      // Corner lat in track space: project each corner via the car yaw.
+      // FL, FR, RL, RR (indices 0..3). Scalars instead of two per-step
+      // arrays; the four corners share the same unrolled arithmetic.
       const projC = this.projection;
       const tanPitch = Math.tan(this.pitch);
       const tanRoll = Math.tan(this.roll);
       for (let i = 0; i < 4; i++) {
-        const sl = slArr[i], sw = swArr[i];
+        const sl = i < 2 ? wb / 2 : -wb / 2;
+        const sw = i === 0 || i === 2 ? -halfTrack : halfTrack;
         const cx = this.position.x + syawW * sl + cyawW * sw;
         const cz = this.position.z + cyawW * sl - syawW * sw;
         // Corner surface follows the corner's own along-distance (09.02):
         // on crests the centre frame sits up to a wheelbase away and its
         // height differs by pitch*sl, which read as floating/sunk wheels.
         this.cornerScratch.set(cx, this.position.y, cz);
-        const cornerProj = track.project(this.cornerScratch, projC.index, this.ensureCornerProjection());
-        const surfaceY = track.surfaceYAt(cornerProj.along, cornerProj.lateral) + 0.02;
+        const cornerProj = track.project(this.cornerScratch, projC.index, this.ensureCornerProjection(), 4);
+        // project() already evaluated the same frame + section height.
+        const surfaceY = cornerProj.surfaceY + 0.02;
         // Chassis corner offset induced by the visual body pitch/roll:
         // Rotation around +X lowers the +Z nose. Positive roll lifts +X.
         const cornerY = this.position.y - sl * tanPitch + sw * tanRoll;
@@ -528,28 +536,15 @@ export class CarSim implements Vehicle {
     this.telemetry.brake = input.brake;
     this.telemetry.steerAngleDeg = THREE.MathUtils.radToDeg(steerAngle);
     this.telemetry.wheelAngle = steerAngle;
-    updateTyreTemps(this.tyreTemps, {
-      heat: tyreSpec.heat,
-      slip,
-      speedMs: vLong,
-      surface,
-      steer: input.steer,
-      latVel: vLat,
-      accel,
-      dt,
-    });
+    advanceTyreTemps(this.tyreTemps, slip, vLong, surface, input.steer, vLat, accel, dt, this.tyreSpec.heat);
     if (impact > 0) this.damage = classImpactDamage(this.damage, impact, this.spec.className);
     this.telemetry.driftBanked = 0;
     this.telemetry.driftLost = false;
     {
-      const ev = updateDriftScore(this.driftState, {
-        speed: absSpeed,
-        slip,
-        drifting,
-        dt,
-        onRoad: surface === 'road' || surface === 'kerb',
-        crashed: impact > 0.35,
-      });
+      const ev = advanceDriftScore(
+        this.driftState, absSpeed, slip, drifting, dt,
+        surface === 'road' || surface === 'kerb', impact > 0.35, this.driftEvent,
+      );
       this.currentDrift = this.driftState.current;
       this.driftChain = this.driftState.chain;
       this.driftTierLabel = driftTier(this.driftState.current);
