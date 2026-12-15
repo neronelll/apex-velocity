@@ -278,9 +278,9 @@ export function buildCircuit(track: Track): THREE.Group {
     normalMap: asphaltNormalTexture(),
     normalScale: theme.wet ? new THREE.Vector2(0.3, 0.3) : new THREE.Vector2(0.16, 0.16),
     roughnessMap: roadRoughnessTexture(),
-    roughness: theme.wet ? 0.42 : 1,
-    metalness: theme.wet ? 0.28 : 0.03,
-    envMapIntensity: theme.wet ? 1.25 : 0.62,
+    roughness: theme.wet ? 0.3 : 0.94,
+    metalness: theme.wet ? 0.35 : 0.04,
+    envMapIntensity: theme.wet ? 1.6 : 0.78,
     color: theme.wet ? 0xe9efff : 0xfff9f0,
     lightMap: roadTex2,
     lightMapIntensity: theme.wet ? 0.55 : 0.38,
@@ -329,7 +329,8 @@ export function buildCircuit(track: Track): THREE.Group {
     const kerbMat = new THREE.MeshStandardMaterial({
       map: kerbTexture(theme.kerbA, theme.kerbB),
       vertexColors: true,
-      roughness: 0.85,
+      roughness: 0.72,
+      envMapIntensity: 0.7,
       side: THREE.DoubleSide,
     });
     const kerbMesh = new THREE.Mesh(kerb.geometry, kerbMat);

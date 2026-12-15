@@ -50,7 +50,7 @@ export class Environment {
       Math.cos(elevation) * Math.cos(azimuth),
     ).multiplyScalar(118);
 
-    scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity * (theme.wet ? 1.25 : 1));
+    scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity * 0.52 * (theme.wet ? 1.3 : 1));
     this.atmosphere.add(buildSky(theme, this.sunOffset));
     this.group.add(this.atmosphere);
     this.rain = theme.wet ? new Rain() : null;
@@ -83,24 +83,25 @@ export class Environment {
     }
 
     // ---------- lights ----------
-    this.hemi = new THREE.HemisphereLight(theme.night ? 0x7d8cff : 0xcfe6ff, theme.ground, theme.night ? 1.15 : 0.8);
+    this.hemi = new THREE.HemisphereLight(theme.night ? 0x7d8cff : 0xcfe6ff, theme.ground, theme.night ? 1.3 : 1.0);
     this.group.add(this.hemi);
 
-    this.ambient = new THREE.AmbientLight(theme.night ? 0xaab6d8 : 0xffffff, theme.night ? 0.5 : 0.23);
+    this.ambient = new THREE.AmbientLight(theme.night ? 0xaab6d8 : 0xffffff, theme.night ? 0.55 : 0.32);
     this.group.add(this.ambient);
 
-    this.sun = new THREE.DirectionalLight(theme.night ? 0xbcd0ff : 0xfff1d8, theme.night ? 1.35 : 3.55);
+    this.sun = new THREE.DirectionalLight(theme.night ? 0xbcd0ff : 0xfff1d8, theme.night ? 1.7 : 4.1);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.mapSize.set(2048, 2048);
     this.sun.shadow.camera.near = 1;
-    this.sun.shadow.camera.far = 160;
-    const size = 32;
+    this.sun.shadow.camera.far = 260;
+    const size = 46;
     this.sun.shadow.camera.left = -size;
     this.sun.shadow.camera.right = size;
     this.sun.shadow.camera.top = size;
     this.sun.shadow.camera.bottom = -size;
-    this.sun.shadow.bias = -0.00018;
-    this.sun.shadow.normalBias = 0.027;
+    this.sun.shadow.bias = -0.00005;
+    this.sun.shadow.normalBias = 0.035;
+    this.sun.shadow.radius = 5;
     this.sunTarget.position.set(0, 0, 0);
     this.group.add(this.sun);
     this.group.add(this.sunTarget);
@@ -116,7 +117,7 @@ export class Environment {
 
     if (!theme.night) {
       // Bright tracks get a soft fill from the opposite side.
-      const fill = new THREE.DirectionalLight(0xbfd8ff, 0.45);
+      const fill = new THREE.DirectionalLight(0xbfd8ff, 0.7);
       fill.position.set(-80, 60, -90);
       this.group.add(fill);
     }

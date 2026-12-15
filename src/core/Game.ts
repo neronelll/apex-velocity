@@ -227,13 +227,13 @@ export class Game {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    // Cap at 1.5: full Retina (x2) cost a lot of frames for little gain
-    // once MSAA antialiasing is on. Auto-quality lowers it further if needed.
-    this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+    // Start at native resolution capped at 2: the quality ladder and the
+    // frame-time watchdog lower it on weaker devices.
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 1.18;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // The sun follows the car, but a one-frame shadow lag is invisible at
@@ -425,7 +425,7 @@ export class Game {
     this.quality = level;
     document.documentElement.classList.toggle('lite', !this.renderer || level < 2);
     if (!this.renderer) return;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, [0.72, 1, 1.25, 1.5][level]);
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, [0.78, 1.05, 1.5, 2][level]);
     this.renderer.setPixelRatio(pixelRatio);
     // Post chain follows the ladder: 3 = bloom+grade, 2 = grade only, <2 = direct.
     if (this.postfx) {
@@ -439,7 +439,7 @@ export class Game {
     // is silently ignored once a shadow map exists.
     const sun = this.env?.sun;
     if (sun) {
-      const size = level >= 3 ? 2048 : 1024;
+      const size = level >= 3 ? 4096 : 2048;
       if (sun.shadow.mapSize.x !== size) {
         sun.shadow.mapSize.set(size, size);
         sun.shadow.map?.dispose();
@@ -484,7 +484,7 @@ export class Game {
           this.scene.environment = null;
         }
       }
-      this.scene.environmentIntensity = track.spec.theme.night ? .86 : 1.03;
+      this.scene.environmentIntensity = track.spec.theme.night ? 0.95 : 1.22;
       const circuit = buildCircuit(track);
       this.scene.add(circuit);
       this.circuitGroup = circuit;
@@ -561,8 +561,10 @@ export class Game {
     this.qualityCooldown = 3;
     // Small landscape screens can start with shadow maps. The frame-time
     // watchdog still steps down and large touch displays keep their pixel cap.
-    const largeTouch = navigator.maxTouchPoints > 0 && window.innerWidth * window.innerHeight > 650_000;
-    this.setQuality(mode === 'auto' ? (largeTouch ? 1 : 2) : mode === 'low' ? 1 : mode === 'medium' ? 2 : 3);
+    const strongGpu = !navigator.maxTouchPoints
+      || Math.min(navigator.hardwareConcurrency || 4, 16) >= 8
+      || window.innerWidth * window.innerHeight > 650_000;
+    this.setQuality(mode === 'auto' ? (strongGpu ? 3 : 2) : mode === 'low' ? 1 : mode === 'medium' ? 2 : 3);
 
     if (atRuntime) {
       this.renderer?.setSize(window.innerWidth, window.innerHeight, false);

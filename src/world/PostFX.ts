@@ -47,29 +47,29 @@ export interface GradeMood {
 export function gradeMoodFor(night: boolean, wet: boolean, sunset: boolean): GradeMood {
   if (wet) {
     return {
-      threshold: 0.85, strength: 0.55, nitroBoost: 0.35,
-      exposure: 1.04, warmth: -0.18, saturation: 1.02,
-      motionBlur: 0.55, vignette: 0.42,
+      threshold: 0.85, strength: 0.6, nitroBoost: 0.4,
+      exposure: 1.1, warmth: -0.16, saturation: 1.06,
+      motionBlur: 0.55, vignette: 0.38,
     };
   }
   if (night) {
     return {
-      threshold: 0.72, strength: 0.85, nitroBoost: 0.5,
-      exposure: 1.08, warmth: -0.06, saturation: 1.08,
-      motionBlur: 0.6, vignette: 0.5,
+      threshold: 0.72, strength: 0.9, nitroBoost: 0.55,
+      exposure: 1.16, warmth: -0.04, saturation: 1.12,
+      motionBlur: 0.6, vignette: 0.46,
     };
   }
   if (sunset) {
     return {
-      threshold: 0.82, strength: 0.62, nitroBoost: 0.3,
-      exposure: 1.02, warmth: 0.38, saturation: 1.12,
-      motionBlur: 0.5, vignette: 0.38,
+      threshold: 0.82, strength: 0.68, nitroBoost: 0.35,
+      exposure: 1.08, warmth: 0.34, saturation: 1.16,
+      motionBlur: 0.5, vignette: 0.34,
     };
   }
   return {
-    threshold: 0.88, strength: 0.5, nitroBoost: 0.3,
-    exposure: 1.0, warmth: 0.14, saturation: 1.06,
-    motionBlur: 0.5, vignette: 0.36,
+    threshold: 0.88, strength: 0.58, nitroBoost: 0.35,
+    exposure: 1.06, warmth: 0.12, saturation: 1.12,
+    motionBlur: 0.5, vignette: 0.32,
   };
 }
 
@@ -381,7 +381,7 @@ export class PostFX {
       colorSpace: THREE.LinearSRGBColorSpace,
     });
     // MSAA on the composer target (WebGL2). 4x is the sweet spot on mobile.
-    rt.samples = 4;
+    rt.samples = 8;
     this.composer = new EffectComposer(renderer, rt);
     // EffectComposer already carries renderer.getPixelRatio(). Passing the
     // drawing-buffer size here multiplied by the pixel ratio a second time

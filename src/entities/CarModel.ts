@@ -230,33 +230,33 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
   const hi = detail === 'high';
   const bodyMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({
-        color: spec.bodyColor, roughness: 0.3, metalness: 0.0,
-        clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1.34, flatShading: false,
+        color: spec.bodyColor, roughness: 0.22, metalness: 0.05,
+        clearcoat: 1, clearcoatRoughness: 0.025, envMapIntensity: 1.55, flatShading: false,
         specularIntensity: 1.0,
       })
-    : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.32, metalness: 0.08 });
+    : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.28, metalness: 0.12, envMapIntensity: 1.3 });
   const darkMat = new THREE.MeshStandardMaterial({ color: spec.accentColor, roughness: 0.7, metalness: 0.35 });
   const carbonMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({
-        map: carbonTex, color: 0xffffff, roughness: 0.3, metalness: 0.45,
-        clearcoat: 0.8, clearcoatRoughness: 0.18, envMapIntensity: 1.1,
+        map: carbonTex, color: 0xffffff, roughness: 0.26, metalness: 0.5,
+        clearcoat: 0.9, clearcoatRoughness: 0.12, envMapIntensity: 1.25,
       })
-    : new THREE.MeshStandardMaterial({ map: carbonTex, color: 0xffffff, roughness: 0.5, metalness: 0.3 });
+    : new THREE.MeshStandardMaterial({ map: carbonTex, color: 0xffffff, roughness: 0.42, metalness: 0.35, envMapIntensity: 1.1 });
   const chromeMat = new THREE.MeshStandardMaterial({ color: spec.accentColor, roughness: 0.08, metalness: 1, envMapIntensity: hi ? 1.6 : 1 });
   const glassMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({
-        color: 0x0d1a28, roughness: 0.03, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.02,
-        transparent: true, opacity: 0.76, envMapIntensity: 1.85,
+        color: 0x0d1a28, roughness: 0.04, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.015,
+        transparent: true, opacity: 0.74, envMapIntensity: 2.1,
       })
-    : new THREE.MeshStandardMaterial({ color: 0x0d1a28, roughness: 0.15, metalness: 0.4, transparent: true, opacity: 0.81 });
+    : new THREE.MeshStandardMaterial({ color: 0x0d1a28, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.78, envMapIntensity: 1.6 });
   const tireTex = tyreTexture();
   const tireMat = new THREE.MeshStandardMaterial({ map: tireTex, color: 0xb7bdc3, roughness: 0.9, metalness: 0 });
   const rubber = new THREE.MeshStandardMaterial({color: 0x181a1d, roughness: .9});
   const rimMat = new THREE.MeshStandardMaterial({
     color: 0x7d8590,
-    roughness: 0.12,
+    roughness: 0.08,
     metalness: 1,
-    envMapIntensity: 1.5,
+    envMapIntensity: 1.8,
 
   });
   const steelRim = new THREE.MeshStandardMaterial({ color: 0xa2a9ad, metalness: .65, roughness: .29 });
@@ -551,10 +551,10 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
   // ---- bumpers (front/rear, body colour with a dark lower valance) ----
   const bumperMat: THREE.Material = hi
     ? new THREE.MeshPhysicalMaterial({
-        color: spec.bodyColor, roughness: 0.22, metalness: 0.25,
-        clearcoat: 0.7, clearcoatRoughness: 0.15, envMapIntensity: 1.1,
+        color: spec.bodyColor, roughness: 0.24, metalness: 0.3,
+        clearcoat: 0.85, clearcoatRoughness: 0.12, envMapIntensity: 1.35,
       })
-    : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.4, metalness: 0.25 });
+    : new THREE.MeshStandardMaterial({ color: spec.bodyColor, roughness: 0.34, metalness: 0.3, envMapIntensity: 1.25 });
   const valanceMat = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.75, metalness: 0.2 });
   const bumperFront = new THREE.Mesh(roundedBox(W * 1.98, 0.174, 0.16, 0.07, 0.9, 1, 0, 0, shellSegments), bumperMat);
   bumperFront.position.set(0, baseY + chassisH * 0.24, L * 0.98);
