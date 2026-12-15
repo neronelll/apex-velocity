@@ -1,0 +1,623 @@
+{
+  "generatedAt": "2026-12-11T17:10:21.779Z",
+  "gridsPerCell": 20,
+  "cells": [
+    {
+      "trackId": "costa-aurora",
+      "difficulty": "rookie",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 200254,
+      "controlMs": 169703,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 32,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21565659,
+        21526064,
+        21541902
+      ]
+    },
+    {
+      "trackId": "costa-aurora",
+      "difficulty": "pro",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 186015,
+      "controlMs": 169703,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 15,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21613080,
+        21525971,
+        21573485
+      ]
+    },
+    {
+      "trackId": "costa-aurora",
+      "difficulty": "elite",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 176636,
+      "controlMs": 169703,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 9,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21621061,
+        21652737,
+        21644818
+      ]
+    },
+    {
+      "trackId": "neon-bay",
+      "difficulty": "rookie",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 86719,
+      "controlMs": 72496,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 3,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21194257,
+        21218014,
+        21218014
+      ]
+    },
+    {
+      "trackId": "neon-bay",
+      "difficulty": "pro",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 79813,
+      "controlMs": 72496,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 3,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21178326,
+        21210002,
+        21217921
+      ]
+    },
+    {
+      "trackId": "neon-bay",
+      "difficulty": "elite",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 74518,
+      "controlMs": 72496,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 2,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21241740,
+        21107117,
+        21241740
+      ]
+    },
+    {
+      "trackId": "canyon-run",
+      "difficulty": "rookie",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 104776,
+      "controlMs": 87010,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 12,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21379958,
+        21379958,
+        21332444
+      ]
+    },
+    {
+      "trackId": "canyon-run",
+      "difficulty": "pro",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 96546,
+      "controlMs": 87010,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 5,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21451136,
+        21379865,
+        21379865
+      ]
+    },
+    {
+      "trackId": "canyon-run",
+      "difficulty": "elite",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 89862,
+      "controlMs": 87010,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 2,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21443279,
+        21443279,
+        21443279
+      ]
+    },
+    {
+      "trackId": "alpine-pass",
+      "difficulty": "rookie",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 96301,
+      "controlMs": 81224,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 10,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21484687,
+        21532201,
+        21453011
+      ]
+    },
+    {
+      "trackId": "alpine-pass",
+      "difficulty": "pro",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 91159,
+      "controlMs": 81224,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 5,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21444999,
+        21460837,
+        21460837
+      ]
+    },
+    {
+      "trackId": "alpine-pass",
+      "difficulty": "elite",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 84346,
+      "controlMs": 81224,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 0,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21429223,
+        21429223,
+        21429223
+      ]
+    },
+    {
+      "trackId": "harbor-loop",
+      "difficulty": "rookie",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 107717,
+      "controlMs": 90452,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 13,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21460930,
+        21532201,
+        21484687
+      ]
+    },
+    {
+      "trackId": "harbor-loop",
+      "difficulty": "pro",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 100232,
+      "controlMs": 90452,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 2,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21468756,
+        21563784,
+        21460837
+      ]
+    },
+    {
+      "trackId": "harbor-loop",
+      "difficulty": "elite",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 93819,
+      "controlMs": 90452,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 3,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21429223,
+        21429223,
+        21429223
+      ]
+    },
+    {
+      "trackId": "tokyo-spiral",
+      "difficulty": "rookie",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 106027,
+      "controlMs": 89850,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 21,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21518145,
+        21518145,
+        21518145
+      ]
+    },
+    {
+      "trackId": "tokyo-spiral",
+      "difficulty": "pro",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 97919,
+      "controlMs": 89850,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 9,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21557647,
+        21597242,
+        21628918
+      ]
+    },
+    {
+      "trackId": "tokyo-spiral",
+      "difficulty": "elite",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 92706,
+      "controlMs": 89850,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 1,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21533952,
+        21533952,
+        21621061
+      ]
+    },
+    {
+      "trackId": "salt-flats",
+      "difficulty": "rookie",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 124164,
+      "controlMs": 105840,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 23,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21308687,
+        21427472,
+        21443310
+      ]
+    },
+    {
+      "trackId": "salt-flats",
+      "difficulty": "pro",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 115512,
+      "controlMs": 105840,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 11,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21308594,
+        21435298,
+        21308594
+      ]
+    },
+    {
+      "trackId": "salt-flats",
+      "difficulty": "elite",
+      "runs": 20,
+      "startedBots": 160,
+      "finishedBots": 160,
+      "finishRatePct": 100,
+      "worstFinishMs": 109950,
+      "controlMs": 105840,
+      "stuckTotal": 0,
+      "recoveriesTotal": 0,
+      "contactsTotal": 0,
+      "overtakesTotal": 7,
+      "slotFinishRate": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "worstSeeds": [
+        21316575,
+        21379927,
+        21379927
+      ]
+    }
+  ],
+  "totals": {
+    "started": 3360,
+    "finished": 3360,
+    "stuck": 0,
+    "recoveries": 0,
+    "contacts": 0,
+    "overtakes": 188
+  }
+}

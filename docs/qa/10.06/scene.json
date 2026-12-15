@@ -1,0 +1,52 @@
+{
+  "stamp": {
+    "version": "apex-control-scene@1",
+    "buildSha": "05a86878ab6969a7f8644c23d4e4112a61033a27",
+    "generatedAt": "2026-12-11T19:40:02.766Z"
+  },
+  "events": [
+    {
+      "kind": "nitro-overtake",
+      "peakLayers": 0.224,
+      "clipped": false,
+      "brakeCueSeen": true,
+      "seconds": 20
+    },
+    {
+      "kind": "wet-drift",
+      "peakLayers": 0.193,
+      "clipped": false,
+      "brakeCueSeen": true,
+      "seconds": 20
+    },
+    {
+      "kind": "mass-start",
+      "peakLayers": 0.224,
+      "clipped": false,
+      "brakeCueSeen": true,
+      "seconds": 12
+    }
+  ],
+  "worstPeak": 0.224,
+  "anyClipping": false,
+  "brakingSignalsIntact": true,
+  "budget": {
+    "baseline": {
+      "cars": 8,
+      "avgCalls": 648.65,
+      "avgTriangles": 226268,
+      "frameBudgetMs": 33.333333333333336
+    },
+    "tolerance": 0.25,
+    "staticTriangles": 398856,
+    "staticMeshes": 1636,
+    "withinBudget": true,
+    "notes": [
+      "Frame numbers are the phase-01 SwiftShader baseline (01.04), not a phone measurement.",
+      "Sound peaks are planned layer sums at volume 1, not a listening test (01.05).",
+      "Static scene: 398856 triangles / 1636 meshes; phase-01 baseline was 226268 triangles for the whole grid (growth measured in 10.06).",
+      "Budget check runs against the 10.06 baseline 398856 triangles within +25%."
+    ]
+  },
+  "withinBudget": true
+}

@@ -1,0 +1,216 @@
+{
+  "version": "apex-car-acceptance@1",
+  "carId": "vipr",
+  "trackId": "costa-aurora",
+  "profiles": [
+    {
+      "profile": "player-high",
+      "detail": "high",
+      "bodyColor": 13041454,
+      "frames": [
+        {
+          "direction": "front",
+          "widthM": 2.2225,
+          "heightM": 1.2381,
+          "depthM": 4.4691
+        },
+        {
+          "direction": "front-right",
+          "widthM": 4.5396,
+          "heightM": 1.2381,
+          "depthM": 4.5396
+        },
+        {
+          "direction": "right",
+          "widthM": 4.4691,
+          "heightM": 1.2381,
+          "depthM": 2.2225
+        },
+        {
+          "direction": "rear",
+          "widthM": 2.2225,
+          "heightM": 1.2381,
+          "depthM": 4.4691
+        },
+        {
+          "direction": "rear-left",
+          "widthM": 4.5396,
+          "heightM": 1.2381,
+          "depthM": 4.5396
+        },
+        {
+          "direction": "left",
+          "widthM": 4.4691,
+          "heightM": 1.2381,
+          "depthM": 2.2225
+        }
+      ],
+      "namedNodes": [
+        "body",
+        "cabin",
+        "glow",
+        "light-brake-center",
+        "light-brake-l",
+        "light-brake-r",
+        "light-head-l",
+        "light-head-r",
+        "wheel-fl",
+        "wheel-fr",
+        "wheel-rl",
+        "wheel-rr"
+      ],
+      "exportIssues": 0,
+      "physics": {
+        "accel0to100Ms": 2267,
+        "accel0to100M": 34.65,
+        "brake100to0M": 13.33,
+        "brake100to0Ms": 1017,
+        "lapMs": 84383,
+        "lapFinished": true,
+        "contactSpeedLossMs": 0.7869,
+        "contactSeparation": 4.2802,
+        "checksum": "3e112078"
+      }
+    },
+    {
+      "profile": "rival-low",
+      "detail": "low",
+      "bodyColor": 16733491,
+      "frames": [
+        {
+          "direction": "front",
+          "widthM": 2.2225,
+          "heightM": 1.2381,
+          "depthM": 4.4691
+        },
+        {
+          "direction": "front-right",
+          "widthM": 4.5337,
+          "heightM": 1.2381,
+          "depthM": 4.5337
+        },
+        {
+          "direction": "right",
+          "widthM": 4.4691,
+          "heightM": 1.2381,
+          "depthM": 2.2225
+        },
+        {
+          "direction": "rear",
+          "widthM": 2.2225,
+          "heightM": 1.2381,
+          "depthM": 4.4691
+        },
+        {
+          "direction": "rear-left",
+          "widthM": 4.5337,
+          "heightM": 1.2381,
+          "depthM": 4.5337
+        },
+        {
+          "direction": "left",
+          "widthM": 4.4691,
+          "heightM": 1.2381,
+          "depthM": 2.2225
+        }
+      ],
+      "namedNodes": [
+        "body",
+        "cabin",
+        "glow",
+        "light-brake-center",
+        "light-brake-l",
+        "light-brake-r",
+        "light-head-l",
+        "light-head-r",
+        "wheel-fl",
+        "wheel-fr",
+        "wheel-rl",
+        "wheel-rr"
+      ],
+      "exportIssues": 0,
+      "physics": {
+        "accel0to100Ms": 2267,
+        "accel0to100M": 34.65,
+        "brake100to0M": 13.33,
+        "brake100to0Ms": 1017,
+        "lapMs": 84383,
+        "lapFinished": true,
+        "contactSpeedLossMs": 0.7869,
+        "contactSeparation": 4.2802,
+        "checksum": "3e112078"
+      }
+    },
+    {
+      "profile": "rival-far",
+      "detail": "far",
+      "bodyColor": 3368703,
+      "frames": [
+        {
+          "direction": "front",
+          "widthM": 2.2045,
+          "heightM": 1.2334,
+          "depthM": 4.4305
+        },
+        {
+          "direction": "front-right",
+          "widthM": 4.5474,
+          "heightM": 1.2334,
+          "depthM": 4.5474
+        },
+        {
+          "direction": "right",
+          "widthM": 4.4305,
+          "heightM": 1.2334,
+          "depthM": 2.2045
+        },
+        {
+          "direction": "rear",
+          "widthM": 2.2045,
+          "heightM": 1.2334,
+          "depthM": 4.4305
+        },
+        {
+          "direction": "rear-left",
+          "widthM": 4.5474,
+          "heightM": 1.2334,
+          "depthM": 4.5474
+        },
+        {
+          "direction": "left",
+          "widthM": 4.4305,
+          "heightM": 1.2334,
+          "depthM": 2.2045
+        }
+      ],
+      "namedNodes": [
+        "body",
+        "cabin",
+        "glow",
+        "light-brake-center",
+        "light-brake-l",
+        "light-brake-r",
+        "light-head-l",
+        "light-head-r",
+        "wheel-fl",
+        "wheel-fr",
+        "wheel-rl",
+        "wheel-rr"
+      ],
+      "exportIssues": 0,
+      "physics": {
+        "accel0to100Ms": 2267,
+        "accel0to100M": 34.65,
+        "brake100to0M": 13.33,
+        "brake100to0Ms": 1017,
+        "lapMs": 84383,
+        "lapFinished": true,
+        "contactSpeedLossMs": 0.7869,
+        "contactSeparation": 4.2802,
+        "checksum": "3e112078"
+      }
+    }
+  ],
+  "physicsIdentical": true,
+  "framesNote": "Orthographic bounding-box frames from six yaw directions (headless; no pixels claimed, see 01.05)."
+}

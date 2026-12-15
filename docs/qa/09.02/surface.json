@@ -1,0 +1,23 @@
+{
+  "surfaces": [
+    {
+      "version": "apex-track-surface@1",
+      "trackId": "costa-aurora",
+      "lengthM": 2613.1,
+      "pointsChecked": 19173,
+      "defects": [],
+      "maxAbsHeightErrorM": 0.05,
+      "overlapByMesh": {}
+    }
+  ],
+  "wheels": {
+    "samples": 640,
+    "maxAbsResidualM": 0.06,
+    "worst": {
+      "atM": 817,
+      "lateral": 8.6,
+      "wheel": "wheel-fr",
+      "residualM": -0.06
+    }
+  }
+}
