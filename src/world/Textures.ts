@@ -613,7 +613,7 @@ export function neonSignTexture(color: number, seed: number): THREE.Texture {
  * Lit windows stay bright for night emissive use.
  */
 export function windowsTexture(base: number, lit: number, seed = 5, variant = 0, night = false): THREE.Texture {
-  const key = `windows4-${base}-${lit}-${seed}-${variant}-${night}`;
+  const key = `windows5-${base}-${lit}-${seed}-${variant}-${night}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -621,12 +621,51 @@ export function windowsTexture(base: number, lit: number, seed = 5, variant = 0,
   const h = 1024;
   const { canvas, ctx } = makeCanvas(w, h);
   const rng = new Rng(seed * 7919 + base);
+  const warmNight = ['#ffc36e', '#ffd086', '#ffb45a', '#ffdca4', '#f2a84a'];
+  const coolNight = ['#7fcfff', '#a6dcff', '#c7ebff', '#6be0e8'];
+  const neonNight = ['#ff6f9f', '#c79bff', '#ff9d5c', '#6ff0d0'];
+  const pickNight = (): string => {
+    const r = rng.next();
+    return r < 0.58 ? rng.pick(warmNight) : r < 0.83 ? rng.pick(coolNight) : rng.pick(neonNight);
+  };
+  const shopSign = ['#ff2e63', '#00c8e0', '#ffb02e', '#9d6bff', '#2ee6a8', '#ff7a2e'];
+  const drawShopfront = (x: number, y: number, sw: number, sh: number, cols: number, xx: number): void => {
+    const sx = x + 1, sw2 = sw / cols - 2;
+    ctx.fillStyle = '#0a0e16';
+    ctx.fillRect(x, y, sw, sh);
+    const litWarm = rng.chance(0.68);
+    const glow = ctx.createLinearGradient(0, y + sh * 0.26, 0, y + sh);
+    glow.addColorStop(0, litWarm ? '#f7d9a6' : '#a9dcf5');
+    glow.addColorStop(0.45, litWarm ? '#e8ae62' : '#5fa8cc');
+    glow.addColorStop(1, litWarm ? '#5c3718' : '#15344a');
+    ctx.fillStyle = glow;
+    ctx.fillRect(sx + 3, y + sh * 0.28, sw2 - 6, sh * 0.64);
+    // Window mullions + shopper silhouettes.
+    ctx.fillStyle = 'rgba(8,11,17,0.82)';
+    ctx.fillRect(sx + sw2 * 0.5 - 1.5, y + sh * 0.28, 3, sh * 0.64);
+    ctx.fillStyle = 'rgba(8,10,15,0.55)';
+    for (let k = 0; k < 3; k++) {
+      const px = sx + 5 + rng.range(0, Math.max(4, sw2 - 16));
+      const ph = sh * rng.range(0.18, 0.4);
+      ctx.fillRect(px, y + sh * 0.92 - ph, rng.range(3.5, 8), ph);
+    }
+    // Illuminated fascia sign above the glass.
+    const sign = shopSign[(xx + Math.floor(rng.range(0, 3))) % shopSign.length];
+    ctx.fillStyle = sign;
+    ctx.globalAlpha = 0.92;
+    ctx.fillRect(sx + 2, y + sh * 0.05, sw2 - 4, sh * 0.15);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillRect(sx + 8, y + sh * 0.09, sw2 * rng.range(0.25, 0.5), sh * 0.045);
+  };
 
   // Base wall with vertical tonal variation + concrete panel seams.
-  ctx.fillStyle = toCss(base);
+  ctx.fillStyle = night ? mix(base, 0x04070f, 0.62) : toCss(base);
   ctx.fillRect(0, 0, w, h);
   for (let i = 0; i < 140; i++) {
-    ctx.fillStyle = rng.chance(0.5) ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.07)';
+    ctx.fillStyle = rng.chance(0.5)
+      ? `rgba(255,255,255,${night ? 0.028 : 0.045})`
+      : `rgba(0,0,0,${night ? 0.1 : 0.07})`;
     ctx.fillRect(rng.range(0, w), rng.range(0, h), rng.range(14, 110), rng.range(18, 150));
   }
   ctx.fillStyle = 'rgba(0,0,0,0.22)';
@@ -643,25 +682,49 @@ export function windowsTexture(base: number, lit: number, seed = 5, variant = 0,
 
   for (let yy = 0; yy < rows; yy++) {
     for (let xx = 0; xx < cols; xx++) {
+      if (night && yy === rows - 1) {
+        // Ground-floor retail band with glowing shopfronts and fascia signs.
+        drawShopfront(xx * cw, yy * ch, cw, ch, 1, xx + variant * 3);
+        continue;
+      }
       if (variant !== 0) {
         // Ribbon glazing on offices, vertical fins on hotel façades.
         const x=xx*cw,y=yy*ch;
         const office=variant===1;
-        const litRoom=night && rng.chance(office?.17:.31);
+        const litRoom=night && rng.chance(office?.18:.26);
         const glaze=ctx.createLinearGradient(x,y,x+cw*.23,y+ch);
-        const blue=night?0x213452:0x83a1b3;
-        glaze.addColorStop(0,litRoom?toCss(lit):mix(blue,base,.08+.64*yy/rows));
-        glaze.addColorStop(1,litRoom?'#956545':mix(blue,base,.81));
-        ctx.fillStyle=glaze;
-        ctx.fillRect(x+2,y+2,cw-4,ch*(office?.65:.89));
+        const blue=night?0x10203a:0x83a1b3;
+        if (litRoom) {
+          const tone = pickNight();
+          glaze.addColorStop(0, tone);
+          glaze.addColorStop(0.55, tone);
+          glaze.addColorStop(1, office ? '#6a4530' : '#8a5a3c');
+          ctx.fillStyle = glaze;
+          ctx.fillRect(x+2,y+2,cw-4,ch*(office?.65:.89));
+          // Blinds / interior partitions break up the lit rectangle.
+          ctx.fillStyle = 'rgba(0,0,0,0.24)';
+          for (let bl = 1; bl < 4; bl++) ctx.fillRect(x+2, y+2+bl*ch*(office?.15:.2), cw-4, 2);
+          if (office) { ctx.fillStyle = 'rgba(8,12,20,0.78)'; ctx.fillRect(x+cw*.43, y+2, 2.5, ch*.65); }
+          else { ctx.fillStyle = 'rgba(8,10,16,0.35)'; ctx.fillRect(x+2+rng.range(4,cw*.5), y+ch*.3, rng.range(5,12), ch*.58); }
+        } else {
+          glaze.addColorStop(0,mix(blue,base,.08+.64*yy/rows));
+          glaze.addColorStop(1,night?mix(blue,0x060b16,.5):mix(blue,base,.81));
+          ctx.fillStyle=glaze;
+          ctx.fillRect(x+2,y+2,cw-4,ch*(office?.65:.89));
+          ctx.fillStyle='rgba(150,190,230,0.07)';
+          ctx.beginPath();
+          ctx.moveTo(x+2, y+ch*(office?.65:.89));
+          ctx.lineTo(x+cw*.55, y+2); ctx.lineTo(x+cw*.78, y+2); ctx.lineTo(x+2, y+ch*(office?.58:.76));
+          ctx.closePath(); ctx.fill();
+        }
         ctx.fillStyle='rgba(15,22,32,.74)';
         ctx.fillRect(x+cw*.45,y+2,2,ch*.88);
-        ctx.fillStyle=night?'#354159':'#c3c6c1';
+        ctx.fillStyle=night?'#2b3650':'#c3c6c1';
         if(office) ctx.fillRect(x,y+ch*.75,cw,ch*.17);
         else ctx.fillRect(x,y,cw*.12,ch);
         if(night && (office ? yy%6===0 : xx===0)) {
           ctx.fillStyle=office?'#60cbff':'#ff7167';
-          if(office) ctx.fillRect(x,y+ch*.72,cw,2.4);
+          if(office) { ctx.fillRect(x,y+ch*.72,cw,2.4); ctx.fillRect(x,y+ch*.70,cw,5); ctx.globalAlpha=.35; ctx.fillStyle='#60cbff'; ctx.fillRect(x,y+ch*.76,cw,ch*.22); ctx.globalAlpha=1; }
           else ctx.fillRect(x+1,y,3,ch);
         }
         continue;
@@ -678,38 +741,76 @@ export function windowsTexture(base: number, lit: number, seed = 5, variant = 0,
       ctx.fillStyle = 'rgba(255,255,255,0.16)';
       ctx.fillRect(x - 3, y + hh + 3, ww + 6, 2);
 
-      if (r < (night ? .2 : .07)) {
-        // Lit window with warm/cool tone and a darker mullion cross.
-        const warm = rng.chance(0.75);
-        ctx.fillStyle = warm ? toCss(lit) : '#bcd8ff';
-        ctx.globalAlpha = rng.range(0.55, 1);
-        ctx.fillRect(x, y, ww, hh);
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = 'rgba(0,0,0,0.3)';
-        if (rng.chance(0.65)) ctx.fillRect(x + ww / 2 - 1.5, y, 3, hh);
-        if (rng.chance(0.45)) ctx.fillRect(x, y + hh / 2 - 1.5, ww, 3);
-        // Desk lamp / screen glow spot in some lit rooms.
-        if (rng.chance(0.3)) {
-          const lx = x + rng.range(ww * 0.2, ww * 0.8), ly = y + rng.range(hh * 0.3, hh * 0.8);
-          const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, ww * 0.42);
-          lg.addColorStop(0, 'rgba(255,255,255,0.5)');
+      if (r < (night ? 0.26 : 0.07)) {
+        if (night) {
+          const tone = pickNight();
+          const g = ctx.createLinearGradient(x, y, x, y + hh);
+          g.addColorStop(0, tone);
+          g.addColorStop(0.55, tone);
+          g.addColorStop(1, 'rgba(60,34,18,0.92)');
+          ctx.fillStyle = g;
+          ctx.fillRect(x, y, ww, hh);
+          // Ceiling lamp hotspot.
+          const lg = ctx.createRadialGradient(
+            x + ww * rng.range(0.25, 0.75), y + hh * rng.range(0.15, 0.45), 1,
+            x + ww * 0.5, y + hh * 0.35, ww * 0.7,
+          );
+          lg.addColorStop(0, 'rgba(255,255,255,0.42)');
           lg.addColorStop(1, 'rgba(255,255,255,0)');
           ctx.fillStyle = lg;
-          ctx.beginPath(); ctx.arc(lx, ly, ww * 0.42, 0, Math.PI * 2); ctx.fill();
-        }
-        // Curtain edge.
-        if (rng.chance(0.35)) {
-          ctx.fillStyle = 'rgba(0,0,0,0.18)';
-          ctx.fillRect(x, y, ww * rng.range(0.2, 0.45), hh);
-        }
-        // Plant silhouette on some sills.
-        if (rng.chance(0.16)) {
-          ctx.fillStyle = 'rgba(8,14,8,0.75)';
-          const px = x + ww * rng.range(0.25, 0.7);
-          for (let leaf = 0; leaf < 5; leaf++) {
-            ctx.beginPath();
-            ctx.ellipse(px + rng.range(-8, 8), y + hh - rng.range(4, 14), rng.range(3, 7), rng.range(6, 12), rng.range(-0.6, 0.6), 0, Math.PI * 2);
-            ctx.fill();
+          ctx.fillRect(x, y, ww, hh);
+          // Mullions, blinds, curtains and a resident silhouette.
+          ctx.fillStyle = 'rgba(0,0,0,0.3)';
+          if (rng.chance(0.55)) ctx.fillRect(x + ww / 2 - 1.5, y, 3, hh);
+          if (rng.chance(0.4)) ctx.fillRect(x, y + hh / 2 - 1.5, ww, 3);
+          if (rng.chance(0.42)) {
+            ctx.fillStyle = 'rgba(0,0,0,0.24)';
+            const bands = Math.floor(rng.range(3, 7));
+            for (let bb = 0; bb < bands; bb++) ctx.fillRect(x, y + bb * (hh / bands), ww, 1.6);
+          }
+          if (rng.chance(0.3)) {
+            ctx.fillStyle = 'rgba(8,10,16,0.5)';
+            const px = x + ww * rng.range(0.3, 0.72);
+            const ph = hh * rng.range(0.28, 0.55);
+            ctx.fillRect(px, y + hh - ph, rng.range(4, 9), ph);
+          }
+          if (rng.chance(0.3)) {
+            ctx.fillStyle = 'rgba(8,10,16,0.3)';
+            ctx.fillRect(x, y, ww * rng.range(0.15, 0.4), hh);
+          }
+        } else {
+          // Lit window with warm/cool tone and a darker mullion cross.
+          const warm = rng.chance(0.75);
+          ctx.fillStyle = warm ? toCss(lit) : '#bcd8ff';
+          ctx.globalAlpha = rng.range(0.55, 1);
+          ctx.fillRect(x, y, ww, hh);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = 'rgba(0,0,0,0.3)';
+          if (rng.chance(0.65)) ctx.fillRect(x + ww / 2 - 1.5, y, 3, hh);
+          if (rng.chance(0.45)) ctx.fillRect(x, y + hh / 2 - 1.5, ww, 3);
+          // Desk lamp / screen glow spot in some lit rooms.
+          if (rng.chance(0.3)) {
+            const lx = x + rng.range(ww * 0.2, ww * 0.8), ly = y + rng.range(hh * 0.3, hh * 0.8);
+            const lg = ctx.createRadialGradient(lx, ly, 0, lx, ly, ww * 0.42);
+            lg.addColorStop(0, 'rgba(255,255,255,0.5)');
+            lg.addColorStop(1, 'rgba(255,255,255,0)');
+            ctx.fillStyle = lg;
+            ctx.beginPath(); ctx.arc(lx, ly, ww * 0.42, 0, Math.PI * 2); ctx.fill();
+          }
+          // Curtain edge.
+          if (rng.chance(0.35)) {
+            ctx.fillStyle = 'rgba(0,0,0,0.18)';
+            ctx.fillRect(x, y, ww * rng.range(0.2, 0.45), hh);
+          }
+          // Plant silhouette on some sills.
+          if (rng.chance(0.16)) {
+            ctx.fillStyle = 'rgba(8,14,8,0.75)';
+            const px = x + ww * rng.range(0.25, 0.7);
+            for (let leaf = 0; leaf < 5; leaf++) {
+              ctx.beginPath();
+              ctx.ellipse(px + rng.range(-8, 8), y + hh - rng.range(4, 14), rng.range(3, 7), rng.range(6, 12), rng.range(-0.6, 0.6), 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
       } else if (r < 0.72) {
@@ -759,6 +860,32 @@ export function windowsTexture(base: number, lit: number, seed = 5, variant = 0,
     }
   }
 
+  if (night) {
+    const accents = ['#ff2e63', '#00e0ff', '#ffb02e', '#9d6bff', '#c6ff2e'];
+    // Roof crown light band (reads along the skyline under bloom).
+    const crown = accents[(seed + variant) % accents.length];
+    ctx.save();
+    ctx.shadowColor = crown;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = crown;
+    ctx.fillRect(0, 1, w, 7);
+    ctx.restore();
+    // Vertical neon blade baked into the facade on some buildings.
+    const blades = variant === 0 ? 2 : 1;
+    for (let i = 0; i < blades; i++) {
+      const bx = rng.range(w * 0.08, w * 0.92);
+      const col = accents[Math.floor(rng.range(0, accents.length))];
+      ctx.save();
+      ctx.shadowColor = col;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = col;
+      ctx.globalAlpha = 0.82;
+      ctx.fillRect(bx, ch * 1.2, 5, h * rng.range(0.42, 0.8));
+      ctx.restore();
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillRect(bx + 1.5, ch * 1.2, 2, h * rng.range(0.2, 0.4));
+    }
+  }
   // Grime streaks running down.
   for (let i = 0; i < 30; i++) {
     const x = rng.range(0, w);

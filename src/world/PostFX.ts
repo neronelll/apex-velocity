@@ -1,11 +1,12 @@
 /**
- * Real Racing 3 style post chain: HDR bloom for sun / lamps / nitro,
- * a warm cinematic grade with vignette, and a cheap radial motion blur
- * that only wakes up at speed. Built on three/addons EffectComposer.
+ * Real Racing 3 style post chain: multi-mip HDR bloom for sun / lamps / nitro,
+ * a cinematic grade with vignette, adaptive sharpening for a crisp
+ * high-resolution image, and a cheap radial motion blur that only wakes up
+ * at speed. Built on three/addons EffectComposer.
  *
  * Quality ladder (Game.setQuality):
- *   3 (high)   - full chain: Render -> Bloom -> Grade/MotionBlur/Tonemap/Output
- *   2 (medium) - Render -> Grade/MotionBlur/Tonemap/Output (no bloom)
+ *   3 (high)   - full chain: Render -> Bloom -> Grade/MotionBlur/Sharpen/Tonemap
+ *   2 (medium) - Render -> Grade/MotionBlur/Sharpen/Tonemap (no bloom)
  *   1,0        - direct renderer.render (no composer at all)
  *
  * When the composer renders into a HalfFloat render target, three.js skips
@@ -14,7 +15,7 @@
  * applies renderer.toneMapping (AgX) + sRGB through the standard includes —
  * one full-screen pass fewer than a separate OutputPass, same output.
  *
- * MSAA: the render target uses samples = 4 on WebGL2, so aliasing stays
+ * MSAA: the render target uses samples = 8 on WebGL2, so aliasing stays
  * handled even though the default framebuffer MSAA is bypassed.
  */
 
@@ -47,29 +48,29 @@ export interface GradeMood {
 export function gradeMoodFor(night: boolean, wet: boolean, sunset: boolean): GradeMood {
   if (wet) {
     return {
-      threshold: 0.85, strength: 0.6, nitroBoost: 0.4,
-      exposure: 1.1, warmth: -0.16, saturation: 1.06,
-      motionBlur: 0.55, vignette: 0.38,
+      threshold: 0.82, strength: 0.72, nitroBoost: 0.42,
+      exposure: 1.14, warmth: -0.14, saturation: 1.1,
+      motionBlur: 0.55, vignette: 0.36,
     };
   }
   if (night) {
     return {
-      threshold: 0.72, strength: 0.9, nitroBoost: 0.55,
-      exposure: 1.16, warmth: -0.04, saturation: 1.12,
-      motionBlur: 0.6, vignette: 0.46,
+      threshold: 0.7, strength: 1.0, nitroBoost: 0.58,
+      exposure: 1.2, warmth: -0.02, saturation: 1.14,
+      motionBlur: 0.6, vignette: 0.44,
     };
   }
   if (sunset) {
     return {
-      threshold: 0.82, strength: 0.68, nitroBoost: 0.35,
-      exposure: 1.08, warmth: 0.34, saturation: 1.16,
-      motionBlur: 0.5, vignette: 0.34,
+      threshold: 0.78, strength: 0.74, nitroBoost: 0.36,
+      exposure: 1.08, warmth: 0.34, saturation: 1.18,
+      motionBlur: 0.5, vignette: 0.32,
     };
   }
   return {
-    threshold: 0.88, strength: 0.58, nitroBoost: 0.35,
-    exposure: 1.06, warmth: 0.12, saturation: 1.12,
-    motionBlur: 0.5, vignette: 0.32,
+    threshold: 0.84, strength: 0.64, nitroBoost: 0.36,
+    exposure: 1.06, warmth: 0.1, saturation: 1.14,
+    motionBlur: 0.5, vignette: 0.3,
   };
 }
 
@@ -81,7 +82,7 @@ export const HDR_LAMP = {
   drl: new THREE.Color(0xb9e8ff).multiplyScalar(2.2),
 };
 
-/** Grade + vignette + radial motion blur in one pass (cheap, one texture read set). */
+/** Grade + vignette + sharpening + radial motion blur in one pass. */
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
@@ -93,6 +94,7 @@ const GradeShader = {
     uVignette: { value: 0.38 },
     uBlur: { value: 0 },
     uAberration: { value: 0 },
+    uSharpen: { value: 0.34 },
     uResolution: { value: new THREE.Vector2(1, 1) },
   },
   vertexShader: /* glsl */ `
@@ -106,22 +108,55 @@ const GradeShader = {
     uniform sampler2D tDiffuse;
     uniform sampler2D tBloom;
     uniform float uBloomStrength;
-    uniform float uExposure, uWarmth, uSaturation, uVignette, uBlur, uAberration;
+    uniform float uExposure, uWarmth, uSaturation, uVignette, uBlur, uAberration, uSharpen;
     uniform vec2 uResolution;
     varying vec2 vUv;
 
+    vec3 sampleScene(vec2 uv) {
+      vec3 c = texture2D(tDiffuse, uv).rgb;
+      if (uSharpen > 0.001) {
+        // Adaptive unsharp mask (CAS-like): restores crisp edge contrast after
+        // MSAA resolve without ringing on flat surfaces.
+        vec2 px = 1.06 / uResolution;
+        vec3 n = texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb;
+        vec3 s = texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb;
+        vec3 e = texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb;
+        vec3 w = texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb;
+        vec3 blur = (n + s + e + w) * 0.25;
+        vec3 detail = c - blur;
+        // Soft-limit the sharpening on HDR highlights so lamps do not halo.
+        float peak = max(c.r, max(c.g, c.b));
+        float guard = 1.0 / (1.0 + max(0.0, peak - 1.2));
+        c += detail * uSharpen * 2.0 * guard * (0.6 + 0.4 * smoothstep(0.0, 0.35, peak));
+      }
+      return c;
+    }
+
     vec3 applyGrade(vec3 c) {
       c *= uExposure;
-      // Slight S-curve for cinematic contrast without crushing shadows.
-      c = mix(c, smoothstep(0.0, 1.0, c), 0.12);
+      // Filmic S-curve with lifted toe: deep blacks stay readable, midtones
+      // gain contrast, highlights roll into the AgX shoulder.
+      c = max(c, 0.0);
+      // S-curve on [0,1] only and identity above 1: applying the Hermite
+      // polynomial to HDR values > 1 folds highlights back down and flips
+      // blue-white lamps to orange. HDR-only shoulder stays for AgX.
+      vec3 soft = min(c, vec3(1.0));
+      vec3 curved = soft * soft * (3.0 - 2.0 * soft) + max(c - 1.0, 0.0);
+      float mixAmt = mix(0.11, 0.16, smoothstep(0.0, 1.0, soft.g));
+      c = mix(c, curved, mixAmt);
       // Warm/cool split tone: warm highlights, cooler shadows when warmth < 0.
       float lum0 = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c += vec3(0.045, 0.012, -0.028) * uWarmth * (lum0 * 1.6);
       c += vec3(-0.012, 0.004, 0.030) * uWarmth * (1.0 - clamp(lum0 * 2.2, 0.0, 1.0));
-      // Saturation around luminance.
+      // Saturation around luminance, with a slight vibrance bias toward
+      // already-saturated hues so the scene keeps a photographic feel.
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(lum), c, uSaturation);
-      return max(c, 0.0);
+      vec3 sat = mix(vec3(lum), c, uSaturation);
+      float maxC = max(sat.r, max(sat.g, sat.b));
+      float minC = min(sat.r, min(sat.g, sat.b));
+      float chroma = maxC - minC;
+      sat = mix(vec3(lum), sat, 1.0 + 0.06 * (1.0 - clamp(chroma, 0.0, 1.0)));
+      return max(sat, 0.0);
     }
 
     void main() {
@@ -130,28 +165,31 @@ const GradeShader = {
       if (uBlur > 0.001) {
         // Radial zoom blur away from screen centre, scaled by uBlur (0..~0.9).
         vec2 center = vec2(0.5, 0.46) + vec2(0.0, -0.02);
-        vec2 dir = (uv - center) * uBlur * 0.045;
-        color = texture2D(tDiffuse, uv).rgb * 0.34;
-        color += texture2D(tDiffuse, uv - dir * 1.0).rgb * 0.22;
-        color += texture2D(tDiffuse, uv - dir * 2.0).rgb * 0.18;
-        color += texture2D(tDiffuse, uv - dir * 3.5).rgb * 0.14;
-        color += texture2D(tDiffuse, uv + dir * 1.0).rgb * 0.12;
+        vec2 dir = (uv - center) * uBlur * 0.042;
+        color = sampleScene(uv) * 0.34;
+        color += sampleScene(uv - dir * 1.0) * 0.22;
+        color += sampleScene(uv - dir * 2.0) * 0.18;
+        color += sampleScene(uv - dir * 3.5) * 0.14;
+        color += sampleScene(uv + dir * 1.0) * 0.12;
       } else {
-        color = texture2D(tDiffuse, uv).rgb;
+        color = sampleScene(uv);
       }
       if (uBloomStrength > 0.0001) {
-        color += texture2D(tBloom, uv).rgb * uBloomStrength;
+        vec3 bloom = texture2D(tBloom, uv).rgb;
+        // Tint bloom slightly toward the scene hue so glow stays natural.
+        float bl = dot(bloom, vec3(0.2126, 0.7152, 0.0722));
+        color += bloom * uBloomStrength * (0.9 + 0.1 * smoothstep(0.0, 1.0, bl));
       }
       color = applyGrade(color);
       // Chromatic aberration toward the edges, driven by nitro / blur.
       if (uAberration > 0.001) {
         vec2 abDir = (uv - vec2(0.5, 0.48)) * uAberration * 0.006;
-        color.r = mix(color.r, texture2D(tDiffuse, uv + abDir).r, 0.75);
-        color.b = mix(color.b, texture2D(tDiffuse, uv - abDir).b, 0.75);
+        color.r = mix(color.r, sampleScene(uv + abDir).r, 0.75);
+        color.b = mix(color.b, sampleScene(uv - abDir).b, 0.75);
       }
-      // Vignette: darken corners, keep centre untouched.
-      vec2 d = uv - vec2(0.5, 0.48);
-      float v = 1.0 - uVignette * smoothstep(0.42, 1.05, length(d) * 1.65);
+      // Soft filmic vignette: smooth falloff, no visible ring.
+      vec2 d = (uv - vec2(0.5, 0.48)) * vec2(1.0, 0.86);
+      float v = 1.0 - uVignette * smoothstep(0.36, 1.02, length(d) * 1.62);
       color *= v;
       gl_FragColor = vec4(color, 1.0);
       // Final pass goes to screen: AgX tone map + sRGB output, same as the
@@ -163,11 +201,12 @@ const GradeShader = {
 };
 
 /**
- * Dual-Kawase bloom: half-res bright downsample, quarter-res blur, half-res
- * tent upsample with a tight glow mix. Replaces UnrealBloomPass's 5-mip,
- * 12-pass chain (high pass + 10 separable blurs + composite + additive
- * blend) with three small passes. The glow is mixed in the existing grade
- * pass, so no extra composite pass is needed.
+ * Dual-filter bloom pyramid:
+ *   prefilter (half res, soft-knee bright pass + 4-tap tent)
+ *   -> down X4 (quarter, eighth, sixteenth res with 4-tap box)
+ *   -> up X3   (tent upsample with additive blend with each mip)
+ * Outputs half-res bloom texture consumed by the grade pass. Five small
+ * passes, smooth wide glow + tight core, no separate composite.
  */
 class FastBloomPass extends Pass {
   enabled = true;
@@ -175,9 +214,7 @@ class FastBloomPass extends Pass {
   radius = 0.55;
   threshold = 0.88;
   readonly texture: THREE.Texture;
-  private readonly bright: THREE.WebGLRenderTarget;
-  private readonly blurred: THREE.WebGLRenderTarget;
-  private readonly output: THREE.WebGLRenderTarget;
+  private readonly mips: THREE.WebGLRenderTarget[] = [];
   private readonly prefilterMat: THREE.ShaderMaterial;
   private readonly downMat: THREE.ShaderMaterial;
   private readonly upMat: THREE.ShaderMaterial;
@@ -198,13 +235,13 @@ class FastBloomPass extends Pass {
       magFilter: THREE.LinearFilter,
       generateMipmaps: false,
     } as const;
-    this.bright = new THREE.WebGLRenderTarget(1, 1, rtOpts);
-    this.blurred = new THREE.WebGLRenderTarget(1, 1, rtOpts);
-    this.output = new THREE.WebGLRenderTarget(1, 1, rtOpts);
-    this.bright.texture.name = 'FastBloom.bright';
-    this.blurred.texture.name = 'FastBloom.blurred';
-    this.output.texture.name = 'FastBloom.output';
-    this.texture = this.output.texture;
+    // mip 0: half, 1: quarter, 2: eighth, 3: sixteenth (output stored in mip 0).
+    for (let i = 0; i < 4; i++) {
+      const rt = new THREE.WebGLRenderTarget(1, 1, rtOpts);
+      rt.texture.name = `FastBloom.mip${i}`;
+      this.mips.push(rt);
+    }
+    this.texture = this.mips[0].texture;
 
     const vertexShader = /* glsl */ `
       varying vec2 vUv;
@@ -218,7 +255,7 @@ class FastBloomPass extends Pass {
       uniforms: {
         tDiffuse: { value: null },
         uTexel: { value: new THREE.Vector2(1, 1) },
-        uThreshold: { value: 0.88 },
+        uThreshold: { value: 0.85 },
       },
       vertexShader,
       fragmentShader: /* glsl */ `
@@ -228,8 +265,14 @@ class FastBloomPass extends Pass {
         varying vec2 vUv;
         vec3 bright(vec2 uv) {
           vec3 c = texture2D(tDiffuse, uv).rgb;
+          c = min(c, vec3(12.0));
           float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-          return c * smoothstep(uThreshold, uThreshold + 0.02, lum);
+          // Soft knee threshold: smooth transition instead of a hard edge.
+          float knee = uThreshold * 0.55 + 0.0001;
+          float soft = clamp(lum - uThreshold + knee, 0.0, 2.0 * knee);
+          soft = soft * soft / (4.0 * knee);
+          float contrib = max(soft, lum - uThreshold) / max(lum, 0.0001);
+          return c * contrib;
         }
         void main() {
           vec2 d = uTexel * 0.5;
@@ -244,17 +287,15 @@ class FastBloomPass extends Pass {
       uniforms: {
         tDiffuse: { value: null },
         uTexel: { value: new THREE.Vector2(1, 1) },
-        uRadius: { value: 1 },
       },
       vertexShader,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse;
         uniform vec2 uTexel;
-        uniform float uRadius;
         varying vec2 vUv;
         void main() {
-          // 2x downsample with four half-texel bilinear taps (smooth box).
-          vec2 d = uTexel * (0.5 * uRadius);
+          // 2x downsample with four bilinear taps (smooth 4x4 box).
+          vec2 d = uTexel;
           vec3 c = texture2D(tDiffuse, vUv + vec2(d.x, d.y)).rgb
                  + texture2D(tDiffuse, vUv + vec2(-d.x, d.y)).rgb
                  + texture2D(tDiffuse, vUv + vec2(d.x, -d.y)).rgb
@@ -266,28 +307,32 @@ class FastBloomPass extends Pass {
     this.upMat = new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false,
       uniforms: {
-        tBlurred: { value: null },
-        tTight: { value: null },
+        tLow: { value: null },
+        tHigh: { value: null },
         uTexel: { value: new THREE.Vector2(1, 1) },
-        uRadius: { value: 1 },
+        uMix: { value: 0.72 },
       },
       vertexShader,
       fragmentShader: /* glsl */ `
-        uniform sampler2D tBlurred;
-        uniform sampler2D tTight;
+        uniform sampler2D tLow;
+        uniform sampler2D tHigh;
         uniform vec2 uTexel;
-        uniform float uRadius;
+        uniform float uMix;
         varying vec2 vUv;
+        vec3 tent(vec2 uv) {
+          vec2 d = uTexel;
+          // 9-tap tent upsample, stable and smooth at any resolution.
+          vec3 s = texture2D(tLow, uv).rgb * 4.0;
+          s += (texture2D(tLow, uv + vec2(d.x, 0.0)).rgb + texture2D(tLow, uv - vec2(d.x, 0.0)).rgb
+              + texture2D(tLow, uv + vec2(0.0, d.y)).rgb + texture2D(tLow, uv - vec2(0.0, d.y)).rgb) * 2.0;
+          s += texture2D(tLow, uv + d).rgb + texture2D(tLow, uv - d).rgb
+             + texture2D(tLow, uv + vec2(d.x, -d.y)).rgb + texture2D(tLow, uv + vec2(-d.x, d.y)).rgb;
+          return s * (1.0 / 16.0);
+        }
         void main() {
-          // Tent upsample from quarter-res plus the tight half-res glow.
-          vec2 d = uTexel * (1.1 * uRadius);
-          vec3 wide = texture2D(tBlurred, vUv + vec2(d.x, d.y)).rgb
-                    + texture2D(tBlurred, vUv + vec2(-d.x, d.y)).rgb
-                    + texture2D(tBlurred, vUv + vec2(d.x, -d.y)).rgb
-                    + texture2D(tBlurred, vUv + vec2(-d.x, -d.y)).rgb;
-          wide *= 0.25;
-          vec3 tight = texture2D(tTight, vUv).rgb;
-          gl_FragColor = vec4(width * 0.58 + tight * 0.42, 1.0);
+          vec3 low = tent(vUv);
+          vec3 high = texture2D(tHigh, vUv).rgb;
+          gl_FragColor = vec4(mix(high, low, uMix) + low * 0.35, 1.0);
         }
       `,
     });
@@ -297,13 +342,13 @@ class FastBloomPass extends Pass {
   setSize(width: number, height: number): void {
     this.width = width;
     this.height = height;
-    const halfW = Math.max(2, Math.round(width * 0.5));
-    const halfH = Math.max(2, Math.round(height * 0.5));
-    const quarterW = Math.max(2, Math.round(width * 0.25));
-    const quarterH = Math.max(2, Math.round(height * 0.25));
-    this.bright.setSize(halfW, halfH);
-    this.output.setSize(halfW, halfH);
-    this.blurred.setSize(quarterW, quarterH);
+    const sizes: [number, number][] = [
+      [Math.max(2, Math.round(width * 0.5)), Math.max(2, Math.round(height * 0.5))],
+      [Math.max(2, Math.round(width * 0.25)), Math.max(2, Math.round(height * 0.25))],
+      [Math.max(2, Math.round(width * 0.125)), Math.max(2, Math.round(height * 0.125))],
+      [Math.max(2, Math.round(width * 0.0625)), Math.max(2, Math.round(height * 0.0625))],
+    ];
+    this.mips.forEach((rt, i) => rt.setSize(sizes[i][0], sizes[i][1]));
   }
 
   render(
@@ -316,35 +361,51 @@ class FastBloomPass extends Pass {
     renderer.getClearColor(this.oldClear);
     renderer.autoClear = false;
     renderer.setClearColor(0x000000, 0);
-    const radius = 0.5 + this.radius * 0.9;
+    const mipCount = this.mips.length;
 
-    // 1. Bright-pass downsample from the HDR scene to half resolution.
+    // 1. Bright-pass + downsample from HDR scene into mip 0 (half res).
     this.prefilterMat.uniforms.tDiffuse.value = readBuffer.texture;
     (this.prefilterMat.uniforms.uTexel.value as THREE.Vector2).set(1 / readBuffer.width, 1 / readBuffer.height);
     this.prefilterMat.uniforms.uThreshold.value = this.threshold;
     this.fsQuad.material = this.prefilterMat;
-    renderer.setRenderTarget(this.bright);
+    renderer.setRenderTarget(this.mips[0]);
     renderer.clear();
     this.fsQuad.render(renderer);
 
-    // 2. Quarter-res blur/downsample.
-    this.downMat.uniforms.tDiffuse.value = this.bright.texture;
-    (this.downMat.uniforms.uTexel.value as THREE.Vector2).set(1 / this.bright.width, 1 / this.bright.height);
-    this.downMat.uniforms.uRadius.value = radius;
+    // 2. Deepen the pyramid down to 1/16 res.
     this.fsQuad.material = this.downMat;
-    renderer.setRenderTarget(this.blurred);
-    renderer.clear();
-    this.fsQuad.render(renderer);
+    for (let i = 1; i < mipCount; i++) {
+      const src = this.mips[i - 1];
+      const dst = this.mips[i];
+      this.downMat.uniforms.tDiffuse.value = src.texture;
+      (this.downMat.uniforms.uTexel.value as THREE.Vector2).set(1 / src.width, 1 / src.height);
+      renderer.setRenderTarget(dst);
+      renderer.clear();
+      this.fsQuad.render(renderer);
+    }
 
-    // 3. Half-res tent upsample + tight glow mix -> final bloom texture.
-    this.upMat.uniforms.tBlurred.value = this.blurred.texture;
-    this.upMat.uniforms.tTight.value = this.bright.texture;
-    (this.upMat.uniforms.uTexel.value as THREE.Vector2).set(1 / this.blurred.width, 1 / this.blurred.height);
-    this.upMat.uniforms.uRadius.value = radius;
+    // 3. Upsample back up the pyramid, blending each mip on the way.
+    //    Final composite lands in mip 0, leaving mip 1 intact? No: we need
+    //    separate targets for the up-chain so the low mip is not overwritten
+    //    before it is read. Write into mip 0 only at the last step, using
+    //    mip 1 as the running result would clobber its own source; instead
+    //    up-sample in place from deepest to mip 1 is safe because each step
+    //    reads mip[i+1] and writes mip[i] after mip[i] was consumed by the
+    //    down pass. Final step reads mip 1 and writes mip 0.
     this.fsQuad.material = this.upMat;
-    renderer.setRenderTarget(this.output);
-    renderer.clear();
-    this.fsQuad.render(renderer);
+    for (let i = mipCount - 2; i >= 0; i--) {
+      const low = this.mips[i + 1];
+      const high = this.mips[i];
+      this.upMat.uniforms.tLow.value = low.texture;
+      this.upMat.uniforms.tHigh.value = high.texture;
+      (this.upMat.uniforms.uTexel.value as THREE.Vector2).set(1 / low.width, 1 / low.height);
+      // Deeper mips carry the wide soft glow; blend more of the wide term
+      // at the top level for a long, natural lens halation.
+      this.upMat.uniforms.uMix.value = 0.55 + this.radius * 0.28;
+      renderer.setRenderTarget(high);
+      renderer.clear();
+      this.fsQuad.render(renderer);
+    }
 
     renderer.setRenderTarget(null);
     renderer.setClearColor(this.oldClear, oldAlpha);
@@ -352,9 +413,7 @@ class FastBloomPass extends Pass {
   }
 
   dispose(): void {
-    this.bright.dispose();
-    this.blurred.dispose();
-    this.output.dispose();
+    this.mips.forEach((rt) => rt.dispose());
     this.prefilterMat.dispose();
     this.downMat.dispose();
     this.upMat.dispose();
@@ -372,6 +431,7 @@ export class PostFX {
   private nitroGlow = 0;
   /** Smoothed motion-blur drive 0..1 (speed ratio gated by fx). */
   private blurDrive = 0;
+  private bloomEnabled = true;
 
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
     const logical = renderer.getSize(new THREE.Vector2());
@@ -380,7 +440,7 @@ export class PostFX {
       type: THREE.HalfFloatType,
       colorSpace: THREE.LinearSRGBColorSpace,
     });
-    // MSAA on the composer target (WebGL2). 4x is the sweet spot on mobile.
+    // MSAA on the composer target (WebGL2). 8x keeps edges clean on mobile.
     rt.samples = 8;
     this.composer = new EffectComposer(renderer, rt);
     // EffectComposer already carries renderer.getPixelRatio(). Passing the
@@ -401,6 +461,7 @@ export class PostFX {
     gu.uResolution.value = size.clone();
     gu.tBloom.value = this.bloom.texture;
     gu.uBloomStrength.value = 0;
+    gu.uSharpen.value = 0.34;
     this.composer.addPass(this.grade);
     this.applyMood();
   }
@@ -419,15 +480,16 @@ export class PostFX {
     this.bloom.strength = this.mood.strength;
     this.bloom.radius = 0.55;
     const u = this.grade.uniforms as Record<string, THREE.IUniform>;
-    u.uBloomStrength.value = this.bloom.enabled ? this.bloom.strength : 0;
+    u.uBloomStrength.value = this.bloomEnabled ? this.bloom.strength : 0;
     u.uExposure.value = this.mood.exposure;
     u.uWarmth.value = this.mood.warmth;
     u.uSaturation.value = this.mood.saturation;
     u.uVignette.value = this.mood.vignette;
   }
 
-  /** Level 2 (medium): no bloom, grade + motion blur only. */
+  /** Level 2 (medium): no bloom, grade + motion blur + sharpen only. */
   setBloomEnabled(on: boolean): void {
+    this.bloomEnabled = on;
     this.bloom.enabled = on;
     const u = this.grade.uniforms as Record<string, THREE.IUniform>;
     u.uBloomStrength.value = on ? this.bloom.strength : 0;
@@ -445,7 +507,7 @@ export class PostFX {
     const targetBlur = fxOn ? THREE.MathUtils.clamp((speedRatio - 0.42) / 0.58, 0, 1) * this.mood.motionBlur : 0;
     this.blurDrive += (targetBlur - this.blurDrive) * Math.min(1, dt * 3.2);
     const u = this.grade.uniforms as Record<string, THREE.IUniform>;
-    u.uBloomStrength.value = this.bloom.enabled ? this.bloom.strength : 0;
+    u.uBloomStrength.value = this.bloomEnabled ? this.bloom.strength : 0;
     u.tBloom.value = this.bloom.texture;
     u.uBlur.value = this.blurDrive;
     u.uAberration.value = this.nitroGlow * 0.85 + this.blurDrive * 0.45;
@@ -455,7 +517,10 @@ export class PostFX {
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
     const size = this.composer.renderer.getDrawingBufferSize(new THREE.Vector2());
-    (this.grade.uniforms as Record<string, THREE.IUniform>).uResolution.value = size;
+    const u = this.grade.uniforms as Record<string, THREE.IUniform>;
+    u.uResolution.value = size;
+    // Sharpen slightly less on higher pixel ratios (more real detail present).
+    u.uSharpen.value = pixelRatio >= 1.5 ? 0.3 : 0.42;
     this.bloom.setSize(size.x, size.y);
   }
 

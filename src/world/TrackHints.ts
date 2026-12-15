@@ -279,19 +279,34 @@ export interface StartLights {
 export function buildStartLights(track: Track): StartLights {
   const group = new THREE.Group();
   group.name = 'start-lights';
+  // Wide horizontal light pod sitting on top of the start gantry, like the
+  // five-column start strips used on street circuits. Five columns x two rows
+  // of red lamps plus a central green lamp below them.
   const housing = new THREE.Mesh(
-    new THREE.BoxGeometry(1.15, 1.7, 0.28),
-    new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.5, metalness: 0.5 }),
+    new THREE.BoxGeometry(4.7, 1.42, 0.34),
+    new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.45, metalness: 0.55 }),
   );
-  housing.position.y = 4.6;
   group.add(housing);
+  const rim = new THREE.Mesh(
+    new THREE.BoxGeometry(4.86, 0.08, 0.4),
+    new THREE.MeshStandardMaterial({ color: 0x1d2634, roughness: 0.35, metalness: 0.7 }),
+  );
+  rim.position.set(0, 0.74, 0);
+  group.add(rim);
+  const footGeo = new THREE.BoxGeometry(0.16, 0.5, 0.22);
+  const footMat = new THREE.MeshStandardMaterial({ color: 0x1a212c, roughness: 0.5, metalness: 0.6 });
+  for (const fx of [-1.7, 1.7]) {
+    const foot = new THREE.Mesh(footGeo, footMat);
+    foot.position.set(fx, -0.92, 0);
+    group.add(foot);
+  }
   const lamps: THREE.Mesh[] = [];
-  const lampGeo = new THREE.CircleGeometry(0.17, 20);
-  for (let col = 0; col < 2; col++) {
-    for (let row = 0; row < 5; row++) {
+  const lampGeo = new THREE.CircleGeometry(0.18, 22);
+  for (let col = 0; col < 5; col++) {
+    for (let row = 0; row < 2; row++) {
       const mat = new THREE.MeshBasicMaterial({ color: 0x2a0d0d, toneMapped: false });
       const lamp = new THREE.Mesh(lampGeo, mat);
-      lamp.position.set(col === 0 ? -0.29 : 0.29, 5.15 - row * 0.3, -0.15);
+      lamp.position.set((col - 2) * 0.84, 0.24 - row * 0.42, -0.18);
       lamp.rotation.y = Math.PI;
       lamp.name = `start-lamp-${col * 5 + row}`;
       group.add(lamp);
@@ -299,8 +314,8 @@ export function buildStartLights(track: Track): StartLights {
     }
   }
   const greenMat = new THREE.MeshBasicMaterial({ color: 0x12351b, toneMapped: false });
-  const green = new THREE.Mesh(new THREE.CircleGeometry(0.17, 20), greenMat);
-  green.position.set(0, 3.62, -0.15);
+  const green = new THREE.Mesh(new THREE.CircleGeometry(0.18, 22), greenMat);
+  green.position.set(0, -0.47, -0.18);
   green.rotation.y = Math.PI;
   green.name = 'start-lamp-green';
   group.add(green);
@@ -311,7 +326,9 @@ export function buildStartLights(track: Track): StartLights {
   };
   const start = track.samples[0];
   group.position.copy(start.pos);
-  // Hang facing the grid (approaching cars look +tangent): face -tangent.
+  // Pod rests on top of the start gantry beam (beam top is ~7.86 m).
+  group.position.y += 8.62;
+  // Face the grid (approaching cars look +tangent): face -tangent.
   group.rotation.y = Math.atan2(start.tangent.x, start.tangent.z);
   const api: StartLights = {
     group,

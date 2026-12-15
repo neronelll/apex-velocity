@@ -255,7 +255,8 @@ export class Environment {
             metalness: 0.08,
             emissive: new THREE.Color(0xffffff),
             emissiveMap: face,
-            emissiveIntensity: decor === 'city' ? 0.9 : 0.12,
+            emissiveIntensity: decor === 'city' ? 1.12 : 0.14,
+            envMapIntensity: decor === 'city' ? 0.55 : 0.8,
           }),
           roof: new THREE.MeshStandardMaterial({
             map: concreteTexture(0x565b62, 5 + vi),
@@ -374,30 +375,115 @@ export class Environment {
         }
       });
 
-      // Neon signs on some city buildings near the road.
+      // Neon signage, skyline crowns and street-level light bars (city).
       if (decor === 'city') {
         const neonColors = [0xff2e63, 0x00f0ff, 0xffb02e, 0xc6ff2e, 0x9d6bff];
-        const near = spots.filter(s=>s.h>=20 && Math.abs(track.project(s.pos).lateral)<48);
-        // Point each panel out of the street-facing wall, in five shared batches.
-        neonColors.forEach((color,k)=>{
-          const list=near.filter((_,i)=>i%5===k);
-          if(!list.length) return;
-          const sign = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.35,10),
-            new THREE.MeshBasicMaterial({map:neonSignTexture(color,k*31+7),toneMapped:false}),list.length);
-          const panel=new THREE.Object3D();
-          list.forEach((s,i)=>{
-            const road=track.samples[track.project(s.pos).index].pos;
-            const angle=Math.atan2(road.x-s.pos.x,road.z-s.pos.z)-s.yaw;
-            const side=Math.round(angle/(Math.PI/2));
+        const near = spots.filter(s => s.h >= 15 && Math.abs(track.project(s.pos).lateral) < 62);
+        // 1) Large vertical blade signs on street-facing walls. Material color
+        //    above 1.0 pushes the tube strokes into HDR so the bloom pyramid
+        //    makes them glow (black backing stays black).
+        const signMat = (color: number, seed: number): THREE.MeshBasicMaterial => new THREE.MeshBasicMaterial({
+          map: neonSignTexture(color, seed), color: new THREE.Color(2.35, 2.35, 2.35),
+        });
+        const signGeo = new THREE.PlaneGeometry(4.2, 12.5);
+        neonColors.forEach((color, k) => {
+          const list = near.filter((_, i) => i % 5 === k);
+          if (!list.length) return;
+          const sign = new THREE.InstancedMesh(signGeo, signMat(color, k * 31 + 7), list.length);
+          const panel = new THREE.Object3D();
+          list.forEach((s, i) => {
+            const road = track.samples[track.project(s.pos).index].pos;
+            const angle = Math.atan2(road.x - s.pos.x, road.z - s.pos.z) - s.yaw;
+            const side = Math.round(angle / (Math.PI / 2));
             panel.position.copy(s.pos);
-            panel.position.y+=9+(i%3)*1.8;
-            panel.rotation.y=s.yaw+side*Math.PI/2;
-            panel.translateZ((side%2?s.w:s.d)*.5+.18);
-            panel.translateX((i%2?1:-1)*2.8);
+            panel.position.y += Math.max(6.3, Math.min(7.4 + (i % 4) * 1.7, s.h - 6.6));
+            panel.rotation.y = s.yaw + side * Math.PI / 2;
+            panel.scale.set(1, 1, 1);
+            panel.translateZ((side % 2 ? s.w : s.d) * 0.5 + 0.22);
+            panel.translateX((i % 2 ? 1 : -1) * (2.6 + (i % 3) * 0.9));
             panel.updateMatrix();
-            sign.setMatrixAt(i,panel.matrix);
+            sign.setMatrixAt(i, panel.matrix);
           });
+          sign.frustumCulled = false;
           this.group.add(sign);
+        });
+        // 2) Horizontal canopy signs on the lower storeys add wide colour bars.
+        neonColors.forEach((color, k) => {
+          const list = near.filter((_, i) => i % 5 === (k + 2) % 5);
+          if (!list.length) return;
+          const canopy = new THREE.InstancedMesh(
+            new THREE.PlaneGeometry(9.0, 2.0),
+            new THREE.MeshBasicMaterial({
+              map: neonSignTexture(color, k * 17 + 23), color: new THREE.Color(2.1, 2.1, 2.1),
+            }),
+            list.length,
+          );
+          // Rotate the vertical blade map 90 degrees via instance scale + base matrix.
+          const panel = new THREE.Object3D();
+          list.forEach((s, i) => {
+            const road = track.samples[track.project(s.pos).index].pos;
+            const angle = Math.atan2(road.x - s.pos.x, road.z - s.pos.z) - s.yaw;
+            const side = Math.round(angle / (Math.PI / 2));
+            panel.position.copy(s.pos);
+            panel.position.y += 4.6 + (i % 2) * 1.5;
+            panel.rotation.set(0, s.yaw + side * Math.PI / 2, Math.PI / 2);
+            panel.scale.set(0.26, 1.35, 1);
+            panel.translateZ((side % 2 ? s.w : s.d) * 0.5 + 0.26);
+            panel.updateMatrix();
+            canopy.setMatrixAt(i, panel.matrix);
+          });
+          canopy.frustumCulled = false;
+          this.group.add(canopy);
+        });
+        // 3) Stepped rooftop crown bands: neon outline on tall skyline blocks.
+        const crownColors = [0xff2e63, 0x00f0ff, 0xffb02e, 0x9d6bff];
+        const crownGeo = new THREE.BoxGeometry(1, 1, 1);
+        const tall = near.filter(s => s.h >= 24);
+        crownColors.forEach((color, k) => {
+          const list = tall.filter((_, i) => i % 4 === k);
+          if (!list.length) return;
+          const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color) });
+          mat.color.multiplyScalar(2.1);
+          const crowns = new THREE.InstancedMesh(crownGeo, mat, list.length);
+          const o = new THREE.Object3D();
+          list.forEach((s, i) => {
+            o.position.copy(s.pos);
+            o.position.y += s.h - 0.15;
+            o.rotation.set(0, s.yaw, 0);
+            o.scale.set(s.w + 1.0, 0.42, s.d + 1.0);
+            o.updateMatrix();
+            crowns.setMatrixAt(i, o.matrix);
+          });
+          crowns.frustumCulled = false;
+          this.group.add(crowns);
+        });
+        // 4) Street-level neon shop bars along both sidewalks. These sit low
+        //    enough to streak across the wet road in the chase camera.
+        const barPalette = [0xff2e63, 0x00f0ff, 0xffb02e, 0x9d6bff, 0xc6ff2e];
+        const barCount = Math.max(12, Math.floor(track.length / 13));
+        const barGeo = new THREE.BoxGeometry(1, 1, 1);
+        const byColor: THREE.Matrix4[][] = [[], [], [], [], []];
+        const barObj = new THREE.Object3D();
+        for (let i = 0; i < barCount; i++) {
+          const along = (i + 0.35) * (track.length / barCount);
+          const side = i % 2 === 0 ? -1 : 1;
+          const pos = track.positionAt(along, side * (track.halfWidth + 15.4));
+          const yaw = track.yawAt(track.frameAt(along).index);
+          barObj.position.copy(pos);
+          barObj.position.y += 2.7 + (i % 4) * 0.85;
+          barObj.rotation.set(0, yaw, 0);
+          barObj.scale.set(0.24, 0.5 + (i % 3) * 0.16, 3.4 + (i % 5) * 1.15);
+          barObj.updateMatrix();
+          byColor[i % 5].push(barObj.matrix.clone());
+        }
+        byColor.forEach((list, k) => {
+          if (!list.length) return;
+          const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(barPalette[k]) });
+          mat.color.multiplyScalar(2.3);
+          const bars = new THREE.InstancedMesh(barGeo, mat, list.length);
+          list.forEach((m, i) => bars.setMatrixAt(i, m));
+          bars.frustumCulled = false;
+          this.group.add(bars);
         });
       }
     }
@@ -448,7 +534,7 @@ export class Environment {
 
       const board = new THREE.Mesh(
         billGround,
-        new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }),
+        new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, color: theme.night ? new THREE.Color(1.45, 1.45, 1.45) : new THREE.Color(1, 1, 1) }),
       );
       board.position.set(0, 6.4, 0);
       billboard.add(board);
@@ -466,7 +552,8 @@ export class Environment {
       const poleGeo = new THREE.CylinderGeometry(0.12, 0.16, 8, 6);
       const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a3040, roughness: 0.6, metalness: 0.5 });
       const lampGeo = new THREE.BoxGeometry(1.4, 0.24, 0.6);
-      const lampMat = new THREE.MeshBasicMaterial({ color: 0xbfe8ff });
+      const lampGlow = new THREE.Color(0xcfe8ff).multiplyScalar(2.2);
+      const lampMat = new THREE.MeshBasicMaterial({ color: lampGlow });
       const count = Math.max(1, Math.floor(track.length / 26));
       const poles = new THREE.InstancedMesh(poleGeo, poleMat, count);
       const lamps = new THREE.InstancedMesh(lampGeo, lampMat, count);

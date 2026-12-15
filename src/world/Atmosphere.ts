@@ -51,6 +51,15 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
         vec3 color = mix(mix(dayHorizon, horizon, night), mix(dayBlue, zenith, night),
                          smoothstep(-0.02, mix(0.38,0.77,night), elevation));
         color += vec3(.36,.14,.032) * (1. + sunset) * (1.-night) * exp(-elevation*8.) * pow(towardLight,4.);
+        // City light pollution: violet/magenta horizon dome with soft azimuth
+        // bands so the night sky reads as a gradient instead of flat paint.
+        if (night > 0.5) {
+          vec2 azim = normalize(ray.xz + vec2(0.0001, 0.0001));
+          float band = .52 + .48 * noise(azim * 3.4 + 1.7) + .18 * noise(azim * 9.1 - 4.0);
+          float dome = exp(-elevation * 5.4);
+          color += (accent * .22 + vec3(.05, .03, .11)) * band * dome * .95;
+          color += haze * .22 * exp(-elevation * 15.0);
+        }
         vec3 lightColor = mix(vec3(1.0, 0.47, 0.18), vec3(0.44, 0.64, 1.0), night);
         color += lightColor * pow(towardLight, mix(13.0, 26.0, night)) * mix(0.32, 0.12, night);
         color += lightColor * smoothstep(.99982, .99995, towardLight) * mix(5.5, 1.5, night) * (1.0 - wet);
@@ -128,7 +137,7 @@ export function buildSky(theme: TrackTheme, light: THREE.Vector3): THREE.Mesh {
 export class Rain {
   readonly lines: THREE.LineSegments;
   private readonly rng = new Rng(219);
-  private readonly positions = new Float32Array(420 * 6);
+  private readonly positions = new Float32Array(640 * 6);
   private readonly vertices = new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage);
   private readonly center = new THREE.Vector3();
   private initialized = false;
@@ -137,10 +146,11 @@ export class Rain {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', this.vertices);
     this.lines = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({
-      color: 0xcfe2ff,
+      color: 0xd6e6ff,
       transparent: true,
-      opacity: 0.46,
+      opacity: 0.52,
       depthWrite: false,
+      blending: THREE.AdditiveBlending,
     }));
     this.lines.frustumCulled = false;
   }
@@ -160,9 +170,9 @@ export class Rain {
         points[i + 1] = y + this.rng.range(this.initialized ? 6 : -5, 18);
         points[i + 2] = z + this.rng.range(-23, 23);
       }
-      points[i + 3] = points[i] + 0.12;
-      points[i + 4] = points[i + 1] + 0.92;
-      points[i + 5] = points[i + 2] + 0.04;
+      points[i + 3] = points[i] + 0.14;
+      points[i + 4] = points[i + 1] + 1.15;
+      points[i + 5] = points[i + 2] + 0.05;
     }
     this.initialized = true;
     this.vertices.needsUpdate = true;

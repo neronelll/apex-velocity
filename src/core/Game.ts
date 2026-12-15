@@ -484,7 +484,7 @@ export class Game {
           this.scene.environment = null;
         }
       }
-      this.scene.environmentIntensity = track.spec.theme.night ? 0.95 : 1.22;
+      this.scene.environmentIntensity = track.spec.theme.night ? 1.12 : 1.22;
       const circuit = buildCircuit(track);
       this.scene.add(circuit);
       this.circuitGroup = circuit;
@@ -1958,11 +1958,11 @@ export class Game {
             vx: -forward.x * (2 + speed * 0.14) + this.fxRng.range(-1.4, 1.4),
             vy: this.fxRng.range(1.2, 3.2),
             vz: -forward.z * (2 + speed * 0.14) + this.fxRng.range(-1.4, 1.4),
-            size: 0.32,
-            grow: 1.1,
-            life: this.fxRng.range(0.35, 0.6),
+            size: 0.24,
+            grow: 0.72,
+            life: this.fxRng.range(0.3, 0.5),
             color: PARTICLE_COLORS.spray,
-            alpha: 0.42,
+            alpha: 0.34,
             gravity: 5.5,
             drag: 1.1,
             emitter,
