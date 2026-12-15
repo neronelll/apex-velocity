@@ -85,10 +85,13 @@ export class ParticleSystem {
     this.slotEmitter = new Int32Array(PARTICLE_MAX).fill(-1);
 
     this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    this.geometry.setAttribute('aColor', new THREE.BufferAttribute(this.colors, 3));
-    this.geometry.setAttribute('aSize', new THREE.BufferAttribute(this.sizes, 1));
-    this.geometry.setAttribute('aAlpha', new THREE.BufferAttribute(this.alphas, 1));
+    // All four buffers are rewritten every frame (emit + update): mark them
+    // dynamic so drivers keep them in streamable memory instead of the
+    // static path (full re-upload still happens, just through the fast lane).
+    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geometry.setAttribute('aColor', new THREE.BufferAttribute(this.colors, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geometry.setAttribute('aSize', new THREE.BufferAttribute(this.sizes, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geometry.setAttribute('aAlpha', new THREE.BufferAttribute(this.alphas, 1).setUsage(THREE.DynamicDrawUsage));
 
     const material = new THREE.ShaderMaterial({
       uniforms: { uMap: { value: smokeTexture() } },

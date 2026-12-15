@@ -91,7 +91,10 @@ export class Environment {
 
     this.sun = new THREE.DirectionalLight(theme.night ? 0xbcd0ff : 0xfff1d8, theme.night ? 1.7 : 4.1);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    // 1024^2 over the 92 m span (~9 cm texels): the 12-tap PCFSoft kernel
+    // keeps car shadows smooth at screen sizes, while the depth texture
+    // drops from 16 MB to 4 MB (cache + every-2nd-frame re-render cost).
+    this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.camera.near = 1;
     this.sun.shadow.camera.far = 260;
     const size = 46;

@@ -15,8 +15,9 @@
  * applies renderer.toneMapping (AgX) + sRGB through the standard includes —
  * one full-screen pass fewer than a separate OutputPass, same output.
  *
- * MSAA: the render target uses samples = 8 on WebGL2, so aliasing stays
- * handled even though the default framebuffer MSAA is bypassed.
+ * MSAA: the render target uses samples = 8 on WebGL2 at pixelRatio < 1.5
+ * and 4 at higher ratios, where pixels are small enough that 4x resolve is
+ * perceptually the same while halving MSAA bandwidth on tile GPUs.
  */
 
 import * as THREE from 'three';
@@ -112,24 +113,25 @@ const GradeShader = {
     uniform vec2 uResolution;
     varying vec2 vUv;
 
-    vec3 sampleScene(vec2 uv) {
-      vec3 c = texture2D(tDiffuse, uv).rgb;
-      if (uSharpen > 0.001) {
-        // Adaptive unsharp mask (CAS-like): restores crisp edge contrast after
-        // MSAA resolve without ringing on flat surfaces.
-        vec2 px = 1.06 / uResolution;
-        vec3 n = texture2D(tDiffuse, uv + vec2(0.0, px.y)).rgb;
-        vec3 s = texture2D(tDiffuse, uv - vec2(0.0, px.y)).rgb;
-        vec3 e = texture2D(tDiffuse, uv + vec2(px.x, 0.0)).rgb;
-        vec3 w = texture2D(tDiffuse, uv - vec2(px.x, 0.0)).rgb;
-        vec3 blur = (n + s + e + w) * 0.25;
-        vec3 detail = c - blur;
-        // Soft-limit the sharpening on HDR highlights so lamps do not halo.
-        float peak = max(c.r, max(c.g, c.b));
-        float guard = 1.0 / (1.0 + max(0.0, peak - 1.2));
-        c += detail * uSharpen * 2.0 * guard * (0.6 + 0.4 * smoothstep(0.0, 0.35, peak));
-      }
-      return c;
+    vec3 fetchRaw(vec2 uv) {
+      return texture2D(tDiffuse, uv).rgb;
+    }
+
+    // Adaptive unsharp mask (CAS-like) on one pixel whose raw centre value is
+    // passed in: 5 fetches total. Restores crisp edge contrast after MSAA
+    // resolve without ringing on flat surfaces. The motion-blur branch below
+    // sharpens only the centre tap instead of re-running this per blur tap
+    // (25 fetches -> 9), and aberration reads raw taps (10 fetches -> 2).
+    vec3 sharpened(vec2 uv, vec3 c) {
+      if (uSharpen <= 0.001) return c;
+      vec2 px = 1.06 / uResolution;
+      vec3 blur = (fetchRaw(uv + vec2(0.0, px.y)) + fetchRaw(uv - vec2(0.0, px.y))
+                 + fetchRaw(uv + vec2(px.x, 0.0)) + fetchRaw(uv - vec2(px.x, 0.0))) * 0.25;
+      vec3 detail = c - blur;
+      // Soft-limit the sharpening on HDR highlights so lamps do not halo.
+      float peak = max(c.r, max(c.g, c.b));
+      float guard = 1.0 / (1.0 + max(0.0, peak - 1.2));
+      return c + detail * uSharpen * 2.0 * guard * (0.6 + 0.4 * smoothstep(0.0, 0.35, peak));
     }
 
     vec3 applyGrade(vec3 c) {
@@ -161,18 +163,21 @@ const GradeShader = {
 
     void main() {
       vec2 uv = vUv;
+      vec3 c0 = fetchRaw(uv);
       vec3 color;
       if (uBlur > 0.001) {
         // Radial zoom blur away from screen centre, scaled by uBlur (0..~0.9).
+        // Centre tap keeps the unsharp detail; the motion-offset taps are raw
+        // (they are blur ghosts by design, sharpening them added nothing).
         vec2 center = vec2(0.5, 0.46) + vec2(0.0, -0.02);
         vec2 dir = (uv - center) * uBlur * 0.042;
-        color = sampleScene(uv) * 0.34;
-        color += sampleScene(uv - dir * 1.0) * 0.22;
-        color += sampleScene(uv - dir * 2.0) * 0.18;
-        color += sampleScene(uv - dir * 3.5) * 0.14;
-        color += sampleScene(uv + dir * 1.0) * 0.12;
+        color = sharpened(uv, c0) * 0.34;
+        color += fetchRaw(uv - dir * 1.0) * 0.22;
+        color += fetchRaw(uv - dir * 2.0) * 0.18;
+        color += fetchRaw(uv - dir * 3.5) * 0.14;
+        color += fetchRaw(uv + dir * 1.0) * 0.12;
       } else {
-        color = sampleScene(uv);
+        color = sharpened(uv, c0);
       }
       if (uBloomStrength > 0.0001) {
         vec3 bloom = texture2D(tBloom, uv).rgb;
@@ -182,10 +187,11 @@ const GradeShader = {
       }
       color = applyGrade(color);
       // Chromatic aberration toward the edges, driven by nitro / blur.
+      // Raw taps: the fringe channels do not need the unsharp pass.
       if (uAberration > 0.001) {
         vec2 abDir = (uv - vec2(0.5, 0.48)) * uAberration * 0.006;
-        color.r = mix(color.r, sampleScene(uv + abDir).r, 0.75);
-        color.b = mix(color.b, sampleScene(uv - abDir).b, 0.75);
+        color.r = mix(color.r, fetchRaw(uv + abDir).r, 0.75);
+        color.b = mix(color.b, fetchRaw(uv - abDir).b, 0.75);
       }
       // Soft filmic vignette: smooth falloff, no visible ring.
       vec2 d = (uv - vec2(0.5, 0.48)) * vec2(1.0, 0.86);
@@ -440,8 +446,9 @@ export class PostFX {
       type: THREE.HalfFloatType,
       colorSpace: THREE.LinearSRGBColorSpace,
     });
-    // MSAA on the composer target (WebGL2). 8x keeps edges clean on mobile.
-    rt.samples = 8;
+    // MSAA on the composer target (WebGL2): 8x at low pixel ratios, 4x once
+    // pixels are small (see header). setSize re-checks when quality changes.
+    rt.samples = renderer.getPixelRatio() >= 1.5 ? 4 : 8;
     this.composer = new EffectComposer(renderer, rt);
     // EffectComposer already carries renderer.getPixelRatio(). Passing the
     // drawing-buffer size here multiplied by the pixel ratio a second time
@@ -514,6 +521,15 @@ export class PostFX {
   }
 
   setSize(width: number, height: number, pixelRatio: number): void {
+    const wantSamples = pixelRatio >= 1.5 ? 4 : 8;
+    const rt1 = this.composer.renderTarget1;
+    const rt2 = this.composer.renderTarget2;
+    if (rt1.samples !== wantSamples) {
+      rt1.samples = wantSamples;
+      rt2.samples = wantSamples;
+      rt1.dispose();
+      rt2.dispose();
+    }
     this.composer.setPixelRatio(pixelRatio);
     this.composer.setSize(width, height);
     const size = this.composer.renderer.getDrawingBufferSize(new THREE.Vector2());

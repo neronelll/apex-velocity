@@ -24,7 +24,8 @@ export class SkidMarks {
     this.positions = new Float32Array(CAPACITY * 4 * 3);
 
     this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
+    // Rewritten by flush() whenever a slide lays new segments: dynamic.
+    this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3).setUsage(THREE.DynamicDrawUsage));
 
     // One index pair per quad, built once.
     const indices = new Uint32Array(CAPACITY * 6);
