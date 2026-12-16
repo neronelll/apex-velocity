@@ -1,0 +1,222 @@
+{
+  "version": "apex-model-passport@1",
+  "generatedBy": "npx vite-node tools/lod-passport-cli.ts",
+  "cars": [
+    {
+      "carId": "vipr",
+      "lods": {
+        "high": {
+          "triangles": 27774,
+          "meshes": 205,
+          "vertices": 23212,
+          "materials": 31,
+          "geometries": 129
+        },
+        "low": {
+          "triangles": 15032,
+          "meshes": 95,
+          "vertices": 12922,
+          "materials": 27,
+          "geometries": 89
+        },
+        "far": {
+          "triangles": 1574,
+          "meshes": 22,
+          "vertices": 2042,
+          "materials": 13,
+          "geometries": 16
+        }
+      }
+    },
+    {
+      "carId": "bolide",
+      "lods": {
+        "high": {
+          "triangles": 27792,
+          "meshes": 204,
+          "vertices": 23248,
+          "materials": 30,
+          "geometries": 128
+        },
+        "low": {
+          "triangles": 15128,
+          "meshes": 103,
+          "vertices": 13114,
+          "materials": 27,
+          "geometries": 97
+        },
+        "far": {
+          "triangles": 1646,
+          "meshes": 22,
+          "vertices": 2186,
+          "materials": 13,
+          "geometries": 16
+        }
+      }
+    },
+    {
+      "carId": "kodiak",
+      "lods": {
+        "high": {
+          "triangles": 27792,
+          "meshes": 204,
+          "vertices": 23248,
+          "materials": 30,
+          "geometries": 128
+        },
+        "low": {
+          "triangles": 15128,
+          "meshes": 103,
+          "vertices": 13114,
+          "materials": 27,
+          "geometries": 97
+        },
+        "far": {
+          "triangles": 1646,
+          "meshes": 22,
+          "vertices": 2186,
+          "materials": 13,
+          "geometries": 16
+        }
+      }
+    },
+    {
+      "carId": "zephyr",
+      "lods": {
+        "high": {
+          "triangles": 27768,
+          "meshes": 202,
+          "vertices": 23200,
+          "materials": 30,
+          "geometries": 126
+        },
+        "low": {
+          "triangles": 15032,
+          "meshes": 95,
+          "vertices": 12922,
+          "materials": 27,
+          "geometries": 89
+        },
+        "far": {
+          "triangles": 1574,
+          "meshes": 22,
+          "vertices": 2042,
+          "materials": 13,
+          "geometries": 16
+        }
+      }
+    },
+    {
+      "carId": "wasp",
+      "lods": {
+        "high": {
+          "triangles": 27792,
+          "meshes": 204,
+          "vertices": 23248,
+          "materials": 30,
+          "geometries": 128
+        },
+        "low": {
+          "triangles": 15128,
+          "meshes": 103,
+          "vertices": 13114,
+          "materials": 27,
+          "geometries": 97
+        },
+        "far": {
+          "triangles": 1646,
+          "meshes": 22,
+          "vertices": 2186,
+          "materials": 13,
+          "geometries": 16
+        }
+      }
+    },
+    {
+      "carId": "titan",
+      "lods": {
+        "high": {
+          "triangles": 9114,
+          "meshes": 182,
+          "vertices": 10638,
+          "materials": 21,
+          "geometries": 106
+        },
+        "low": {
+          "triangles": 3610,
+          "meshes": 102,
+          "vertices": 4780,
+          "materials": 17,
+          "geometries": 96
+        },
+        "far": {
+          "triangles": 1042,
+          "meshes": 36,
+          "vertices": 1461,
+          "materials": 13,
+          "geometries": 30
+        }
+      }
+    },
+    {
+      "carId": "gecko",
+      "lods": {
+        "high": {
+          "triangles": 27792,
+          "meshes": 204,
+          "vertices": 23248,
+          "materials": 30,
+          "geometries": 128
+        },
+        "low": {
+          "triangles": 15128,
+          "meshes": 103,
+          "vertices": 13114,
+          "materials": 27,
+          "geometries": 97
+        },
+        "far": {
+          "triangles": 1646,
+          "meshes": 22,
+          "vertices": 2186,
+          "materials": 13,
+          "geometries": 16
+        }
+      }
+    },
+    {
+      "carId": "nightowl",
+      "lods": {
+        "high": {
+          "triangles": 27792,
+          "meshes": 204,
+          "vertices": 23248,
+          "materials": 30,
+          "geometries": 128
+        },
+        "low": {
+          "triangles": 15128,
+          "meshes": 103,
+          "vertices": 13114,
+          "materials": 27,
+          "geometries": 97
+        },
+        "far": {
+          "triangles": 1646,
+          "meshes": 22,
+          "vertices": 2186,
+          "materials": 13,
+          "geometries": 16
+        }
+      }
+    }
+  ],
+  "sevenRivalGrid": {
+    "allLowTriangles": 94282,
+    "allLowMeshes": 712,
+    "allFarTriangles": 10846,
+    "allFarMeshes": 168,
+    "playerHighTriangles": 27774,
+    "note": "Seven rivals (all non-player roster cars) at low/far; player car stays high. Rivals switch low->far at >=130 m and back below 105 m."
+  }
+}

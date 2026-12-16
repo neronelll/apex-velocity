@@ -1,0 +1,87 @@
+{
+  "mode": "fallback",
+  "fault": "none",
+  "url": "https://pv-1094f1f4ec12-a37l-04851741-36b2-4c6b-8f94-a3221fcb3f25.freebuff.site/",
+  "ok": true,
+  "failure": null,
+  "checks": [
+    {
+      "name": "menu boots with a live game",
+      "ms": 2773,
+      "detail": "menu"
+    },
+    {
+      "name": "garage opens and selects a car",
+      "ms": 594,
+      "detail": "wasp → WASP R"
+    },
+    {
+      "name": "circuit list selects Costa Aurora and 2 laps",
+      "ms": 1076,
+      "detail": "costa-aurora · 7 circuits"
+    },
+    {
+      "name": "deliberate button fault is applied",
+      "ms": 0,
+      "detail": "no fault"
+    },
+    {
+      "name": "race starts from the circuit screen",
+      "ms": 3315,
+      "detail": "menu → countdown → racing"
+    },
+    {
+      "name": "gas changes speed and position",
+      "ms": 1696,
+      "detail": "95 km/h · 25.6 m"
+    },
+    {
+      "name": "autopilot completes two laps",
+      "ms": 0,
+      "detail": "2 laps · 216 km/h max"
+    },
+    {
+      "name": "results screen shows the race",
+      "ms": 206,
+      "detail": "1st · 2:47.35 · 2 laps"
+    },
+    {
+      "name": "race again re-enters, then quit returns to the menu",
+      "ms": 3843,
+      "detail": "race again → racing → menu"
+    },
+    {
+      "name": "lite renderer keeps running",
+      "ms": 15,
+      "detail": "fallback-2d · menu"
+    }
+  ],
+  "issues": [],
+  "results": {
+    "place": "1st",
+    "title": "VICTORY",
+    "total": "2:47.35",
+    "track": "COSTA AURORA · 2 LAPS · PRO",
+    "laps": 2,
+    "rows": 8
+  },
+  "frames": {
+    "mode": "fallback-2d",
+    "state": "menu"
+  },
+  "drive": {
+    "ticks": 2365,
+    "laps": [
+      {
+        "lap": 1,
+        "ms": 1817
+      },
+      {
+        "lap": 2,
+        "ms": 84917
+      }
+    ],
+    "maxSpeed": 59.98792281572689,
+    "log": []
+  }
+}

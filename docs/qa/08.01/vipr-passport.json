@@ -1,0 +1,44 @@
+{
+  "carId": "vipr",
+  "name": "VIPR GT",
+  "className": "Sport",
+  "massBalanceRearShare": 0.4925373134328358,
+  "dimensionsM": {
+    "length": 4.3,
+    "width": 1.9,
+    "height": 1.04,
+    "wheelRadius": 0.36,
+    "wheelbase": 2.8810000000000002
+  },
+  "overhangsM": {
+    "front": 0.7309999999999999,
+    "rear": 0.688
+  },
+  "trackM": 1.66,
+  "cabinM": {
+    "length": 1,
+    "height": 0.88,
+    "offset": -0.1
+  },
+  "lightSignature": {
+    "head": {
+      "color": "#eaf4ff",
+      "position": [
+        -0.494,
+        0.4068,
+        2.15
+      ]
+    },
+    "brake": {
+      "color": "#ff1e3c",
+      "position": [
+        0,
+        0.38808000000000004,
+        -2.1715
+      ]
+    },
+    "glow": {
+      "color": "#c6ff2e"
+    }
+  }
+}

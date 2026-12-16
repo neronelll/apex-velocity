@@ -1,0 +1,15 @@
+{
+  "name": "Apex Velocity",
+  "short_name": "Apex Velocity",
+  "description": "Offline arcade racing: drift, nitro, slipstream and careers on the phone.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#05070d",
+  "theme_color": "#05070d",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
