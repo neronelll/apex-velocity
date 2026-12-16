@@ -9,10 +9,16 @@ import {
   realAssetSummary,
   realConcreteTexture,
   realHdriFor,
+  realCar,
+  realCarsReady,
+  realCarSummary,
   realModel,
   realModelsReady,
   realTextureSet,
+  realWaterTextures,
 } from '../src/world/RealAssets';
+import { createRealCarModel } from '../src/entities/RealCarModel';
+import { getCar } from '../src/data/cars';
 
 describe('real asset layer fallback (no preload, Node)', () => {
   it('returns no real assets before the browser preload', () => {
@@ -31,6 +37,17 @@ describe('real asset layer fallback (no preload, Node)', () => {
     expect(placed).toBe(0);
     expect(group.children).toHaveLength(0);
     expect(realModelsReady()).toBe(false);
+  });
+
+  it('keeps the pass 13 fallbacks: cars, water, buildings, crowd and street signs stay procedural', () => {
+    expect(realWaterTextures()).toBeNull();
+    expect(realCarsReady()).toBe(false);
+    expect(realCarSummary()).toEqual([]);
+    expect(realCar('sports')).toBeNull();
+    for (const key of ['curb', 'skyscraper', 'warehouse', 'villa', 'sailboat', 'billboard', 'noticeBoard', 'spectatorA', 'cypress'] as const) {
+      expect(realModel(key)).toBeNull();
+    }
+    expect(createRealCarModel(getCar('vipr'), 'high')).toBeNull();
   });
 
   it('keeps a separate HDRI yaw per theme and the PMREM helper present', () => {

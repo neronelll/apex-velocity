@@ -2,6 +2,13 @@ import { rockNoise } from './Rock';
 import * as T from 'three';
 import { Rng, smoothstep } from '../utils/math';
 import type { Track } from './Track';
+import {
+  placeRealModel,
+  realModel,
+  realWaterTextures,
+  type RealModelKey,
+  type RealPlacement,
+} from './RealAssets';
 
 export function coastHeight(x:number,z:number):number {
   return 7 + 23*smoothstep(42,335,z) + Math.sin(x*.021)*3*smoothstep(80,230,z);
@@ -18,6 +25,9 @@ export function buildCoast(track:Track, foliage?:T.Texture, time={value:0}):T.Gr
     ? (x: number, z: number) => 7 + smoothstep(50, 335, z) * (4 + 6 * smoothstep(135, 375, x))
     : coastHeight;
   const rng = new Rng(90210);
+  const waterTex = realWaterTextures();
+  const realCypress = realModel('cypress');
+  const cypressList: RealPlacement[] = [];
   const boxes:Placement[]=[], cones:Placement[]=[], rocks:Placement[]=[], trunks:Placement[]=[], crowns:Placement[]=[];
   function batch(geometry:T.BufferGeometry,items:Placement[], material:T.Material=new T.MeshLambertMaterial()) {
     const mesh = new T.InstancedMesh(geometry,material,items.length);
@@ -36,7 +46,32 @@ export function buildCoast(track:Track, foliage?:T.Texture, time={value:0}):T.Gr
   const az=T.MathUtils.degToRad(track.spec.theme.sunAzimuth);
   const el=T.MathUtils.degToRad(track.spec.theme.sunElevation);
   const sun=new T.Vector3(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el));
-  const sea = new T.Mesh(new T.PlaneGeometry(3300,2700),new T.ShaderMaterial({
+  let sea: T.Mesh;
+  if (waterTex) {
+    // Real scanned foam: colour, normal, roughness and foam mask from Foam001.
+    for (const tx of [waterTex.map, waterTex.normalMap, waterTex.roughnessMap, waterTex.opacityMap]) tx.repeat.set(42, 34);
+    const seaMat = new T.MeshStandardMaterial({
+      color: 0x7ec4d6,
+      map: waterTex.map,
+      normalMap: waterTex.normalMap,
+      normalScale: new T.Vector2(0.9, 0.9),
+      roughnessMap: waterTex.roughnessMap,
+      roughness: 0.26,
+      metalness: 0.05,
+      envMapIntensity: 1.25,
+    });
+    seaMat.onBeforeCompile = shader => {
+      shader.uniforms.uFoamMask = { value: waterTex.opacityMap };
+      shader.fragmentShader = 'uniform sampler2D uFoamMask;\n' + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+#ifdef USE_MAP
+          float foamMask = texture2D(uFoamMask, vMapUv).r;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.96, 1.0), smoothstep(0.42, 0.92, foamMask) * 0.55);
+#endif`);
+    };
+    seaMat.customProgramCacheKey = () => 'real-foam-sea';
+    sea = new T.Mesh(new T.PlaneGeometry(3300, 2700), seaMat);
+  } else {
+  sea = new T.Mesh(new T.PlaneGeometry(3300,2700),new T.ShaderMaterial({
     uniforms:{time, sun:{value:sun}},
     vertexShader:`varying vec3 world;
       void main(){world=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);}`,
@@ -60,9 +95,24 @@ export function buildCoast(track:Track, foliage?:T.Texture, time={value:0}):T.Gr
         #include <colorspace_fragment>
       }`
   }));
+  }
   sea.rotation.x=-Math.PI/2;
   sea.name='sea';
   root.add(sea);
+  if (waterTex) {
+    // Foam band along the shoreline, using the scan's foam mask.
+    const foamTex = waterTex.opacityMap.clone();
+    foamTex.needsUpdate = true;
+    foamTex.repeat.set(38, 1.4);
+    const foam = new T.Mesh(
+      new T.PlaneGeometry(1520, 9),
+      new T.MeshBasicMaterial({ color: 0xffffff, alphaMap: foamTex, transparent: true, opacity: 0.78, depthWrite: false }),
+    );
+    foam.rotation.x = -Math.PI / 2;
+    foam.position.set(0, 0.12, -45);
+    foam.name = 'sea-foam';
+    root.add(foam);
+  }
   // Share the same ridgeline with the village foundations. Fold the far
   // slopes only, so the profile under the circuit is unchanged.
   function hill(x:number,z:number) {
@@ -121,6 +171,29 @@ ${rockNoise}
     rocks.push([x,1,z,rng.range(5,12),rng.range(3,6),8,0xc3a17b,rng.range(0,3)]);
   }
   // White villas with terracotta roofs on the far hillside.
+  const realVillaKeys: RealModelKey[] = ['villa', 'beachHouse'];
+  if (realVillaKeys.some(k => realModel(k))) {
+    const lists = new Map<RealModelKey, RealPlacement[]>();
+    for (let n = 0; n < 16; n++) {
+      let key: RealModelKey = n % 3 === 0 ? 'beachHouse' : 'villa';
+      if (!realModel(key)) key = key === 'villa' ? 'beachHouse' : 'villa';
+      const proto = realModel(key);
+      if (!proto) break;
+      const x = rng.range(-360, 360), z = rng.range(405, 512);
+      const targetW = key === 'villa' ? rng.range(12, 16) : rng.range(10, 13);
+      const s = targetW / Math.max(proto.size.x, proto.size.z, 0.1);
+      const list = lists.get(key) ?? [];
+      list.push({
+        position: new T.Vector3(x, hill(x, z) - 0.9, z),
+        rotationY: Math.PI + rng.range(-0.35, 0.35),
+        scale: new T.Vector3(s, s, s),
+      });
+      lists.set(key, list);
+    }
+    for (const [key, list] of lists) {
+      placeRealModel(root, key, list, { name: `real-${key}`, castShadow: true, receiveShadow: true });
+    }
+  } else {
   for(let n=0;n<100;n++){
     const x=rng.range(-425,425),z=rng.range(398,503),h=rng.range(5,14);
     const y=hill(x,z)-.4;
@@ -134,8 +207,21 @@ ${rockNoise}
       for(const dx of [-2,2]) boxes.push([x+dx,level,z-5.19,.44,1.78,.24,0xffe6c6]);
     }
   }
+  }
   // Small groves between villas. Vary height and density by hillside.
   const grove=new Rng(333);
+  if (realCypress) {
+    // A few tall real cypresses frame the hillside village.
+    for (let n = 0; n < 8; n++) {
+      const x = grove.range(-320, 320), z = grove.range(412, 512);
+      const s = grove.range(1.05, 1.55);
+      cypressList.push({
+        position: new T.Vector3(x, hill(x, z) - 0.35, z),
+        rotationY: grove.range(0, 6.28),
+        scale: new T.Vector3(s * 1.12, s, s * 1.12),
+      });
+    }
+  }
   for(let n=0;n<68;n++) {
     const cx=grove.range(-460,460), cz=grove.range(401,548);
     for(let i=0;i<8;i++) {
@@ -182,6 +268,18 @@ ${rockNoise}
       if(inEntryZone(sample.dist,side)) continue;
       if(track.samples.some((s,j)=>j%4===0 && (s.pos.x-p.x)**2+(s.pos.z-p.z)**2<18**2)) continue;
       const h=rng.range(6,14),y=landHeight(p.x,p.z)-5.6;
+      if (realCypress) {
+        // Real cypress models replace the old crossed roadside cards.
+        if (cypressList.length < 30) {
+          const s = rng.range(0.95, 1.45);
+          cypressList.push({
+            position: new T.Vector3(p.x, y - 0.3, p.z),
+            rotationY: rng.range(0, 6.28),
+            scale: new T.Vector3(s * 1.15, s, s * 1.15),
+          });
+        }
+        continue;
+      }
       // Planted on the terrain surface: trunk base at ground, canopy on top.
       trunks.push([p.x,y+2.5,p.z,.41,5,.41,0x654734]);
       const tint=rng.pick([0xc3ca84,0xaec790,0xd1d7af]);
@@ -196,10 +294,35 @@ ${rockNoise}
   cones.push([lx,34.4,lz,4.6,3,4.6,0xb73827,Math.PI/4]);
   // Harbour light: warm lamp visible from the lighthouse bend (T1).
   boxes.push([lx-2.9,6.2,lz,0.7,1.1,0.7,0xffda73],[lx+2.9,6.2,lz,0.7,1.1,0.7,0xffda73]);
+  const boatKeys: RealModelKey[] = ['sailboat', 'motorboat', 'fishingBoat', 'motorboat', 'sailboat', 'fishingBoat', 'motorboat', 'sailboat'];
+  if (boatKeys.some(k => realModel(k))) {
+    const lists = new Map<RealModelKey, RealPlacement[]>();
+    boatKeys.forEach((wanted, i) => {
+      let key = wanted;
+      if (!realModel(key)) key = (['sailboat', 'motorboat', 'fishingBoat'] as RealModelKey[]).find(k => realModel(k)) ?? wanted;
+      const proto = realModel(key);
+      if (!proto) return;
+      const x = -390 + i * 108 + rng.range(-20, 20);
+      const z = rng.range(-256, -108);
+      const targetLen = key === 'sailboat' ? rng.range(10, 15) : key === 'motorboat' ? rng.range(5.5, 8) : rng.range(6.5, 10);
+      const s = targetLen / Math.max(proto.size.z, 0.1);
+      const list = lists.get(key) ?? [];
+      list.push({
+        position: new T.Vector3(x, 0.16 * s, z),
+        rotationY: rng.range(-0.55, 0.55) + (i % 3 === 0 ? Math.PI : 0),
+        scale: new T.Vector3(s, s, s),
+      });
+      lists.set(key, list);
+    });
+    for (const [key, list] of lists) {
+      placeRealModel(root, key, list, { name: `real-${key}`, castShadow: true, receiveShadow: true });
+    }
+  } else {
   for(let i=0;i<19;i++){
     const x=rng.range(-495,495),z=rng.range(-275,-91),s=rng.range(.65,1.65);
     boxes.push([x,.72*s,z,10*s,1.6*s,3*s,0xfdf6e9],[x,7*s,z,.17,14*s,.17,0x293d48]);
     cones.push([x-1.6*s,7.4*s,z,3*s,11.5*s,.22,i%5===0?0xff754f:(i%3?0xfff8ea:0xffd98a)]);
+  }
   }
   if(foliage) {
     const crownGeo = new T.PlaneGeometry(1, 1, 4, 4);
@@ -251,6 +374,9 @@ ${rockNoise}
     const trees=batch(crownGeo,crowns,leafMaterial);
     trees.castShadow=true;
     trees.name='coastal-cypress';
+  }
+  if (cypressList.length) {
+    placeRealModel(root, 'cypress', cypressList, { name: 'real-coast-cypress', castShadow: true, receiveShadow: true });
   }
   batch(new T.BoxGeometry(),boxes);
   batch(new T.ConeGeometry(1,1,4),cones);

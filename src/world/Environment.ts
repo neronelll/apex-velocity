@@ -3,6 +3,7 @@ import { buildPaddock, buildWoodland } from './Paddock';
 import { Trackside, clearOfRoad } from './Trackside';
 import { buildCoast } from './Coast';
 import { buildRealScenery } from './RealScenery';
+import { buildRealBillboard, buildRealBuildings, buildRealStreetSigns, realTownReady } from './RealStructures';
 import { realModel, realModelsReady } from './RealAssets';
 /** Sky, lights and roadside scenery for a themed circuit. */
 
@@ -227,7 +228,8 @@ export class Environment {
     }
 
     // ---------- city blocks (3 facade variants + roof details) ----------
-    if (decor === 'city' || decor === 'harbor') {
+    // Real glTF buildings take over once the preload finished.
+    if ((decor === 'city' || decor === 'harbor') && !realTownReady()) {
       const bGeo = new THREE.BoxGeometry(1, 1, 1);
       const variants: { mat: THREE.MeshStandardMaterial; roof: THREE.MeshStandardMaterial }[] = [];
       const facadeDefs: [number, number][] = decor === 'city'
@@ -477,6 +479,12 @@ export class Environment {
       }
     }
 
+    // ---------- real buildings and street signs ----------
+    if ((decor === 'city' || decor === 'harbor') && realTownReady()) {
+      this.group.add(buildRealBuildings(track, rng));
+      if (decor === 'city') this.group.add(buildRealStreetSigns(track, rng, theme));
+    }
+
     // ---------- barriers / cones near the road ----------
     const coneGeo = new THREE.ConeGeometry(0.35, 1.1, 6);
     const coneMat = new THREE.MeshStandardMaterial({ color: 0xff5a1f, roughness: 0.8 });
@@ -511,9 +519,15 @@ export class Environment {
       if (!clearOfRoad(track,pos,5.9)) continue;
       const yaw = track.yawAt(track.wrapIndex(Math.round(along / spacing)));
 
+      const accent = rng.pick([theme.accentLight, theme.kerbA, 0xc6ff2e, 0xff2e63]);
+      const realBoard = buildRealBillboard(theme, pos, yaw, accent, i * 97 + 13);
+      if (realBoard) {
+        this.group.add(realBoard);
+        continue;
+      }
       const tex = billboardTexture(
         decor === 'city' ? 0x161a2a : 0x2b3440,
-        rng.pick([theme.accentLight, theme.kerbA, 0xc6ff2e, 0xff2e63]),
+        accent,
         i * 97 + 13,
       );
 

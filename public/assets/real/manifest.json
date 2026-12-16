@@ -4,7 +4,9 @@
   "sources": {
     "Poly Haven": "https://polyhaven.com/license",
     "Innerscene": "https://www.innerscene.com/tools/library/terms",
-    "Grab3D": "https://grab3d.com/models/nature/bush"
+    "Grab3D": "https://grab3d.com/",
+    "Kenney": "https://kenney.nl/assets/mini-characters",
+    "ambientCG": "https://ambientcg.com/view?id=Foam001"
   },
   "hdri": {
     "coast": {
@@ -116,7 +118,194 @@
     "bush": {
       "source": "Grab3D",
       "file": "models/props/bush.glb"
+    },
+    "cypress": {
+      "source": "Grab3D",
+      "slug": "cypress-tree",
+      "file": "models/grab3d/cypress-tree.glb"
+    },
+    "curb": {
+      "source": "Grab3D",
+      "slug": "curb-stripe-segment",
+      "file": "models/grab3d/curb-stripe-segment.glb"
+    },
+    "skyscraper": {
+      "source": "Grab3D",
+      "slug": "skyscraper",
+      "file": "models/grab3d/skyscraper.glb"
+    },
+    "officeTower": {
+      "source": "Grab3D",
+      "slug": "office-tower",
+      "file": "models/grab3d/office-tower.glb"
+    },
+    "highRise": {
+      "source": "Grab3D",
+      "slug": "high-rise-apartment",
+      "file": "models/grab3d/high-rise-apartment.glb"
+    },
+    "artDeco": {
+      "source": "Grab3D",
+      "slug": "art-deco-skyscraper",
+      "file": "models/grab3d/art-deco-skyscraper.glb"
+    },
+    "apartment": {
+      "source": "Grab3D",
+      "slug": "apartment-building",
+      "file": "models/grab3d/apartment-building.glb"
+    },
+    "cityBlock": {
+      "source": "Grab3D",
+      "slug": "city-block-filler",
+      "file": "models/grab3d/city-block-filler.glb"
+    },
+    "warehouse": {
+      "source": "Grab3D",
+      "slug": "harbor-warehouse",
+      "file": "models/grab3d/harbor-warehouse.glb"
+    },
+    "villa": {
+      "source": "Grab3D",
+      "slug": "mediterranean-villa",
+      "file": "models/grab3d/mediterranean-villa.glb"
+    },
+    "beachHouse": {
+      "source": "Grab3D",
+      "slug": "beach-house",
+      "file": "models/grab3d/beach-house.glb"
+    },
+    "sailboat": {
+      "source": "Grab3D",
+      "slug": "sailboat",
+      "file": "models/grab3d/sailboat.glb"
+    },
+    "motorboat": {
+      "source": "Grab3D",
+      "slug": "motorboat",
+      "file": "models/grab3d/motorboat.glb"
+    },
+    "fishingBoat": {
+      "source": "Grab3D",
+      "slug": "fishing-boat",
+      "file": "models/grab3d/fishing-boat.glb"
+    },
+    "billboard": {
+      "source": "Grab3D",
+      "slug": "billboard",
+      "file": "models/grab3d/billboard.glb"
+    },
+    "highwayBillboard": {
+      "source": "Grab3D",
+      "slug": "highway-billboard-blank",
+      "file": "models/grab3d/highway-billboard-blank.glb"
+    },
+    "noticeBoard": {
+      "source": "Grab3D",
+      "slug": "notice-board",
+      "file": "models/grab3d/notice-board.glb"
+    },
+    "bannerPole": {
+      "source": "Grab3D",
+      "slug": "banner-pole",
+      "file": "models/grab3d/banner-pole.glb"
+    },
+    "adColumn": {
+      "source": "Grab3D",
+      "slug": "advertising-column",
+      "file": "models/grab3d/advertising-column.glb"
+    },
+    "spectatorA": {
+      "source": "Kenney",
+      "pack": "Mini Characters",
+      "model": "character-male-a",
+      "file": "models/people/spectator-a.glb"
+    },
+    "spectatorB": {
+      "source": "Kenney",
+      "pack": "Mini Characters",
+      "model": "character-female-a",
+      "file": "models/people/spectator-b.glb"
+    },
+    "spectatorC": {
+      "source": "Kenney",
+      "pack": "Mini Characters",
+      "model": "character-male-b",
+      "file": "models/people/spectator-c.glb"
+    },
+    "spectatorD": {
+      "source": "Kenney",
+      "pack": "Mini Characters",
+      "model": "character-female-b",
+      "file": "models/people/spectator-d.glb"
+    },
+    "spectatorE": {
+      "source": "Kenney",
+      "pack": "Mini Characters",
+      "model": "character-male-c",
+      "file": "models/people/spectator-e.glb"
+    },
+    "spectatorF": {
+      "source": "Kenney",
+      "pack": "Mini Characters",
+      "model": "character-female-c",
+      "file": "models/people/spectator-f.glb"
+    },
+    "spectatorG": {
+      "source": "Kenney",
+      "pack": "Mini Characters",
+      "model": "character-male-d",
+      "file": "models/people/spectator-g.glb"
+    },
+    "spectatorH": {
+      "source": "Kenney",
+      "pack": "Mini Characters",
+      "model": "character-female-d",
+      "file": "models/people/spectator-h.glb"
     }
   },
-  "generated": "2026-12-16T05:17:36.252Z"
+  "cars": {
+    "sports": {
+      "source": "Grab3D",
+      "slug": "1990s-sports-car",
+      "file": "models/grab3d/1990s-sports-car.glb"
+    },
+    "sedan": {
+      "source": "Grab3D",
+      "slug": "1990s-sedan",
+      "file": "models/grab3d/1990s-sedan.glb"
+    },
+    "hatchback": {
+      "source": "Grab3D",
+      "slug": "1980s-hatchback",
+      "file": "models/grab3d/1980s-hatchback.glb"
+    },
+    "coupe": {
+      "source": "Grab3D",
+      "slug": "coupe",
+      "file": "models/grab3d/coupe.glb"
+    }
+  },
+  "water": {
+    "map": {
+      "source": "ambientCG",
+      "id": "Foam001",
+      "file": "tex/water/map.jpg"
+    },
+    "normalMap": {
+      "source": "ambientCG",
+      "id": "Foam001",
+      "file": "tex/water/normalMap.jpg"
+    },
+    "roughness": {
+      "source": "ambientCG",
+      "id": "Foam001",
+      "file": "tex/water/roughness.jpg"
+    },
+    "opacity": {
+      "source": "ambientCG",
+      "id": "Foam001",
+      "file": "tex/water/opacity.jpg"
+    }
+  },
+  "generated": "2026-12-16T07:43:56.337Z"
 }

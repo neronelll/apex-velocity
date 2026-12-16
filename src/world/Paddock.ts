@@ -3,6 +3,7 @@ import type { Track } from './Track';
 import { pitFrontTexture, meshFenceTexture, sponsorTexture, pineTexture, spectatorsTexture, gantryTexture } from './Textures';
 import { Rng } from '../utils/math';
 import { hintCorners } from './TrackHints';
+import { placeRealModel, realModel, type RealModelKey, type RealPlacement } from './RealAssets';
 
 /** Build in the local road frame. Long walls are ribbons, short structural
  * pieces use a single instance buffer, independent of circuit length. */
@@ -175,6 +176,9 @@ export function buildPaddock(track: Track): THREE.Group {
   // one mesh across all modules, with the truss, risers and rails in the steel batch.
   const positions: number[] = [], uv: number[] = [], indices: number[] = [];
   const rng = new Rng(6127);
+  const crowdKeys: RealModelKey[] = ['spectatorA', 'spectatorB', 'spectatorC', 'spectatorD', 'spectatorE', 'spectatorF', 'spectatorG', 'spectatorH'];
+  const crowdAvailable = crowdKeys.filter((k) => !!realModel(k));
+  const crowdLists = new Map<RealModelKey, RealPlacement[]>();
   const baysStart = decor === 'coast' ? -24 : -18;
   for (const start of [baysStart, track.length * .46, track.length * .76]) {
     const sections = start < 0 ? (decor === 'coast' ? 12 : 7) : 5;
@@ -193,6 +197,27 @@ export function buildPaddock(track: Track): THREE.Group {
           uv.push(u,(atlas+.009)/8,u,(atlas+.99)/8);
         }
         indices.push(at, at+1, at+2, at+1, at+3, at+2);
+        if (crowdAvailable.length) {
+          // Real spectators replace the painted crowd strip: three per bay row.
+          for (const d of [-1.75, 0, 1.75]) {
+            const pickIdx = (i * 29 + row * 11 + Math.round(d * 4) + 53) % crowdAvailable.length;
+            const key = crowdAvailable[pickIdx];
+            const proto = realModel(key)!;
+            const seatAlong = along + d + rng.range(-0.32, 0.32);
+            const seatLateral = wall + 5.67 + row * 0.575;
+            const seat = track.positionAt(seatAlong, seatLateral);
+            const seatFrame = track.frameAt(seatAlong);
+            const yaw = Math.atan2(-seatFrame.right.x, -seatFrame.right.z);
+            const s = rng.range(1.58, 1.84) / Math.max(proto.size.y, 0.2);
+            const list = crowdLists.get(key) ?? [];
+            list.push({
+              position: new THREE.Vector3(seat.x, seat.y + h + 0.02, seat.z),
+              rotationY: yaw + rng.range(-0.28, 0.28),
+              scale: new THREE.Vector3(s, s, s),
+            });
+            crowdLists.set(key, list);
+          }
+        }
       }
       const colour = decor === 'coast' ? 0x25445c : track.spec.theme.grandstand;
       block(along, wall + 5.2, .95, .53, 3.25, 6.2, 0xaca694);
@@ -227,7 +252,15 @@ export function buildPaddock(track: Track): THREE.Group {
       }
     }
   }
-  if (indices.length) {
+  if (crowdLists.size) {
+    const crowd = new THREE.Group();
+    crowd.name = 'real-crowd';
+    for (const [key, list] of crowdLists) {
+      placeRealModel(crowd, key, list, { name: `real-crowd-${key}`, castShadow: false, receiveShadow: true });
+    }
+    result.add(crowd);
+  }
+  if (indices.length && !crowdAvailable.length) {
     const seats = new THREE.BufferGeometry();
     seats.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     seats.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));

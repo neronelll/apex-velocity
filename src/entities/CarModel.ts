@@ -12,6 +12,7 @@ import type { CarSpec } from '../types';
 import { buildCarExport, type CarExport } from '../data/car-export';
 import { carbonTexture, tyreTexture, brakeRotorTexture } from '../world/Textures';
 import { buildBodyKit } from './CarBodyKit';
+import { createRealCarModel } from './RealCarModel';
 
 /**
  * Rounded box: a segmented BoxGeometry whose vertices are pulled toward the
@@ -191,6 +192,10 @@ export type CarDetail = 'high' | 'low' | 'far';
 
 export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {}): CarModel {
   const detail = opts.detail ?? 'high';
+  // Real glTF car bodies take over in the browser once the preload finished;
+  // the procedural builders remain the fallback for Node tests.
+  const realCarModel = createRealCarModel(spec, detail);
+  if (realCarModel) return realCarModel;
   // Keep the visual package separate from the handling model. hasSpoiler
   // on the simulation spec also controls downforce.
   const shape = spec.id === 'vipr' ? { ...spec.shape, hasSpoiler: true, spoilerHeight: .35 } : spec.shape;
@@ -490,6 +495,7 @@ export function createCarModel(spec: CarSpec, opts: { detail?: CarDetail } = {})
 /** Merge rigid trim within a single local frame. Never batch named parts,
  * transparent glass, animated light sources, or shared wheel buffers. */
 export function batchTrim(model: CarModel): void {
+  if (model.group.userData.realCar) return;
   for (const parent of [model.group, ...model.wheels]) {
     const batches = new Map<THREE.Material, THREE.Mesh[]>();
     for (const obj of parent.children) {

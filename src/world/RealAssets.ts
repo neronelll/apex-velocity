@@ -14,8 +14,17 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { TrackTheme } from '../types';
 
 export type RealTextureKey = 'asphalt' | 'grass' | 'concrete' | 'rock';
-export type RealModelKey = 'pine' | 'spruce' | 'palm' | 'datepalm' | 'bush' | 'cliff' | 'rock' | 'grass';
+export type RealModelKey =
+  | 'pine' | 'spruce' | 'palm' | 'datepalm' | 'bush' | 'cliff' | 'rock' | 'grass'
+  | 'cypress' | 'curb'
+  | 'skyscraper' | 'officeTower' | 'highRise' | 'artDeco' | 'apartment' | 'cityBlock'
+  | 'warehouse' | 'villa' | 'beachHouse'
+  | 'sailboat' | 'motorboat' | 'fishingBoat'
+  | 'billboard' | 'highwayBillboard' | 'noticeBoard' | 'bannerPole' | 'adColumn'
+  | 'spectatorA' | 'spectatorB' | 'spectatorC' | 'spectatorD'
+  | 'spectatorE' | 'spectatorF' | 'spectatorG' | 'spectatorH';
 export type RealHdriKey = 'coast' | 'mountain' | 'sunset' | 'dusk' | 'overcast' | 'night' | 'clear';
+export type RealCarKey = 'sports' | 'sedan' | 'hatchback' | 'coupe';
 
 export interface RealTextureSet {
   map: THREE.Texture;
@@ -35,12 +44,34 @@ export interface RealModelPrototype {
   triangles: number;
 }
 
+export interface RealCarWheel {
+  position: THREE.Vector3;
+  parts: RealModelPart[];
+  radius: number;
+}
+
+export interface RealCarPrototype {
+  bodyParts: RealModelPart[];
+  wheels: Record<'fl' | 'fr' | 'rl' | 'rr', RealCarWheel>;
+  size: THREE.Vector3;
+  triangles: number;
+}
+
+export interface RealWaterTextures {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  roughnessMap: THREE.Texture;
+  opacityMap: THREE.Texture;
+}
+
 const BASE = './assets/real/';
 const assetUrl = (rel: string): string => new URL(BASE + rel, document.baseURI).href;
 
 const textures = new Map<RealTextureKey, RealTextureSet>();
 const hdris = new Map<RealHdriKey, THREE.Texture>();
 const models = new Map<RealModelKey, RealModelPrototype>();
+const cars = new Map<RealCarKey, RealCarPrototype>();
+let waterTextures: RealWaterTextures | null = null;
 let loading: Promise<void> | null = null;
 let loaded = false;
 
@@ -56,7 +87,45 @@ const MODEL_FILES: Record<RealModelKey, string> = {
   cliff: 'models/ph/namaqualand_cliff_01/namaqualand_cliff_01.gltf',
   rock: 'models/ph/rock_07/rock_07.gltf',
   grass: 'models/ph/grass_bermuda_01/grass_bermuda_01.gltf',
+  cypress: 'models/grab3d/cypress-tree.glb',
+  curb: 'models/grab3d/curb-stripe-segment.glb',
+  skyscraper: 'models/grab3d/skyscraper.glb',
+  officeTower: 'models/grab3d/office-tower.glb',
+  highRise: 'models/grab3d/high-rise-apartment.glb',
+  artDeco: 'models/grab3d/art-deco-skyscraper.glb',
+  apartment: 'models/grab3d/apartment-building.glb',
+  cityBlock: 'models/grab3d/city-block-filler.glb',
+  warehouse: 'models/grab3d/harbor-warehouse.glb',
+  villa: 'models/grab3d/mediterranean-villa.glb',
+  beachHouse: 'models/grab3d/beach-house.glb',
+  sailboat: 'models/grab3d/sailboat.glb',
+  motorboat: 'models/grab3d/motorboat.glb',
+  fishingBoat: 'models/grab3d/fishing-boat.glb',
+  billboard: 'models/grab3d/billboard.glb',
+  highwayBillboard: 'models/grab3d/highway-billboard-blank.glb',
+  noticeBoard: 'models/grab3d/notice-board.glb',
+  bannerPole: 'models/grab3d/banner-pole.glb',
+  adColumn: 'models/grab3d/advertising-column.glb',
+  spectatorA: 'models/people/spectator-a.glb',
+  spectatorB: 'models/people/spectator-b.glb',
+  spectatorC: 'models/people/spectator-c.glb',
+  spectatorD: 'models/people/spectator-d.glb',
+  spectatorE: 'models/people/spectator-e.glb',
+  spectatorF: 'models/people/spectator-f.glb',
+  spectatorG: 'models/people/spectator-g.glb',
+  spectatorH: 'models/people/spectator-h.glb',
 };
+const CAR_FILES: Record<RealCarKey, string> = {
+  sports: 'models/grab3d/1990s-sports-car.glb',
+  sedan: 'models/grab3d/1990s-sedan.glb',
+  hatchback: 'models/grab3d/1980s-hatchback.glb',
+  coupe: 'models/grab3d/coupe.glb',
+};
+/** Skinned characters are baked in an idle pose so they work as instanced meshes. */
+const MODEL_POSES: Partial<Record<RealModelKey, { clip: string; time: number }>> = {};
+for (const [i, key] of (['spectatorA', 'spectatorB', 'spectatorC', 'spectatorD', 'spectatorE', 'spectatorF', 'spectatorG', 'spectatorH'] as const).entries()) {
+  MODEL_POSES[key] = { clip: 'idle', time: 0.18 + i * 0.11 };
+}
 const HDRI_FILES: Record<RealHdriKey, string> = {
   coast: 'hdri/coast.hdr', mountain: 'hdri/mountain.hdr', sunset: 'hdri/sunset.hdr',
   dusk: 'hdri/dusk.hdr', overcast: 'hdri/overcast.hdr', night: 'hdri/night.hdr',
@@ -78,8 +147,20 @@ function configureTexture(tex: THREE.Texture, srgb: boolean, repeat: [number, nu
 }
 
 /** Merge a glTF scene into a few material groups and put the base at y = 0. */
-function bakePrototype(source: THREE.Object3D): RealModelPrototype {
+function bakePrototype(source: THREE.Object3D, animations?: THREE.AnimationClip[], pose?: { clip: string; time: number }): RealModelPrototype {
+  if (pose && animations?.length) {
+    const clip = animations.find((a) => a.name === pose.clip)
+      ?? animations.find((a) => /idle|static/i.test(a.name)) ?? animations[0];
+    if (clip) {
+      const mixer = new THREE.AnimationMixer(source);
+      mixer.clipAction(clip).play();
+      mixer.setTime(pose.time);
+    }
+  }
   source.updateMatrixWorld(true);
+  source.traverse((obj) => {
+    if (obj instanceof THREE.SkinnedMesh) obj.skeleton.update();
+  });
   const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
   const materials = new Map<string, THREE.Material>();
   source.traverse((obj) => {
@@ -90,7 +171,21 @@ function bakePrototype(source: THREE.Object3D): RealModelPrototype {
     const key = material.uuid;
     if (!materials.has(key)) materials.set(key, material);
     let geo = obj.geometry.clone();
-    geo.applyMatrix4(obj.matrixWorld);
+    if (obj instanceof THREE.SkinnedMesh && geo.getAttribute('skinIndex')) {
+      // Bake the posed skeleton into the vertices, then drop the skin attributes.
+      const pos = geo.getAttribute('position');
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        obj.applyBoneTransform(i, v);
+        v.applyMatrix4(obj.matrixWorld);
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      geo.deleteAttribute('skinIndex');
+      geo.deleteAttribute('skinWeight');
+    } else {
+      geo.applyMatrix4(obj.matrixWorld);
+    }
     // Keep only attributes every primitive has; mergeGeometries needs identical sets.
     for (const name of Object.keys(geo.attributes)) {
       if (name !== 'position' && name !== 'normal' && name !== 'uv') geo.deleteAttribute(name);
@@ -159,8 +254,144 @@ async function loadHdri(key: RealHdriKey): Promise<void> {
 
 async function loadModel(key: RealModelKey): Promise<void> {
   const gltf = await new GLTFLoader().loadAsync(assetUrl(MODEL_FILES[key]));
-  const proto = bakePrototype(gltf.scene);
+  const proto = bakePrototype(gltf.scene, gltf.animations, MODEL_POSES[key]);
   if (proto.parts.length) models.set(key, proto);
+}
+
+/** Real water scan: colour foam, normal, roughness and opacity maps. */
+async function loadWater(): Promise<void> {
+  const loader = new THREE.TextureLoader();
+  const [map, normalMap, roughnessMap, opacityMap] = await Promise.all([
+    loader.loadAsync(assetUrl('tex/water/map.jpg')),
+    loader.loadAsync(assetUrl('tex/water/normalMap.jpg')),
+    loader.loadAsync(assetUrl('tex/water/roughness.jpg')),
+    loader.loadAsync(assetUrl('tex/water/opacity.jpg')),
+  ]);
+  configureTexture(map, true, [64, 52]);
+  configureTexture(normalMap, false, [64, 52]);
+  configureTexture(roughnessMap, false, [64, 52]);
+  configureTexture(opacityMap, false, [64, 52]);
+  waterTextures = { map, normalMap, roughnessMap, opacityMap };
+}
+
+function trimGeometry(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  for (const name of Object.keys(geo.attributes)) {
+    if (name !== 'position' && name !== 'normal' && name !== 'uv') geo.deleteAttribute(name);
+  }
+  if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+  if (!geo.index) {
+    const count = geo.getAttribute('position').count;
+    const index = new Uint32Array(count);
+    for (let i = 0; i < count; i++) index[i] = i;
+    geo.setIndex(new THREE.BufferAttribute(index, 1));
+  }
+  geo.morphAttributes = {};
+  return geo;
+}
+
+function mergeParts(list: { geometry: THREE.BufferGeometry; material: THREE.Material }[]): RealModelPart[] {
+  const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  for (const item of list) {
+    const bucket = buckets.get(item.material);
+    if (bucket) bucket.push(item.geometry);
+    else buckets.set(item.material, [item.geometry]);
+  }
+  const parts: RealModelPart[] = [];
+  for (const [material, geos] of buckets) {
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    parts.push({ geometry: merged, material });
+  }
+  return parts;
+}
+
+/**
+ * Load a real car with separate wheels. The model is normalised so +Z is
+ * forward, the wheel centres sit at y = radius, and corners map to the
+ * game's FL, FR, RL, RR order (left = -X when looking along +Z).
+ */
+async function loadCar(key: RealCarKey): Promise<void> {
+  const gltf = await new GLTFLoader().loadAsync(assetUrl(CAR_FILES[key]));
+  const source = gltf.scene;
+  source.updateMatrixWorld(true);
+  type Entry = { geometry: THREE.BufferGeometry; material: THREE.Material };
+  const bodyList: Entry[] = [];
+  const wheelByNode = new Map<THREE.Object3D, { node: THREE.Object3D; raw: string; list: Entry[] }>();
+  const box = new THREE.Box3();
+  source.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    let node: THREE.Object3D | null = obj;
+    let raw = '';
+    while (node) {
+      const m = /wheel[_-]?(fl|fr|rl|rr)/i.exec(node.name);
+      if (m) { raw = m[1].toLowerCase(); break; }
+      node = node.parent;
+    }
+    const material = (Array.isArray(obj.material) ? obj.material[0] : obj.material) as THREE.Material;
+    if (!material) return;
+    const geo = obj.geometry.clone();
+    geo.applyMatrix4(obj.matrixWorld);
+    trimGeometry(geo);
+    geo.computeBoundingBox();
+    if (geo.boundingBox) box.union(geo.boundingBox);
+    const entry = { geometry: geo, material };
+    if (raw && node) {
+      let wheel = wheelByNode.get(node);
+      if (!wheel) { wheel = { node, raw, list: [] }; wheelByNode.set(node, wheel); }
+      wheel.list.push(entry);
+    } else {
+      bodyList.push(entry);
+    }
+  });
+  if (!bodyList.length || wheelByNode.size < 4) return;
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const wheelsRaw = [...wheelByNode.values()];
+  const frontZ = wheelsRaw.filter((w) => /^f/.test(w.raw)).reduce((sum, w) => sum + w.node.getWorldPosition(new THREE.Vector3()).z - center.z, 0);
+  const rotation = new THREE.Matrix4();
+  if (frontZ < 0) rotation.makeRotationY(Math.PI);
+  const normalise = new THREE.Matrix4()
+    .makeTranslation(-center.x, -box.min.y, -center.z)
+    .premultiply(rotation);
+  const bodyNormalised: Entry[] = [];
+  for (const entry of bodyList) {
+    entry.geometry.applyMatrix4(normalise);
+    bodyNormalised.push(entry);
+  }
+  // Centre each wheel on its own axle, then sort it into the game's corner order.
+  const corners: Record<string, { position: THREE.Vector3; parts: RealModelPart[]; radius: number }> = {};
+  for (const wheel of wheelsRaw) {
+    const centre = new THREE.Vector3();
+    for (const p of wheel.list) {
+      p.geometry.computeBoundingBox();
+      if (p.geometry.boundingBox) centre.add(p.geometry.boundingBox.getCenter(new THREE.Vector3()));
+    }
+    centre.multiplyScalar(1 / wheel.list.length);
+    for (const p of wheel.list) {
+      p.geometry.translate(-centre.x, -centre.y, -centre.z);
+      p.geometry.applyMatrix4(rotation);
+    }
+    const pos = wheel.node.getWorldPosition(new THREE.Vector3());
+    pos.sub(center);
+    pos.y += center.y - box.min.y; // ground is y = 0 in the normalised frame
+    pos.applyMatrix4(rotation);
+    const corner = `${pos.z >= 0 ? 'f' : 'r'}${pos.x >= 0 ? 'r' : 'l'}`;
+    let radius = 0.3;
+    const parts = mergeParts(wheel.list);
+    for (const part of parts) {
+      part.geometry.computeBoundingBox();
+      const b = part.geometry.boundingBox;
+      if (b) radius = Math.max(radius, (b.max.y - b.min.y) / 2, (b.max.x - b.min.x) / 2, (b.max.z - b.min.z) / 2);
+    }
+    corners[corner] = { position: pos, parts, radius };
+  }
+  if (!corners.fl || !corners.fr || !corners.rl || !corners.rr) return;
+  const bodyParts = mergeParts(bodyNormalised);
+  if (!bodyParts.length) return;
+  cars.set(key, { bodyParts, wheels: corners as RealCarPrototype['wheels'], size, triangles: 0 });
 }
 
 /**
@@ -184,6 +415,10 @@ export function preloadRealAssets(): Promise<void> {
   for (const key of Object.keys(MODEL_FILES) as RealModelKey[]) {
     jobs.push(loadModel(key).catch((err) => { console.warn(`[real] model ${key} unavailable`, err); }));
   }
+  for (const key of Object.keys(CAR_FILES) as RealCarKey[]) {
+    jobs.push(loadCar(key).catch((err) => { console.warn(`[real] car ${key} unavailable`, err); }));
+  }
+  jobs.push(loadWater().catch((err) => { console.warn('[real] water unavailable', err); }));
   loading = Promise.all(jobs).then(() => { loaded = true; loading = null; });
   return loading;
 }
@@ -211,6 +446,22 @@ export function realModel(key: RealModelKey): RealModelPrototype | null {
 
 export function realModelsReady(): boolean {
   return models.size > 0;
+}
+
+export function realWaterTextures(): RealWaterTextures | null {
+  return waterTextures;
+}
+
+export function realCar(key: RealCarKey): RealCarPrototype | null {
+  return cars.get(key) ?? null;
+}
+
+export function realCarsReady(): boolean {
+  return cars.size > 0;
+}
+
+export function realCarSummary(): string[] {
+  return [...cars.keys()];
 }
 
 /** Pick a real HDRI for a circuit's theme, or null before the preload ends. */
@@ -253,6 +504,8 @@ export function hdriEnvironment(renderer: THREE.WebGLRenderer, hdri: THREE.Textu
 export interface RealPlacement {
   position: THREE.Vector3;
   rotationY?: number;
+  /** Optional full orientation; replaces rotationY when set. */
+  quaternion?: THREE.Quaternion;
   scale?: number | THREE.Vector3;
   tint?: number;
   tintAmount?: number;
@@ -282,8 +535,11 @@ export function placeRealModel(
     const mesh = new THREE.InstancedMesh(part.geometry, part.material, placements.length);
     placements.forEach((p, i) => {
       pos.copy(p.position);
-      euler.set(0, p.rotationY ?? 0, 0);
-      quat.setFromEuler(euler);
+      if (p.quaternion) quat.copy(p.quaternion);
+      else {
+        euler.set(0, p.rotationY ?? 0, 0);
+        quat.setFromEuler(euler);
+      }
       if (typeof p.scale === 'number') scale.setScalar(p.scale);
       else if (p.scale) scale.copy(p.scale);
       else scale.setScalar(1);

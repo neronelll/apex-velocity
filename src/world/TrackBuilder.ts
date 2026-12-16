@@ -22,7 +22,7 @@ import {
   gridPaintTexture,
   gridNumbersTexture,
 } from './Textures';
-import { realTextureSet } from './RealAssets';
+import { placeRealModel, realModel, realTextureSet, type RealPlacement } from './RealAssets';
 
 interface RibbonOptions {
   inner: number;
@@ -319,9 +319,51 @@ export function buildCircuit(track: Track): THREE.Group {
   roadMesh.name = 'road';
   group.add(roadMesh);
 
+  // Real kerb blocks replace the painted kerb ribbons once the preload ran.
+  const realCurb = realModel('curb');
+  if (realCurb) {
+    const kerbGroup = new THREE.Group();
+    kerbGroup.name = 'kerb';
+    const placements: RealPlacement[] = [];
+    const t = new THREE.Vector3();
+    const sideDir = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const yAxis = new THREE.Vector3();
+    const basis = new THREE.Matrix4();
+    const quat = new THREE.Quaternion();
+    const segment = 2.0;
+    const lift = 0.005;
+    for (const side of [-1, 1]) {
+      const count = Math.max(1, Math.floor(track.length / segment));
+      const step = track.length / count;
+      for (let i = 0; i < count; i++) {
+        const along = (i + 0.5) * step;
+        const fr = track.frameAt(along);
+        t.copy(fr.tangent).normalize();
+        sideDir.crossVectors(t, up);
+        if (sideDir.lengthSq() < 1e-6) sideDir.copy(fr.right);
+        sideDir.normalize();
+        yAxis.crossVectors(sideDir, t).normalize();
+        basis.makeBasis(t, yAxis, sideDir);
+        quat.setFromRotationMatrix(basis);
+        const lateral = side * (track.halfWidth + Track.KERB_W * 0.5);
+        const p = track.positionAt(along, lateral);
+        p.y += lift;
+        placements.push({
+          position: p,
+          quaternion: quat.clone(),
+          scale: new THREE.Vector3((step / segment) * 1.01, 1, Track.KERB_W / Math.max(realCurb.size.z, 0.1)),
+        });
+      }
+    }
+    placeRealModel(kerbGroup, 'curb', placements, { name: 'real-kerbs', castShadow: false, receiveShadow: true });
+    group.add(kerbGroup);
+  }
+
   // Racing circuits have continuous edge lines, no traffic centreline.
   // Use a single texture to keep the red/white boundary sharp over crests.
   for (const side of [-1, 1]) {
+    if (realCurb) break;
     const kerb = buildRibbon(track, {
       inner: side * track.halfWidth,
       outer: side * (track.halfWidth + Track.KERB_W),

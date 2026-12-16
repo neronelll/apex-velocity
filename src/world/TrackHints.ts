@@ -19,6 +19,7 @@ import { Track } from './Track';
 import { buildRacingLine, brakingDecel } from '../sim/RacingLine';
 import { getCar } from '../data/cars';
 import { clamp } from '../utils/math';
+import { placeRealModel, realModel } from './RealAssets';
 import {
   chevronTexture,
   distanceBoardTexture,
@@ -188,13 +189,23 @@ function boardGroup(track: Track, hint: HintPlacement, accent: number): THREE.Gr
   face.rotation.y = Math.PI; // face approaches (planes face -Z by default after group yaw)
   face.name = 'board-face';
   g.add(face);
-  const back = new THREE.Mesh(new THREE.BoxGeometry(BOARD_W + 0.12, BOARD_H + 0.12, 0.08), postMat);
-  back.position.set(0, BOARD_POST_H + BOARD_H / 2, 0.06);
-  g.add(back);
-  for (const sx of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, BOARD_POST_H + 0.4, 0.12), postMat);
-    post.position.set(sx * (BOARD_W / 2 - 0.25), (BOARD_POST_H) / 2, 0.1);
-    g.add(post);
+  if (realModel('noticeBoard')) {
+    // Real notice board behind the printed distance face; its legs replace the posts.
+    face.position.z = -0.17;
+    placeRealModel(g, 'noticeBoard', [{
+      position: new THREE.Vector3(0, 0.5, 0.16),
+      rotationY: Math.PI,
+      scale: new THREE.Vector3((BOARD_W + 0.3) / 1.9, 1.2, 1),
+    }], { name: 'hint-board-model', castShadow: true, receiveShadow: true });
+  } else {
+    const back = new THREE.Mesh(new THREE.BoxGeometry(BOARD_W + 0.12, BOARD_H + 0.12, 0.08), postMat);
+    back.position.set(0, BOARD_POST_H + BOARD_H / 2, 0.06);
+    g.add(back);
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, BOARD_POST_H + 0.4, 0.12), postMat);
+      post.position.set(sx * (BOARD_W / 2 - 0.25), (BOARD_POST_H) / 2, 0.1);
+      g.add(post);
+    }
   }
   void accent;
   const fr = track.frameAt(hint.atM);
@@ -220,16 +231,25 @@ function chevronGroup(track: Track, hint: HintPlacement): THREE.Group {
   panel.rotation.y = Math.PI;
   panel.name = 'chevron-face';
   g.add(panel);
-  const back = new THREE.Mesh(
-    new THREE.BoxGeometry(CHEVRON_W + 0.1, CHEVRON_H + 0.1, 0.08),
-    new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.65, metalness: 0.5 }),
-  );
-  back.position.set(0, 1.0, 0.06);
-  g.add(back);
-  for (const sx of [-1, 1]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.0, 0.1), back.material as THREE.Material);
-    post.position.set(sx * (CHEVRON_W / 2 - 0.2), 0.5, 0.1);
-    g.add(post);
+  if (realModel('noticeBoard')) {
+    panel.position.z = -0.19;
+    placeRealModel(g, 'noticeBoard', [{
+      position: new THREE.Vector3(0, 0.12, 0.16),
+      rotationY: Math.PI,
+      scale: new THREE.Vector3((CHEVRON_W + 0.3) / 1.9, 0.82, 1),
+    }], { name: 'chevron-board-model', castShadow: true, receiveShadow: true });
+  } else {
+    const back = new THREE.Mesh(
+      new THREE.BoxGeometry(CHEVRON_W + 0.1, CHEVRON_H + 0.1, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.65, metalness: 0.5 }),
+    );
+    back.position.set(0, 1.0, 0.06);
+    g.add(back);
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.0, 0.1), back.material as THREE.Material);
+      post.position.set(sx * (CHEVRON_W / 2 - 0.2), 0.5, 0.1);
+      g.add(post);
+    }
   }
   const fr = track.frameAt(hint.atM);
   const base = fr.pos.clone().addScaledVector(fr.right, hint.lateral);
@@ -254,12 +274,21 @@ function sectorGroup(track: Track, hint: HintPlacement, accent: number): THREE.G
   face.rotation.y = Math.PI;
   face.name = 'sector-face';
   g.add(face);
-  const post = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14, 1.2, 0.14),
-    new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.6, metalness: 0.6 }),
-  );
-  post.position.y = 0.6;
-  g.add(post);
+  if (realModel('noticeBoard')) {
+    face.position.z = -0.16;
+    placeRealModel(g, 'noticeBoard', [{
+      position: new THREE.Vector3(0, 0.85, 0.12),
+      rotationY: Math.PI,
+      scale: new THREE.Vector3(2.15 / 1.9, 0.86, 1),
+    }], { name: 'sector-board-model', castShadow: true, receiveShadow: true });
+  } else {
+    const post = new THREE.Mesh(
+      new THREE.BoxGeometry(0.14, 1.2, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.6, metalness: 0.6 }),
+    );
+    post.position.y = 0.6;
+    g.add(post);
+  }
   const fr = track.frameAt(hint.atM);
   // Sector boards stand on the opposite side so they never hide braking boards.
   const lat = -hint.lateral;
