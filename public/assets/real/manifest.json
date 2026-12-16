@@ -1,0 +1,122 @@
+{
+  "name": "Apex Velocity — True 3D CC0 asset set",
+  "license": "CC0 1.0 Universal (public domain)",
+  "sources": {
+    "Poly Haven": "https://polyhaven.com/license",
+    "Innerscene": "https://www.innerscene.com/tools/library/terms",
+    "Grab3D": "https://grab3d.com/models/nature/bush"
+  },
+  "hdri": {
+    "coast": {
+      "source": "Poly Haven",
+      "id": "kloofendal_48d_partly_cloudy_puresky",
+      "file": "hdri/coast.hdr"
+    },
+    "mountain": {
+      "source": "Poly Haven",
+      "id": "kloofendal_38d_partly_cloudy_puresky",
+      "file": "hdri/mountain.hdr"
+    },
+    "sunset": {
+      "source": "Poly Haven",
+      "id": "industrial_sunset_puresky",
+      "file": "hdri/sunset.hdr"
+    },
+    "dusk": {
+      "source": "Poly Haven",
+      "id": "qwantani_dusk_2_puresky",
+      "file": "hdri/dusk.hdr"
+    },
+    "overcast": {
+      "source": "Poly Haven",
+      "id": "kloofendal_overcast_puresky",
+      "file": "hdri/overcast.hdr"
+    },
+    "night": {
+      "source": "Poly Haven",
+      "id": "qwantani_night_puresky",
+      "file": "hdri/night.hdr"
+    },
+    "clear": {
+      "source": "Poly Haven",
+      "id": "kloofendal_43d_clear_puresky",
+      "file": "hdri/clear.hdr"
+    }
+  },
+  "textures": {
+    "asphalt": {
+      "source": "Poly Haven",
+      "id": "asphalt_track",
+      "files": {
+        "map": "tex/asphalt/map.jpg",
+        "normalMap": "tex/asphalt/normalMap.jpg",
+        "arm": "tex/asphalt/arm.jpg"
+      }
+    },
+    "grass": {
+      "source": "Poly Haven",
+      "id": "grass_ground",
+      "files": {
+        "map": "tex/grass/map.jpg",
+        "normalMap": "tex/grass/normalMap.jpg",
+        "arm": "tex/grass/arm.jpg"
+      }
+    },
+    "concrete": {
+      "source": "Poly Haven",
+      "id": "concrete_wall_001",
+      "files": {
+        "map": "tex/concrete/map.jpg",
+        "normalMap": "tex/concrete/normalMap.jpg",
+        "arm": "tex/concrete/arm.jpg"
+      }
+    },
+    "rock": {
+      "source": "Poly Haven",
+      "id": "cliff_side",
+      "files": {
+        "map": "tex/rock/map.jpg",
+        "normalMap": "tex/rock/normalMap.jpg",
+        "arm": "tex/rock/arm.jpg"
+      }
+    }
+  },
+  "models": {
+    "cliff": {
+      "source": "Poly Haven",
+      "id": "namaqualand_cliff_01",
+      "file": "models/ph/namaqualand_cliff_01/namaqualand_cliff_01.gltf"
+    },
+    "rock": {
+      "source": "Poly Haven",
+      "id": "rock_07",
+      "file": "models/ph/rock_07/rock_07.gltf"
+    },
+    "grass": {
+      "source": "Poly Haven",
+      "id": "grass_bermuda_01",
+      "file": "models/ph/grass_bermuda_01/grass_bermuda_01.gltf"
+    },
+    "pine": {
+      "source": "Innerscene",
+      "file": "models/trees/pine.glb"
+    },
+    "spruce": {
+      "source": "Innerscene",
+      "file": "models/trees/spruce.glb"
+    },
+    "palm": {
+      "source": "Innerscene",
+      "file": "models/trees/palm.glb"
+    },
+    "datepalm": {
+      "source": "Innerscene",
+      "file": "models/trees/datepalm.glb"
+    },
+    "bush": {
+      "source": "Grab3D",
+      "file": "models/props/bush.glb"
+    }
+  },
+  "generated": "2026-12-16T05:17:36.252Z"
+}

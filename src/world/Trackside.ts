@@ -2,6 +2,7 @@ import * as T from 'three';
 import { Rng } from '../utils/math';
 import { Track } from './Track';
 import { canopyTexture, cargoTexture, grassBladeTexture, palmLeafTexture } from './Textures';
+import { realModelsReady } from './RealAssets';
 
 type Point = [number, number, number];
 const up = new T.Vector3(0,1,0);
@@ -230,6 +231,9 @@ export class Trackside {
     const {decor,night,accentLight}=track.spec.theme;
     const steel=new Batch(), shrubs=new Batch(), cargo=new Batch(), leaves=new Batch(), grass=new Batch();
     const rng=new Rng(319+track.sampleCount);
+    // Real glTF plants take over when the asset preload ran; the old card
+    // batches are only built on the fallback path (Node tests, failed fetch).
+    const realNature=realModelsReady();
     this.root.name='trackside';
     this.secondary.name='roadside-detail';
     this.root.add(this.secondary);
@@ -270,7 +274,7 @@ export class Trackside {
       for(const sign of [-1,1]) {
         if(!canPlant(d,sign)) continue;
         const inside=frame.bank*sign<-.052;
-        if(green && !inside && rng.chance(.76)) {
+        if(green && !inside && !realNature && rng.chance(.76)) {
           const setback=rng.range(3.1,5.8);
           const site=station(d,sign,setback,2.3);
           if(!site) continue;
@@ -288,20 +292,20 @@ export class Trackside {
               new T.Quaternion().setFromAxisAngle(up,angle+d));
           }
         }
-        if(onCoast && !inside && d%30<7.5 && (sign>0 || track.spec.id==='azure-coast')) {
+        if(onCoast && !inside && !realNature && d%30<7.5 && (sign>0 || track.spec.id==='azure-coast')) {
           const site=station(d,sign,10,5);
           if(site) palm(site);
         }
       }
     }
     // A row behind the pit lane breaks up the skyline on the start straight.
-    if(onCoast) for(let d=-39;d<=132;d+=17) {
+    if(onCoast && !realNature) for(let d=-39;d<=132;d+=17) {
       const site=station(d,-1,17,5);
       if(site) palm(site);
     }
     // Verge grass tufts: three crossed cards per tuft, one instanced batch.
     // Kept close behind the barrier so the chase camera sees them above it.
-    if(green) for(let d=0;d<track.length;d+=3.4) {
+    if(green && !realNature) for(let d=0;d<track.length;d+=3.4) {
       for(const sign of [-1,1]) {
         if(!canPlant(d,sign)) continue;
         const at=d+rng.range(-1.6,1.6);

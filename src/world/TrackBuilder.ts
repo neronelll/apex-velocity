@@ -7,18 +7,22 @@ import { Track } from './Track';
 import type { TrackSample } from './Track';
 import {
   asphaltTexture,
-  checkerTexture,
   concreteTexture,
   groundTexture,
   gantryTexture,
   rubberTexture,
   roadRoughnessTexture,
   asphaltNormalTexture,
+  asphaltOcclusionTexture,
   concreteNormalTexture,
   groundNormalTexture,
   kerbTexture,
   railTexture,
+  startLineTexture,
+  gridPaintTexture,
+  gridNumbersTexture,
 } from './Textures';
+import { realTextureSet } from './RealAssets';
 
 interface RibbonOptions {
   inner: number;
@@ -224,7 +228,7 @@ function buildWall(track: Track, lateral: number, height: number, color: number)
   const openCircuit = !['city', 'harbor'].includes(track.spec.theme.decor);
   const mat = new THREE.MeshStandardMaterial({
     map: openCircuit ? railTexture() : concreteTexture(color, 17),
-    normalMap: openCircuit ? null : concreteNormalTexture(),
+    normalMap: openCircuit ? null : (realTextureSet('concrete')?.normalMap ?? concreteNormalTexture()),
     normalScale: new THREE.Vector2(1.05, 1.05),
     color: openCircuit ? 0xf6f7f8 : new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35),
     roughness: openCircuit ? .43 : .9,
@@ -267,32 +271,41 @@ export function buildCircuit(track: Track): THREE.Group {
     step: 1,
   });
   const roadTex = asphaltTexture(theme.road);
+  // True 3D material set: scanned asphalt (albedo + normal + ARM) once the
+  // real asset preload has finished. The canvas asphalt stays as fallback.
+  const realAsphalt = realTextureSet('asphalt');
   // 09.05: a second, rotated tiling of the same asphalt breaks the visible
   // repeat grid in the main (chase) camera. lightMap samples uv1 (uv2 in
   // newer three) at a different scale/offset/rotation and multiplies the map.
-  const roadTex2 = roadTex.clone();
-  roadTex2.channel = 1;
-  roadTex2.repeat.set(0.37, 0.37);
-  roadTex2.center.set(0.5, 0.5);
-  roadTex2.rotation = 0.83;
-  roadTex2.offset.set(0.31, 0.57);
-  roadTex2.needsUpdate = true;
+  const roadTex2 = realAsphalt ? null : roadTex.clone();
+  if (roadTex2) {
+    roadTex2.channel = 1;
+    roadTex2.repeat.set(0.37, 0.37);
+    roadTex2.center.set(0.5, 0.5);
+    roadTex2.rotation = 0.83;
+    roadTex2.offset.set(0.31, 0.57);
+    roadTex2.needsUpdate = true;
+  }
+  // Racetrack asphalt PBR set: albedo, normal, roughness (G) and AO (R).
+  // All four use UV channel 0, so stones, cracks and their occlusion line up.
   const roadMat = new THREE.MeshStandardMaterial({
-    map: roadTex,
-    normalMap: asphaltNormalTexture(),
-    normalScale: new THREE.Vector2().setScalar(theme.wet ? .105 : .18),
-    roughnessMap: roadRoughnessTexture(),
-    roughness: theme.wet ? 0.46 : 0.94,
+    map: realAsphalt ? realAsphalt.map : roadTex,
+    aoMap: realAsphalt ? realAsphalt.arm : asphaltOcclusionTexture(),
+    aoMapIntensity: realAsphalt ? (theme.wet ? 0.72 : 1.0) : (theme.wet ? 0.42 : 0.88),
+    normalMap: realAsphalt ? realAsphalt.normalMap : asphaltNormalTexture(),
+    normalScale: new THREE.Vector2().setScalar(theme.wet ? .65 : (realAsphalt ? .9 : .18)),
+    roughnessMap: realAsphalt ? realAsphalt.arm : roadRoughnessTexture(),
+    roughness: theme.wet ? 0.46 : (realAsphalt ? 1.0 : 0.94),
     metalness: theme.wet ? 0.3 : 0.04,
     envMapIntensity: theme.wet ? 1.9 : 0.78,
-    color: theme.wet ? 0xdde8f7 : 0xfff9f0,
+    color: theme.wet ? 0xc9d5e5 : (realAsphalt ? 0xe2ded8 : 0xfff9f0),
     lightMap: roadTex2,
-    lightMapIntensity: theme.wet ? 0.55 : 0.38,
+    lightMapIntensity: realAsphalt ? 0 : (theme.wet ? 0.55 : 0.38),
     side: THREE.DoubleSide,
   });
   applyRoadWear(track, road.geometry, roadMat, rubberTexture());
-  // uv1 = rotated/scaled road UVs for the lightMap channel.
-  {
+  // uv1 = rotated/scaled road UVs for the fallback lightMap channel.
+  if (roadTex2) {
     const uvA = road.geometry.getAttribute('uv');
     const uv2 = new Float32Array(uvA.count * 2);
     for (let i = 0; i < uvA.count; i++) {
@@ -358,6 +371,15 @@ export function buildCircuit(track: Track): THREE.Group {
   }
 
   // ---------- verge / run-off ----------
+  // True 3D ground: scanned grass on coast/forest/city, scanned cliff rock on
+  // canyon/salt/harbor. Tinted to the circuit's ground palette.
+  const realGroundKey = (['canyon', 'salt', 'harbor'].includes(theme.decor) ? 'rock' : 'grass') as 'rock' | 'grass';
+  const realGround = realTextureSet(realGroundKey);
+  const realGroundColor = realGround
+    ? (realGroundKey === 'grass'
+      ? (theme.wet ? 0xa8b09c : 0xffffff)
+      : new THREE.Color(theme.ground).lerp(new THREE.Color(0xffffff), 0.35))
+    : 0xefefef;
   const vergeTex = groundTexture(theme.groundAlt, theme.ground);
   vergeTex.repeat.set(1, 1);
   for (const side of [-1, 1]) {
@@ -371,14 +393,26 @@ export function buildCircuit(track: Track): THREE.Group {
       uScale: 1,
       step: 1,
     });
-    const vergeMat = new THREE.MeshStandardMaterial({
-      map: vergeTex,
-      normalMap: groundNormalTexture(),
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      color: 0xefefef,
-      roughness: 1,
-      side: THREE.DoubleSide,
-    });
+    const vergeMat = realGround
+      ? new THREE.MeshStandardMaterial({
+        map: realGround.map,
+        normalMap: realGround.normalMap,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        roughnessMap: realGround.arm,
+        aoMap: realGround.arm,
+        aoMapIntensity: 0.85,
+        color: realGroundColor,
+        roughness: 1,
+        side: THREE.DoubleSide,
+      })
+      : new THREE.MeshStandardMaterial({
+        map: vergeTex,
+        normalMap: groundNormalTexture(),
+        normalScale: new THREE.Vector2(0.95, 0.95),
+        color: 0xefefef,
+        roughness: 1,
+        side: THREE.DoubleSide,
+      });
     const vergeMesh = new THREE.Mesh(verge.geometry, vergeMat);
     vergeMesh.receiveShadow = true;
     vergeMesh.name = 'verge';
@@ -431,14 +465,26 @@ export function buildCircuit(track: Track): THREE.Group {
     customY: apronY,
     clampInnerRadius: true,
   });
-  const groundMat = new THREE.MeshStandardMaterial({
-    map: groundTex,
-    normalMap: groundNormalTexture(),
-    normalScale: new THREE.Vector2(0.9, 0.9),
-    color: 0xffffff,
-    roughness: 1,
-    side: THREE.DoubleSide,
-  });
+  const groundMat = realGround
+    ? new THREE.MeshStandardMaterial({
+      map: realGround.map,
+      normalMap: realGround.normalMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: realGround.arm,
+      aoMap: realGround.arm,
+      aoMapIntensity: 0.85,
+      color: realGroundColor,
+      roughness: 1,
+      side: THREE.DoubleSide,
+    })
+    : new THREE.MeshStandardMaterial({
+      map: groundTex,
+      normalMap: groundNormalTexture(),
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      color: 0xffffff,
+      roughness: 1,
+      side: THREE.DoubleSide,
+    });
   const apronMesh = new THREE.Mesh(apron.geometry, groundMat);
   apronMesh.receiveShadow = true;
   apronMesh.name = 'apron';
@@ -486,33 +532,49 @@ export function buildCircuit(track: Track): THREE.Group {
   group.add(buildReflectors(track));
 
   // Paint markers follow the slope and banking across each grid slot.
+  // Checkered start band: crisp two-row paint with chipped, worn edges.
   const lineMat = new THREE.MeshStandardMaterial({
-    map: checkerTexture(), roughness: 0.68, polygonOffset: true, polygonOffsetFactor: -1,
+    map: startLineTexture(), roughness: 0.58, alphaTest: 0.35, envMapIntensity: 0.65,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
-  const start = surfaceMarker(track, 0, 0, track.spec.width, 1.16);
-  const uv = start.getAttribute('uv');
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.round(track.spec.width / 2.9), uv.getY(i) * .4);
+  const start = surfaceMarker(track, 0, 0, track.spec.width, 1.3);
   const startMesh = new THREE.Mesh(start, lineMat);
+  startMesh.receiveShadow = true;
   startMesh.name = 'start-line';
   group.add(startMesh);
 
+  // F1-style grid slots: long white side brackets open at the rear, a yellow
+  // stop bar at the front, and the slot number painted one step ahead.
   const gridMat = new THREE.MeshStandardMaterial({
-    map: concreteTexture(0xf6f5ee, 33),
-    vertexColors: true, roughness: 0.9, transparent: true, opacity: 0.72, depthWrite: false,
+    map: gridPaintTexture(), vertexColors: true, roughness: 0.84, alphaTest: 0.35,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   });
-  const gridLines: THREE.BufferGeometry[] = [];
+  const brackets: THREE.BufferGeometry[] = [];
   const stopBars: THREE.BufferGeometry[] = [];
+  const numbers: THREE.BufferGeometry[] = [];
+  const SLOT_HALF_W = 1.36;
+  const SLOT_LENGTH = 4.6;
   for (let slot = 0; slot < 8; slot++) {
     const distance = -12 - Math.floor(slot / 2) * 8;
     const lateral = (slot % 2 === 0 ? -1 : 1) * track.halfWidth * 0.42;
     for (const side of [-1, 1]) {
-      gridLines.push(surfaceMarker(track, distance + 1.48, lateral + side * 1.35, 0.105, 1.64));
+      brackets.push(surfaceMarker(track, distance, lateral + side * SLOT_HALF_W, 0.12, SLOT_LENGTH));
     }
-    gridLines.push(surfaceMarker(track, distance + 2.3, lateral, 2.8, 0.105));
-    stopBars.push(surfaceMarker(track, distance + 2.03, lateral, 1.18, .088));
+    stopBars.push(surfaceMarker(track, distance + 2.3, lateral, SLOT_HALF_W * 2 + 0.12, 0.14));
+    const number = surfaceMarker(track, distance + 3.02, lateral, 0.62, 0.68);
+    // 4x2 atlas: slot 1..4 on the top row, 5..8 on the bottom row.
+    // U is reversed inside each cell: positive lateral (texture right) is on
+    // the driver's left, so without this the painted number reads mirrored
+    // from the cockpit. V grows ahead, which keeps the glyph top forward.
+    const nuv = number.getAttribute('uv');
+    const col = slot % 4, row = Math.floor(slot / 4);
+    for (let i = 0; i < nuv.count; i++) {
+      nuv.setXY(i, (col + (1 - nuv.getX(i))) / 4, (1 - (row + 1) / 2) + nuv.getY(i) / 2);
+    }
+    numbers.push(number);
   }
-  // Banked white boxes and yellow stop marks share the same paint pass.
-  for (const [parts, tint] of [[gridLines, 0xe9e9df], [stopBars, 0xffb526]] as const) {
+  // White brackets and yellow stop bars share one worn-paint pass.
+  for (const [parts, tint] of [[brackets, 0xf3f1e7], [stopBars, 0xffb526]] as const) {
     const color = new THREE.Color(tint);
     for (const part of parts) {
       const count = part.getAttribute('position').count;
@@ -521,10 +583,19 @@ export function buildCircuit(track: Track): THREE.Group {
       part.setAttribute('color', paint);
     }
   }
-  const gridPaint = new THREE.Mesh(mergeGeometries([...gridLines, ...stopBars]), gridMat);
+  const gridPaint = new THREE.Mesh(mergeGeometries([...brackets, ...stopBars]), gridMat);
   gridPaint.receiveShadow = true;
   gridPaint.name = 'grid-lines';
   group.add(gridPaint);
+
+  const numberMat = new THREE.MeshStandardMaterial({
+    map: gridNumbersTexture(), roughness: 0.8, alphaTest: 0.3,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const gridNumbers = new THREE.Mesh(mergeGeometries(numbers), numberMat);
+  gridNumbers.receiveShadow = true;
+  gridNumbers.name = 'grid-numbers';
+  group.add(gridNumbers);
 
   return group;
 }

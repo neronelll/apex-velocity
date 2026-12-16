@@ -2,6 +2,8 @@ import { sandstoneGeometry, sandstoneMaterial } from './Rock';
 import { buildPaddock, buildWoodland } from './Paddock';
 import { Trackside, clearOfRoad } from './Trackside';
 import { buildCoast } from './Coast';
+import { buildRealScenery } from './RealScenery';
+import { realModel, realModelsReady } from './RealAssets';
 /** Sky, lights and roadside scenery for a themed circuit. */
 
 import * as THREE from 'three';
@@ -52,13 +54,15 @@ export class Environment {
     ).multiplyScalar(118);
 
     scene.fog = new THREE.FogExp2(theme.fog, theme.fogDensity * 0.86 * (theme.wet ? 1.3 : 1));
-    this.atmosphere.add(buildSky(theme, this.sunOffset));
+    // A real HDRI in scene.background replaces the drawn sky dome and stars.
+    const hdriSky = !!scene.background;
+    if (!hdriSky) this.atmosphere.add(buildSky(theme, this.sunOffset));
     this.group.add(this.atmosphere);
     this.rain = theme.wet ? new Rain() : null;
     if (this.rain) this.group.add(this.rain.lines);
 
     // ---------- stars ----------
-    if (theme.night && !theme.wet) {
+    if (theme.night && !theme.wet && !hdriSky) {
       const starCount = 900;
       const positions = new Float32Array(starCount * 3);
       for (let i = 0; i < starCount; i++) {
@@ -129,6 +133,9 @@ export class Environment {
     this.group.add(buildPaddock(track), this.trackside.root);
     if (theme.decor === 'coast') this.group.add(buildCoast(track, canopyTexture(), this.tide));
     else this.buildScenery(track, rng);
+    // Real glTF trees, palms, bushes, grass tufts, rocks and cliffs replace
+    // the old cards and faceted placeholders whenever the asset preload ran.
+    if (realModelsReady()) this.group.add(buildRealScenery(track));
   }
 
   /** Keep the shadow camera and the sky centred on the action. */
@@ -184,9 +191,9 @@ export class Environment {
     base.rotation.x = -Math.PI / 2;
     base.position.y = Math.min(...track.samples.map(s => s.pos.y)) - 3;
     this.group.add(base);
-    if (decor === 'forest') this.group.add(buildWoodland(track));
+    if (decor === 'forest' && !(realModel('pine') || realModel('spruce'))) this.group.add(buildWoodland(track));
     // ---------- rocks ----------
-    if (decor === 'canyon' || decor === 'forest' || decor === 'salt') {
+    if ((decor === 'canyon' || decor === 'forest' || decor === 'salt') && !realModel('rock')) {
       const rockGeo = new THREE.DodecahedronGeometry(1, 0);
       const rockMat = new THREE.MeshStandardMaterial({
         color: decor === 'canyon' ? 0x9c5a38 : decor === 'salt' ? 0xe9e4d6 : 0x6d6a63,
@@ -208,7 +215,7 @@ export class Environment {
     }
 
     // ---------- canyon walls ----------
-    if (decor === 'canyon') {
+    if (decor === 'canyon' && !realModel('cliff')) {
       const walls = new THREE.InstancedMesh(sandstoneGeometry(), sandstoneMaterial(), 90);
       walls.name='sandstone';
       walls.castShadow=walls.receiveShadow=true;

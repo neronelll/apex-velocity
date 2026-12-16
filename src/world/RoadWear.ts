@@ -39,7 +39,7 @@ export function applyRoadWear(track: Track, geometry: THREE.BufferGeometry, mate
   // across the start line even when their tile lengths are unrelated.
   const trailScale = Math.max(1, Math.round(repeats / 5.5)) / repeats;
   const wet = !!track.spec.theme.wet;
-  material.customProgramCacheKey = () => wet ? 'racing-wet-v1' : 'racing-dry-v1';
+  material.customProgramCacheKey = () => wet ? 'racing-wet-v2' : 'racing-dry-v2';
   material.onBeforeCompile = shader => {
     shader.uniforms.uRubberMap = { value: rubberMap };
     shader.uniforms.uTrailScale = { value: trailScale };

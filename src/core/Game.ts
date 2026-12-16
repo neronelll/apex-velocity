@@ -15,6 +15,7 @@ import { Track } from '../world/Track';
 import { buildCircuit, buildStartArch } from '../world/TrackBuilder';
 import { buildTrackHints, setStartLightsGreen, setStartLightsOff, setStartLightsReds } from '../world/TrackHints';
 import { circuitReflections, skyReflections } from '../world/Reflections';
+import { hdriEnvironment, hdriYaw, realHdriFor } from '../world/RealAssets';
 import { PostFX, gradeMoodFor } from '../world/PostFX';
 import { ContactShadows } from '../world/ContactShadows';
 import { updateRivalVisibility } from '../systems/RivalVisibility';
@@ -492,20 +493,41 @@ export class Game {
       this.scene.environment = null;
       this.reflections?.dispose();
       this.reflections = undefined;
-      try {
-        this.reflections = skyReflections(this.renderer, track.spec.theme);
-        this.scene.environment = this.reflections.texture;
-      } catch {
-        // Older devices may fail on the filtered sky; the drawn panorama still
-        // gives the same sun direction, and direct lighting always remains.
+      this.scene.background = null;
+      const hdri = realHdriFor(track.spec.theme);
+      if (hdri) {
+        // True 3D sky: a CC0 photographic HDRI fills the background and,
+        // filtered through PMREM, lights and reflects in every PBR surface.
         try {
-          this.reflections = circuitReflections(this.renderer, track.spec.theme);
+          this.reflections = hdriEnvironment(this.renderer, hdri);
           this.scene.environment = this.reflections.texture;
+          this.scene.background = hdri;
+          // The night HDRI is a moonlit panorama; keep it dark behind the
+          // neon city while the IBL still lights the scene at full strength.
+          this.scene.backgroundIntensity = track.spec.theme.night ? 0.085 : 0.92;
+          this.scene.backgroundBlurriness = 0;
+          this.scene.backgroundRotation.set(0, hdriYaw(track.spec.theme), 0);
         } catch {
-          this.scene.environment = null;
+          this.scene.background = null;
+          this.reflections = undefined;
         }
       }
-      this.scene.environmentIntensity = track.spec.theme.night ? 1.12 : 1.22;
+      if (!this.reflections) {
+        try {
+          this.reflections = skyReflections(this.renderer, track.spec.theme);
+          this.scene.environment = this.reflections.texture;
+        } catch {
+          // Older devices may fail on the filtered sky; the drawn panorama still
+          // gives the same sun direction, and direct lighting always remains.
+          try {
+            this.reflections = circuitReflections(this.renderer, track.spec.theme);
+            this.scene.environment = this.reflections.texture;
+          } catch {
+            this.scene.environment = null;
+          }
+        }
+      }
+      this.scene.environmentIntensity = hdri ? (track.spec.theme.night ? 0.92 : 1.0) : (track.spec.theme.night ? 1.12 : 1.22);
       const circuit = buildCircuit(track);
       this.scene.add(circuit);
       this.circuitGroup = circuit;

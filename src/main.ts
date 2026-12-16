@@ -5,10 +5,11 @@ import './styles/race.css';
 import './styles/trials.css';
 import { Game } from './core/Game';
 import { registerOfflineCore } from './core/OfflineCache';
+import { preloadRealAssets, realAssetSummary } from './world/RealAssets';
 import { trace } from './systems/StartupTrace';
 import pkg from '../package.json';
 
-function boot(): void {
+async function boot(): Promise<void> {
   void registerOfflineCore((pkg as { version: string }).version);
   trace.bootMark('navigation');
   trace.bootMark('boot');
@@ -20,11 +21,15 @@ function boot(): void {
 
   try {
     if (navigator.maxTouchPoints > 0) document.documentElement.classList.add('touch-device');
+    // Real HDRIs, scanned PBR textures and glTF models load once before the
+    // first scene is built, so the menu already shows the True 3D world.
+    await preloadRealAssets();
     new Game(canvas);
     trace.bootMark('menu-ready');
     const env = (import.meta as { env?: { DEV?: boolean } }).env;
     if (env?.DEV) {
       (window as unknown as { __apexStartup: () => unknown }).__apexStartup = () => trace.report();
+      (window as unknown as { __apexRealAssets?: unknown }).__apexRealAssets = realAssetSummary();
     }
   } catch (err) {
     console.error(err);

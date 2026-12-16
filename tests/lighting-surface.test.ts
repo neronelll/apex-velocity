@@ -6,6 +6,7 @@ import { buildCircuit } from '../src/world/TrackBuilder';
 import { Environment, buildHeadlight } from '../src/world/Environment';
 import { Rain } from '../src/world/Atmosphere';
 import { SkidMarks } from '../src/systems/SkidMarks';
+import { asphaltOcclusionField, asphaltOcclusionTexture, asphaltNormalTexture } from '../src/world/Textures';
 import { ensureCanvasStub } from '../tools/test-stand';
 
 const lin = (c: number) => Math.pow(Math.max(0, c), 2.2); // sRGB -> linear
@@ -82,6 +83,56 @@ describe('09.05 light and surface (base profile = medium, quality 2)', () => {
     // Roughness/env are agreed values (dry rough asphalt, wet glossy).
     expect(mat.roughness).toBeGreaterThan(0.7);
     expect(mat.envMapIntensity).toBeGreaterThanOrEqual(0.5);
+  }, 300000);
+
+  it('road uses the full asphalt PBR set with a tile-aligned AO map', () => {
+    const { circuit } = build();
+    const road = meshNamed(circuit, 'road').material as THREE.MeshStandardMaterial;
+    expect(road.map).toBeDefined();
+    expect(road.normalMap).toBeDefined();
+    expect(road.roughnessMap).toBeDefined();
+    expect(road.aoMap).toBeDefined();
+    // AO samples the albedo UV channel (16 m tile), not the rotated lightMap channel.
+    expect(road.aoMap!.channel).toBe(0);
+    expect(road.aoMap!.colorSpace).toBe(THREE.NoColorSpace);
+    expect(road.aoMap!.wrapS).toBe(THREE.RepeatWrapping);
+    expect(road.aoMap!.wrapT).toBe(THREE.RepeatWrapping);
+    expect(road.aoMap!.anisotropy).toBeGreaterThanOrEqual(8);
+    expect(road.aoMapIntensity).toBeGreaterThan(0.3);
+    expect(road.aoMapIntensity).toBeLessThan(1);
+    const wetTrack = new Track(getTrack('tokyo-spiral'));
+    const wet = meshNamed(buildCircuit(wetTrack), 'road').material as THREE.MeshStandardMaterial;
+    expect(wet.aoMap).toBeDefined();
+    expect(wet.aoMapIntensity).toBeLessThan(road.aoMapIntensity);
+  }, 300000);
+
+  it('asphalt AO field is tileable, keeps open stone at 1 and the normal map shares its tile', () => {
+    const field = asphaltOcclusionField();
+    const n = Math.sqrt(field.length);
+    let min = Infinity, max = -Infinity, sum = 0;
+    for (const v of field) { min = Math.min(min, v); max = Math.max(max, v); sum += v; }
+    expect(field.length).toBe(512 * 512);
+    expect(min).toBeGreaterThanOrEqual(0.36);
+    expect(max).toBeLessThanOrEqual(1);
+    expect(max).toBeGreaterThan(0.98);       // open stone is unoccluded
+    expect(min).toBeLessThan(0.7);           // cavities really darken
+    expect(sum / field.length).toBeGreaterThan(0.75);
+    expect(sum / field.length).toBeLessThan(0.99);
+    // The tile wraps: the seam columns differ no more than neighbouring columns.
+    const colDiff = (a: number, b: number) => {
+      let d = 0;
+      for (let y = 0; y < n; y++) d += Math.abs(field[y * n + a] - field[y * n + b]);
+      return d / n;
+    };
+    const rowDiff = (a: number, b: number) => {
+      let d = 0;
+      for (let x = 0; x < n; x++) d += Math.abs(field[a * n + x] - field[b * n + x]);
+      return d / n;
+    };
+    expect(colDiff(0, n - 1)).toBeLessThan(colDiff(0, 1) * 2.2);
+    expect(rowDiff(0, n - 1)).toBeLessThan(rowDiff(0, 1) * 2.2);
+    expect(asphaltNormalTexture().image.height).toBe(n);
+    expect(asphaltOcclusionTexture().image.height).toBe(n);
   }, 300000);
 
   it('contact shadow and rubber marks are on the baked-profile scene', () => {

@@ -100,18 +100,104 @@ describe('09.03 track hints', () => {
     const lights = buildStartLights(track);
     const colorOf = (i: number) => ((lights.lamps[i].material as THREE.MeshBasicMaterial).color.getHex());
     const litReds = () => lights.lamps.slice(0, 10).filter((_, i) => colorOf(i) === 0xff2a1a).length;
+    const glow = (i: number) => (lights.glows[i].material as THREE.SpriteMaterial).opacity;
+    const litGlows = () => lights.glows.filter((_, i) => glow(i) > 0.5).length;
+    expect(lights.lamps).toHaveLength(11);
+    expect(lights.glows).toHaveLength(11);
     lights.setReds(3);
     expect(litReds()).toBe(6); // 3 per column x 2 columns
+    expect(litGlows()).toBe(6);
+    expect(glow(10)).toBe(0);
     lights.setReds(5);
     expect(litReds()).toBe(10);
+    expect(litGlows()).toBe(10);
     lights.setGreen();
     expect(litReds()).toBe(0);
     expect(colorOf(10)).toBe(0x2aff5a);
+    expect(litGlows()).toBe(1);
+    expect(glow(10)).toBeGreaterThan(0.9);
     lights.setOff();
     expect(colorOf(10)).toBe(0x12351b);
     expect(litReds()).toBe(0);
+    expect(litGlows()).toBe(0);
     // Housing hangs on the gantry line: 5.8 m trim bar height class, above cars.
     expect(lights.group.position.y).toBeGreaterThan(0);
+    // Real lamp assembly: recessed pod, panel, hood and merged metal bezels.
+    const parts = new Set<string>();
+    lights.group.traverse((o) => { if (o.name) parts.add(o.name); });
+    expect(parts.has('start-pod')).toBe(true);
+    expect(parts.has('start-panel')).toBe(true);
+    expect(parts.has('start-hood')).toBe(true);
+    expect(parts.has('start-bezels')).toBe(true);
+    for (const lamp of lights.lamps) {
+      const mat = lamp.material as THREE.MeshBasicMaterial;
+      expect(mat.map?.image.width).toBe(128);
+      expect(mat.toneMapped).toBe(false);
+    }
+  }, 300000);
+
+  it('starting grid: eight full-length slots, painted numbers, yellow stop bars and a worn checkered line', () => {
+    ensureCanvasStub();
+    const track = new Track(getTrack('costa-aurora'));
+    const group = buildCircuit(track);
+    let startLine: THREE.Mesh | null = null;
+    let gridLines: THREE.Mesh | null = null;
+    let gridNumbers: THREE.Mesh | null = null;
+    group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (o.name === 'start-line') startLine = o;
+      if (o.name === 'grid-lines') gridLines = o;
+      if (o.name === 'grid-numbers') gridNumbers = o;
+    });
+    expect(startLine).not.toBeNull();
+    expect(gridLines).not.toBeNull();
+    expect(gridNumbers).not.toBeNull();
+
+    // Start band uses its own 24x2 checkered texture with alpha-tested paint chips.
+    const lineMat = startLine!.material as THREE.MeshStandardMaterial;
+    expect(lineMat.map?.image.width).toBe(960);
+    expect(lineMat.map?.image.height).toBe(128);
+    expect(lineMat.alphaTest).toBeGreaterThan(0.2);
+    expect(startLine!.geometry.getAttribute('uv').getY(0)).toBe(0);
+    expect(startLine!.geometry.getAttribute('uv').getY(startLine!.geometry.getAttribute('uv').count - 1)).toBe(1);
+
+    // Paint atlas: 4x2 cells, one mesh; 8 slot panels x 6 vertices (3 rows x 2).
+    const numberMat = gridNumbers!.material as THREE.MeshStandardMaterial;
+    expect(numberMat.map?.image.width).toBe(512);
+    expect(numberMat.map?.image.height).toBe(256);
+    expect(numberMat.alphaTest).toBeGreaterThan(0.2);
+    expect(gridNumbers!.geometry.getAttribute('position').count).toBe(8 * 6);
+    const nuv = gridNumbers!.geometry.getAttribute('uv');
+    const us = new Set<string>();
+    const vs = new Set<string>();
+    for (let i = 0; i < nuv.count; i++) {
+      us.add(nuv.getX(i).toFixed(2));
+      vs.add(nuv.getY(i).toFixed(2));
+    }
+    expect(us.size).toBe(5); // 4 columns -> 5 shared u edges
+    expect(vs.size).toBe(5); // 2 rows x 3 vertices (v = 0, 1/2, 1) -> 5 shared v edges
+    // Slot 1 (top-left cell): U is mirrored inside the cell (driver's right is
+    // texture left) and V grows ahead (glyph top = ahead), so the number reads
+    // upright for a driver approaching from behind.
+    expect([nuv.getX(0), nuv.getY(0)]).toEqual([0.25, 0.5]);
+    expect([nuv.getX(1), nuv.getY(1)]).toEqual([0, 0.5]);
+    expect([nuv.getX(4), nuv.getY(4)]).toEqual([0.25, 1]);
+
+    // 16 side brackets (10 rows x 2 = 20 vertices) + 8 stop bars (2 rows x 2 = 4).
+    expect(gridLines!.geometry.getAttribute('position').count).toBe(16 * 20 + 8 * 4);
+    const paintMat = gridLines!.material as THREE.MeshStandardMaterial;
+    expect(paintMat.vertexColors).toBe(true);
+    expect(paintMat.alphaTest).toBeGreaterThan(0.2);
+    expect(paintMat.map?.image.width).toBe(256);
+    const col = gridLines!.geometry.getAttribute('color');
+    let white = 0, yellow = 0;
+    for (let i = 0; i < col.count; i++) {
+      const r = col.getX(i), g = col.getY(i), b = col.getZ(i);
+      if (r > 0.85 && g > 0.8 && b > 0.7) white++;
+      if (r > 0.9 && g > 0.3 && g < 0.75 && b < 0.1) yellow++;
+    }
+    expect(white).toBe(16 * 20);
+    expect(yellow).toBe(8 * 4);
   }, 300000);
 
   it('kerbs stay distinguishable: alternating colors along the kerb ribbon', () => {

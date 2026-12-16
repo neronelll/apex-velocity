@@ -140,7 +140,7 @@ function checkCorridorIntersections(
   const intersections: CorridorIntersection[] = [];
   const solidObstacles: ObstacleBox[] = [];
   const skipNames = new Set([
-    'road', 'kerb', 'verge', 'apron', 'skirt', 'start-line', 'grid-lines',
+    'road', 'kerb', 'verge', 'apron', 'skirt', 'start-line', 'grid-lines', 'grid-numbers',
     'ground', 'sky', 'water', 'sea', 'ocean', 'coast-terrain', 'horizon',
     'outer-barrier', 'inner-barrier', 'barrier', 'guardrail',
   ]);

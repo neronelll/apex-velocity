@@ -14,6 +14,7 @@
  */
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Track } from './Track';
 import { buildRacingLine, brakingDecel } from '../sim/RacingLine';
 import { getCar } from '../data/cars';
@@ -22,6 +23,8 @@ import {
   chevronTexture,
   distanceBoardTexture,
   sectorTexture,
+  startLampGlowTexture,
+  startLampLensTexture,
 } from './Textures';
 
 export const TRACK_HINTS_VERSION = 'apex-track-hints@1';
@@ -267,10 +270,11 @@ function sectorGroup(track: Track, hint: HintPlacement, accent: number): THREE.G
   return g;
 }
 
-/** Start lights: 5 red lamps in two columns + green, driven by setStartLights. */
+/** Start lights: 5 columns x 2 rows of red lamps plus a green lamp, driven by setStartLights. */
 export interface StartLights {
   group: THREE.Group;
   lamps: THREE.Mesh[];
+  glows: THREE.Sprite[];
   setReds(n: number): void;
   setGreen(): void;
   setOff(): void;
@@ -279,72 +283,140 @@ export interface StartLights {
 export function buildStartLights(track: Track): StartLights {
   const group = new THREE.Group();
   group.name = 'start-lights';
-  // Wide horizontal light pod sitting on top of the start gantry, like the
-  // five-column start strips used on street circuits. Five columns x two rows
-  // of red lamps plus a central green lamp below them.
-  const housing = new THREE.Mesh(
-    new THREE.BoxGeometry(4.7, 1.42, 0.34),
-    new THREE.MeshStandardMaterial({ color: 0x0b0e13, roughness: 0.45, metalness: 0.55 }),
-  );
+  // Wide light pod on top of the start gantry: carbon housing, recessed
+  // dark panel, metal bezels, glass lenses and additive halos for lit lamps.
+  const carbon = new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: 0.38, metalness: 0.55 });
+  const panelMat = new THREE.MeshStandardMaterial({ color: 0x05070a, roughness: 0.3, metalness: 0.4 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x27313f, roughness: 0.34, metalness: 0.8 });
+  // Tall enough for two separate red rows and a clear green lamp beneath.
+  const housing = new THREE.Mesh(new THREE.BoxGeometry(4.94, 2.08, 0.42), carbon);
+  housing.name = 'start-pod';
   group.add(housing);
-  const rim = new THREE.Mesh(
-    new THREE.BoxGeometry(4.86, 0.08, 0.4),
-    new THREE.MeshStandardMaterial({ color: 0x1d2634, roughness: 0.35, metalness: 0.7 }),
-  );
-  rim.position.set(0, 0.74, 0);
-  group.add(rim);
-  const footGeo = new THREE.BoxGeometry(0.16, 0.5, 0.22);
-  const footMat = new THREE.MeshStandardMaterial({ color: 0x1a212c, roughness: 0.5, metalness: 0.6 });
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(4.66, 1.86, 0.06), panelMat);
+  panel.position.set(0, -0.02, -0.235);
+  panel.name = 'start-panel';
+  group.add(panel);
+  // Hood overhangs the lamps; end caps and lower lip give the pod thickness.
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(5.04, 0.1, 0.62), carbon);
+  hood.position.set(0, 1.06, -0.1);
+  hood.name = 'start-hood';
+  group.add(hood);
+  for (const side of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.12, 0.5), carbon);
+    cap.position.set(side * 2.5, 0, -0.02);
+    group.add(cap);
+  }
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(4.98, 0.08, 0.46), metal);
+  lip.position.set(0, -1.06, 0);
+  group.add(lip);
+  const footGeo = new THREE.BoxGeometry(0.26, 0.5, 0.34);
   for (const fx of [-1.7, 1.7]) {
-    const foot = new THREE.Mesh(footGeo, footMat);
-    foot.position.set(fx, -0.92, 0);
+    const foot = new THREE.Mesh(footGeo, metal);
+    foot.position.set(fx, -1.24, 0);
     group.add(foot);
   }
+
   const lamps: THREE.Mesh[] = [];
-  const lampGeo = new THREE.CircleGeometry(0.18, 22);
+  const glows: THREE.Sprite[] = [];
+  const rings: THREE.BufferGeometry[] = [];
+  const lensMap = startLampLensTexture();
+  const glowMap = startLampGlowTexture();
+  const lensGeo = new THREE.CircleGeometry(0.205, 32);
+  const rows = [0.45, -0.12];
   for (let col = 0; col < 5; col++) {
     for (let row = 0; row < 2; row++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0x2a0d0d, toneMapped: false });
-      const lamp = new THREE.Mesh(lampGeo, mat);
-      lamp.position.set((col - 2) * 0.84, 0.24 - row * 0.42, -0.18);
+      const x = (col - 2) * 0.88, y = rows[row];
+      const mat = new THREE.MeshBasicMaterial({
+        map: lensMap, color: 0x2a0d0d, transparent: true, depthWrite: false, toneMapped: false,
+      });
+      const lamp = new THREE.Mesh(lensGeo, mat);
+      lamp.position.set(x, y, -0.302);
       lamp.rotation.y = Math.PI;
-      lamp.name = `start-lamp-${col * 5 + row}`;
+      lamp.name = `start-lamp-${col * 2 + row}`;
       group.add(lamp);
       lamps.push(lamp);
+      const ring = new THREE.TorusGeometry(0.242, 0.03, 10, 32);
+      ring.translate(x, y, -0.276);
+      rings.push(ring);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowMap, color: 0xff2a1a, transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+      }));
+      glow.position.set(x, y, -0.44);
+      glow.scale.set(1.25, 1.25, 1);
+      glow.name = `start-glow-${col * 2 + row}`;
+      group.add(glow);
+      glows.push(glow);
     }
   }
-  const greenMat = new THREE.MeshBasicMaterial({ color: 0x12351b, toneMapped: false });
-  const green = new THREE.Mesh(new THREE.CircleGeometry(0.18, 22), greenMat);
-  green.position.set(0, -0.47, -0.18);
+  const greenMat = new THREE.MeshBasicMaterial({
+    map: lensMap, color: 0x12351b, transparent: true, depthWrite: false, toneMapped: false,
+  });
+  // One larger green lamp sits in its own row below the reds, clear of the bezels.
+  const green = new THREE.Mesh(new THREE.CircleGeometry(0.23, 32), greenMat);
+  green.position.set(0, -0.72, -0.302);
   green.rotation.y = Math.PI;
   green.name = 'start-lamp-green';
   group.add(green);
   lamps.push(green);
+  const greenRing = new THREE.TorusGeometry(0.266, 0.034, 10, 32);
+  greenRing.translate(0, -0.72, -0.276);
+  rings.push(greenRing);
+  const greenGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowMap, color: 0x2aff5a, transparent: true, opacity: 0,
+    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+  }));
+  greenGlow.position.set(0, -0.72, -0.44);
+  greenGlow.scale.set(1.75, 1.75, 1);
+  greenGlow.name = 'start-glow-green';
+  group.add(greenGlow);
+  glows.push(greenGlow);
+  const bezels = new THREE.Mesh(mergeGeometries(rings), metal);
+  bezels.name = 'start-bezels';
+  group.add(bezels);
 
   const paint = (mesh: THREE.Mesh, on: boolean, onColor: number, offColor: number) => {
     (mesh.material as THREE.MeshBasicMaterial).color.setHex(on ? onColor : offColor);
   };
+  const halo = (sprite: THREE.Sprite, on: boolean) => {
+    (sprite.material as THREE.SpriteMaterial).opacity = on ? 0.95 : 0;
+  };
   const start = track.samples[0];
   group.position.copy(start.pos);
-  // Pod rests on top of the start gantry beam (beam top is ~7.86 m).
-  group.position.y += 8.62;
+  // Pod sits on top of the start gantry beam (beam top is ~7.86 m) with a
+  // short overlap so no gap opens on a crest.
+  group.position.y += 8.94;
   // Face the grid (approaching cars look +tangent): face -tangent.
   group.rotation.y = Math.atan2(start.tangent.x, start.tangent.z);
   const api: StartLights = {
     group,
     lamps,
+    glows,
     setReds(n: number) {
       const lit = clamp(Math.round(n), 0, 5);
-      for (let i = 0; i < 10; i++) paint(lamps[i], i % 5 < lit, 0xff2a1a, 0x2a0d0d);
+      for (let i = 0; i < 10; i++) {
+        const on = i % 5 < lit;
+        paint(lamps[i], on, 0xff2a1a, 0x2a0d0d);
+        halo(glows[i], on);
+      }
       paint(green, false, 0x2aff5a, 0x12351b);
+      halo(greenGlow, false);
     },
     setGreen() {
-      for (let i = 0; i < 10; i++) paint(lamps[i], false, 0xff2a1a, 0x2a0d0d);
+      for (let i = 0; i < 10; i++) {
+        paint(lamps[i], false, 0xff2a1a, 0x2a0d0d);
+        halo(glows[i], false);
+      }
       paint(green, true, 0x2aff5a, 0x12351b);
+      halo(greenGlow, true);
     },
     setOff() {
-      for (let i = 0; i < 10; i++) paint(lamps[i], false, 0xff2a1a, 0x2a0d0d);
+      for (let i = 0; i < 10; i++) {
+        paint(lamps[i], false, 0xff2a1a, 0x2a0d0d);
+        halo(glows[i], false);
+      }
       paint(green, false, 0x2aff5a, 0x12351b);
+      halo(greenGlow, false);
     },
   };
   return api;

@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { Rng } from '../utils/math';
+import { realConcreteTexture } from './RealAssets';
 
 const cache = new Map<string, THREE.Texture>();
 
@@ -179,12 +180,15 @@ function normalMapFromHeight(height: Float32Array, size: number, strength: numbe
   return tex;
 }
 
-/** Procedural normal map for asphalt: fine aggregate bumps plus sparse cracks. Matches the 16 m asphalt repeat. */
-export function asphaltNormalTexture(): THREE.Texture {
-  const key = 'asphalt-normal-3';
-  const hit = cache.get(key);
-  if (hit) return hit;
-  const n = 512;
+const ASPHALT_TILE = 512;
+let asphaltHeight: Float32Array | null = null;
+
+/** One 16 m asphalt tile of surface height, shared by the normal and AO maps
+ * so stones, pores and cracks stay aligned between the two. Seamless: every
+ * wave has an integer period and cracks wrap at the tile edge. */
+function asphaltHeightField(): Float32Array {
+  if (asphaltHeight) return asphaltHeight;
+  const n = ASPHALT_TILE;
   const rng = new Rng(313);
   const h = new Float32Array(n * n);
   // Smooth, tileable undulation only. Per-pixel white noise aliased into large
@@ -208,7 +212,75 @@ export function asphaltNormalTexture(): THREE.Texture {
         h[((yi + oy) % n) * n + ((xi + ox + n) % n)] -= (ox === 0 && oy === 0) ? .18 : .06;
     }
   }
-  return normalMapFromHeight(h, n, 2.4, key);
+  asphaltHeight = h;
+  return h;
+}
+
+/** Procedural normal map for asphalt: fine aggregate bumps plus sparse cracks. Matches the 16 m asphalt repeat. */
+export function asphaltNormalTexture(): THREE.Texture {
+  const key = 'asphalt-normal-3';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  return normalMapFromHeight(asphaltHeightField(), ASPHALT_TILE, 2.4, key);
+}
+
+/** Wrapped box blur of a tileable field. */
+function tileBlur(src: Float32Array, n: number, radius: number): Float32Array {
+  const tmp = new Float32Array(n * n);
+  const out = new Float32Array(n * n);
+  const span = radius * 2 + 1;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let sum = 0;
+    for (let k = -radius; k <= radius; k++) sum += src[y * n + ((x + k + n) % n)];
+    tmp[y * n + x] = sum / span;
+  }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let sum = 0;
+    for (let k = -radius; k <= radius; k++) sum += tmp[((y + k + n) % n) * n + x];
+    out[y * n + x] = sum / span;
+  }
+  return out;
+}
+
+/** Ambient occlusion for one 16 m asphalt tile, in texel order: 1 on open
+ * stone tops, lower in pores, stone gaps and cracks where less sky reaches
+ * the surface. Shared by the AO texture and its unit test. */
+export function asphaltOcclusionField(): Float32Array {
+  const n = ASPHALT_TILE;
+  const h = asphaltHeightField();
+  // Tight blur finds per-stone gaps, wide blur finds cracks and shallow dips.
+  const near = tileBlur(h, n, 2);
+  const wide = tileBlur(h, n, 7);
+  const field = new Float32Array(n * n);
+  for (let i = 0; i < h.length; i++) {
+    const tight = Math.max(0, near[i] - h[i]) * 2.4;
+    const broad = Math.max(0, wide[i] - h[i]) * 1.15;
+    field[i] = Math.max(.36, Math.min(1, 1 - tight - broad));
+  }
+  return field;
+}
+
+/** Racetrack-asphalt ambient occlusion for the same 16 m tile as the albedo and
+ * normal maps. Three reads aoMap.r; the map stays linear (NoColorSpace). */
+export function asphaltOcclusionTexture(): THREE.Texture {
+  const key = 'asphalt-ao-1';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const n = ASPHALT_TILE;
+  const ao = asphaltOcclusionField();
+  const { canvas, ctx } = makeCanvas(n);
+  const img = ctx.getImageData(0, 0, n, n);
+  for (let i = 0; i < ao.length; i++) {
+    const v = Math.round(ao[i] * 255);
+    img.data[4 * i] = v;
+    img.data[4 * i + 1] = v;
+    img.data[4 * i + 2] = v;
+    img.data[4 * i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = finish(canvas, key);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
 }
 
 /** Procedural normal map for concrete: formwork pores and board grain. */
@@ -345,6 +417,9 @@ export function kerbTexture(a: number, b: number): THREE.Texture {
 
 /** Concrete wall / sidewalk texture with form lines, stains and streaks. */
 export function concreteTexture(base = 0x8a8f96, seed = 3): THREE.Texture {
+  // Real scanned concrete at runtime; the canvas version is the fallback.
+  const real = realConcreteTexture();
+  if (real) return real;
   const key = `concrete-${base}-${seed}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -481,6 +556,113 @@ export function checkerTexture(): THREE.Texture {
   }
   grain(ctx, size, size, rng, 16);
   return finish(canvas, 'checker2');
+}
+
+/** Start/finish band: two rows of checkered paint, chipped by traffic. */
+export function startLineTexture(): THREE.Texture {
+  const key = 'start-line-2';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  // 24 columns x 2 rows keeps the cells close to square on a ~14 m road.
+  const W = 960, H = 128, cols = 24, rows = 2;
+  const cw = W / cols, ch = H / rows;
+  const { canvas, ctx } = makeCanvas(W, H);
+  const rng = new Rng(5150);
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const light = (col + row) % 2 === 0;
+      const tone = rng.range(-9, 9);
+      ctx.fillStyle = light
+        ? `rgb(${234 + tone},${232 + tone},${223 + tone})`
+        : `rgb(${17 + tone * .3},${19 + tone * .3},${23 + tone * .3})`;
+      ctx.fillRect(col * cw, row * ch, cw, ch);
+    }
+  }
+  // Rubber scuffs and stains across the paint.
+  for (let i = 0; i < 180; i++) {
+    ctx.fillStyle = rng.chance(0.6)
+      ? `rgba(24,27,32,${rng.range(0.04, 0.18)})`
+      : `rgba(240,238,228,${rng.range(0.04, 0.12)})`;
+    ctx.fillRect(rng.range(0, W), rng.range(0, H), rng.range(4, 46), rng.range(1, 4));
+  }
+  grain(ctx, W, H, rng, 16);
+  // Chips and worn edges let the asphalt show through, like real road paint.
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000';
+  for (let i = 0; i < 420; i++) {
+    const s = rng.range(0.8, 4.4);
+    ctx.fillRect(rng.range(0, W), rng.range(0, H), s, s * rng.range(0.6, 1.6));
+  }
+  for (let i = 0; i < 180; i++) {
+    const y = rng.chance(0.5) ? rng.range(0, 3) : H - rng.range(0, 3);
+    ctx.fillRect(rng.range(0, W), y, rng.range(2, 14), rng.range(1, 3));
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  return finish(canvas, key, false);
+}
+
+/** Worn white paint for grid brackets and stop bars; tinted by vertex colors. */
+export function gridPaintTexture(): THREE.Texture {
+  const key = 'grid-paint-2';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const size = 256;
+  const { canvas, ctx } = makeCanvas(size);
+  const rng = new Rng(7741);
+  ctx.fillStyle = '#f2f0e8';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 90; i++) {
+    ctx.fillStyle = rng.chance(0.65)
+      ? `rgba(34,36,40,${rng.range(0.04, 0.16)})`
+      : `rgba(255,252,240,${rng.range(0.05, 0.16)})`;
+    ctx.fillRect(rng.range(0, size), rng.range(0, size), rng.range(6, 44), rng.range(1, 5));
+  }
+  grain(ctx, size, size, rng, 12);
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000';
+  // Interior chips.
+  for (let i = 0; i < 140; i++) {
+    const s = rng.range(0.8, 3.6);
+    ctx.fillRect(rng.range(0, size), rng.range(0, size), s, s * rng.range(0.6, 1.5));
+  }
+  // Nicked paint edges (u = across the strip).
+  for (let i = 0; i < 70; i++) {
+    const x = rng.chance(0.5) ? rng.range(0, 5) : size - rng.range(0, 5);
+    ctx.fillRect(x, rng.range(0, size), rng.range(1, 4), rng.range(3, 16));
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  return finish(canvas, key);
+}
+
+/** Painted grid numbers 1..8 in a 4x2 atlas (128 px per cell). */
+export function gridNumbersTexture(): THREE.Texture {
+  const key = 'grid-numbers-1';
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const cell = 128;
+  const { canvas, ctx } = makeCanvas(cell * 4, cell * 2);
+  const rng = new Rng(8802);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'italic 900 104px Arial, sans-serif';
+  ctx.fillStyle = '#f0eee4';
+  for (let slot = 1; slot <= 8; slot++) {
+    const col = (slot - 1) % 4, row = Math.floor((slot - 1) / 4);
+    ctx.save();
+    ctx.translate(col * cell + cell / 2, row * cell + cell / 2 + 4);
+    ctx.scale(0.88, 1);
+    ctx.fillText(String(slot), 0, 0);
+    ctx.restore();
+  }
+  // Worn paint: the number stays readable, with small chips missing.
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000';
+  for (let i = 0; i < 190; i++) {
+    const s = rng.range(0.8, 3.2);
+    ctx.fillRect(rng.range(0, cell * 4), rng.range(0, cell * 2), s, s * rng.range(0.6, 1.4));
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  return finish(canvas, key, false);
 }
 
 /**
@@ -1332,6 +1514,62 @@ export function startLightsTexture(): THREE.Texture {
   ctx.strokeStyle = '#3a4353';
   ctx.lineWidth = 8;
   ctx.strokeRect(6, 6, 244, 308);
+  return finish(canvas, key, false);
+}
+
+/** Greyscale lens face: white-hot centre and ribs fall off to a dark rim. */
+export function startLampLensTexture(): THREE.Texture {
+  const key = 'start-lamp-lens-1';
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const size = 128;
+  const { canvas, ctx } = makeCanvas(size);
+  const c = size / 2;
+  const g = ctx.createRadialGradient(c, c, 0, c, c, c - 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.34, 'rgba(255,255,255,.96)');
+  g.addColorStop(0.62, 'rgba(255,255,255,.66)');
+  g.addColorStop(0.88, 'rgba(255,255,255,.38)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(c, c, c - 2, 0, Math.PI * 2);
+  ctx.fill();
+  // Concentric lens rings and radial diffuser ribs.
+  ctx.strokeStyle = 'rgba(255,255,255,.2)';
+  ctx.lineWidth = 1.2;
+  for (const r of [18, 31, 43]) {
+    ctx.beginPath();
+    ctx.arc(c, c, r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,.12)';
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(c + Math.cos(a) * 20, c + Math.sin(a) * 20);
+    ctx.lineTo(c + Math.cos(a) * 56, c + Math.sin(a) * 56);
+    ctx.stroke();
+  }
+  return finish(canvas, key, false);
+}
+
+/** Soft additive halo behind a lit start lamp. */
+export function startLampGlowTexture(): THREE.Texture {
+  const key = 'start-lamp-glow-1';
+  const cached = cache.get(key);
+  if (cached) return cached;
+  const size = 128;
+  const { canvas, ctx } = makeCanvas(size);
+  const c = size / 2;
+  const g = ctx.createRadialGradient(c, c, 0, c, c, c);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.2, 'rgba(255,255,255,.72)');
+  g.addColorStop(0.45, 'rgba(255,255,255,.28)');
+  g.addColorStop(0.72, 'rgba(255,255,255,.07)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
   return finish(canvas, key, false);
 }
 
