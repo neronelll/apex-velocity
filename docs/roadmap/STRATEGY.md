@@ -1,6 +1,6 @@
 # Apex Velocity · стратегия выпуска
 
-[Текущий аудит](AUDIT.md) · [Дорожная карта](PLAN.md) · [Реестр](STATE.json) · [Передача](HANDOFF.md)
+[Текущий аудит](AUDIT.md) · [Реестр](STATE.json) · [Передача](HANDOFF.md)
 
 ## Продукт
 

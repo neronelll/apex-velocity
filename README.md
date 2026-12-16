@@ -27,7 +27,7 @@ Try the pearl white **VIPR GT** at Costa Aurora for the grid and grandstands, Al
 
 ## Development roadmap
 
-[Current audit](docs/roadmap/AUDIT.md) · [Roadmap](docs/roadmap/PLAN.md) · [Release strategy](docs/roadmap/STRATEGY.md)
+[Current audit](docs/roadmap/AUDIT.md) · [Release strategy](docs/roadmap/STRATEGY.md) · [Task registry](docs/roadmap/STATE.json)
 
 ## Run it
 

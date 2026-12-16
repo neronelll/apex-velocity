@@ -1,9 +1,13 @@
-import {readFileSync,writeFileSync,renameSync,unlinkSync} from 'node:fs';
+import {readFileSync,writeFileSync,renameSync,unlinkSync,existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 const root=fileURLToPath(new URL('../docs/roadmap/',import.meta.url));
 const file=join(root,'STATE.json');
 const read=name=>readFileSync(join(root,name),'utf8');
+if(!existsSync(join(root,'PLAN.md'))){
+  console.log('План удалён; дорожная карта отключена.');
+  process.exit(0);
+}
 const [op='next',id,...rest]=process.argv.slice(2);
 const reason=rest.join(' ').trim();
 const assert=(ok,msg)=>{if(!ok)throw Error(msg)};
